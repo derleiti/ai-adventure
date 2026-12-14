@@ -18,12 +18,14 @@ def test_save_load():
     h = GameState.load_json(g.save_json())
     assert h.seed == 99 and h.room == g.room and h.inventory == g.inventory
 
-def test_five_rooms_and_finish():
+def test_endless_next_ebene_after_throne_room():
     g = GameState(1)
     for _ in range(5):
         g.enemy_hp = 0
         g.next_room()
-    assert g.finished and g.room == 4
+    # Endless: throne room cleared opens Ebene 2 with new assets, not game over.
+    assert not g.finished and g.depth == 2 and g.room == 0
+    assert g.enemy_hp == g.enemy_max_hp and g.enemy_hp > 14  # scaled enemy
 
 def test_provider_fallback_honest():
     p = FallbackProvider()
@@ -110,3 +112,66 @@ def test_negotiation_failure_angers_enemy():
 def test_addressee_brumo_wins_over_enemy_mention():
     assert GameState.addressee("Brumo, das Skelett wackelt schon", "Skelett") == "Brumo"
     assert GameState.addressee("Skelett, hör auf!", "Skelett") == "Skelett"
+
+
+def test_kill_loot_gold_and_once_only():
+    g = GameState(21); g.enemy_hp = 0
+    msg = g.enemy_turn()
+    assert "Loot:" in msg and g.gold > 0 and g.kills == 1
+    gold = g.gold
+    g.enemy_turn()  # no double loot
+    assert g.gold == gold and g.kills == 1
+
+
+def test_boss_loot_always_item_and_equips_or_bags():
+    g = GameState(22); g.room = 4; g.enemy_hp = 0
+    g.enemy_turn()
+    equipped = [i for i in g.equipment.values() if i and i["power"] > 0]
+    assert equipped or g.items  # boss always drops an item
+    assert g.gold >= 25
+
+
+def test_equipment_changes_damage_and_ac():
+    g = GameState(23)
+    assert g.player_ac() == 11 and g.weapon_power() == 0
+    g._add_item({"name": "Testklinge", "slot": "weapon", "rarity": "episch",
+                 "power": 4, "special": "Vampir", "value": 90})
+    g._add_item({"name": "Testpanzer", "slot": "armor", "rarity": "selten",
+                 "power": 2, "special": "Dornen", "value": 30})
+    assert g.weapon_power() == 4 and g.player_ac() == 13
+    assert g.has_special("Vampir") and g.has_special("Dornen")
+
+
+def test_weaker_loot_goes_to_bag_and_sells():
+    g = GameState(24)
+    g._add_item({"name": "Starke Klinge", "slot": "weapon", "rarity": "episch",
+                 "power": 5, "special": "", "value": 90})
+    g._add_item({"name": "Schwache Klinge", "slot": "weapon", "rarity": "gewöhnlich",
+                 "power": 1, "special": "", "value": 10})
+    assert any(i["name"] == "Schwache Klinge" for i in g.items)
+    msg = g.parse_command("Brumo, verkauf den Loot")
+    assert "Gold" in msg and g.gold >= 10 and not g.items
+
+
+def test_new_run_new_assets_different_loot():
+    from engine import roll_item
+    import random
+    a = [roll_item(random.Random(s), 1)["name"] for s in range(5)]
+    b = [roll_item(random.Random(1000 + s), 1)["name"] for s in range(5)]
+    assert a != b  # new seed = new assets
+
+
+def test_loot_save_load_roundtrip():
+    g = GameState(25); g.enemy_hp = 0; g.enemy_turn(); g.depth = 3
+    h = GameState.load_json(g.save_json())
+    assert h.gold == g.gold and h.depth == 3
+    assert h.equipment == g.equipment and h.items == g.items
+
+
+def test_bone_key_opens_treasure_chest():
+    g = GameState(26); g.room = 2; g.enemy_hp = 0
+    g.inventory.append("Knochenschlüssel")
+    gold_before = g.gold
+    msg = g.next_room()
+    assert g.room == 3 and "Truhe" in msg
+    assert "Knochenschlüssel" not in g.inventory and g.gold > gold_before

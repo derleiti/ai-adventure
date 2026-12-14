@@ -36,3 +36,30 @@ Reden ist eine Mechanik mit Wurf und Folgen, kein Flavour-Text.
 - Sprechen ist nie verboten, auch mitten im Kampf.
 - Kein Secret in App oder Repo; LLM-Key bleibt serverseitig.
 - Jede Slice: Tests, Handy-Workspace, Git-Sync, CI, APK aufs Pixel.
+
+## Slice 1.6 (gebaut): Endlos-Spiel + Loot-System
+Markus' Vorgabe: immer ein Endlos-Spiel; wenn man es beendet, geht es von
+neuem mit neuen Assets los. Loot von Ausrüstung über Heiltränke bis Gold und
+Items mit Spezial-Eigenschaften, vom Spielmeister ausgewürfelt und als Drops
+von Gegnern zu bekommen. Alle Brainstorm-Ideen sind in Ordnung.
+
+- **Endlos:** Thronsaal gemeistert = nächste Ebene (neues Thema: Krypta,
+  Glut-Tiefen, Eisgewölbe, Wurzel-Labyrinth, Schatten-Festung), stärkere
+  Gegner (HP/RK/Schaden skalieren), Heilung zwischen Ebenen, Ausrüstung und
+  Gold bleiben. Tod beendet den Durchlauf; „Neu" = neuer Seed, neue Assets.
+- **Loot-Drops:** Jeder Sieg würfelt Gold (skaliert mit Ebene), Chance auf
+  Heil-/Manatrank und 65 % Item (Boss/Truhe: garantiert, bessere Seltenheit).
+  Verhandeln gibt ebenfalls Loot plus Schlüssel/Goldbeutel.
+- **Spielmeister-Tabellen:** Seltenheit (gewöhnlich/selten/episch/legendär),
+  Slot (Waffe/Rüstung/Amulett), Name, Stärke und Spezial-Eigenschaft werden
+  in der Zustandsmaschine ausgewürfelt. Das LLM beschreibt Loot dramatisch,
+  erfindet aber keine Werte.
+- **Ausrüstung wirkt:** Waffe = +Schaden, Rüstung = +RK (gedeckelt),
+  Amulett = +Max-Mana. Besseres wird direkt ausgerüstet, der Rest landet im
+  Loot-Beutel (ausrüsten/verkaufen per Button oder Zuruf).
+- **Spezial-Eigenschaften sind Mechanik:** Vampir (Heilung bei Treffer),
+  Dornen (Schaden zurück), Glück (+2 Verhandeln), Manafluss (+Mana/Zug),
+  Honigsegen (Heilung bei Sieg).
+- **Knochenschlüssel wirkt:** Öffnet in der Schatzkammer eine geheime Truhe
+  mit garantiertem Boss-Loot.
+- Neue Gegner: Höhlenspinne, Ork, Kultist, Steingolem (Boss).

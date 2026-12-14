@@ -89,6 +89,13 @@ public class MainActivity extends Activity {
         row2.addView(button("LLM ⚙", v -> showLlmSettings()));
         root.addView(row2);
 
+        LinearLayout row3 = new LinearLayout(this);
+        row3.addView(button("Inventar/Loot", v -> { append("Brumo: " + game.inventoryText()); afterTurn(); }));
+        row3.addView(button("Ausrüsten", v -> { append(game.equipBest()); afterTurn(); }));
+        row3.addView(button("Loot verkaufen", v -> { append(game.sellLoot()); afterTurn(); }));
+        row3.addView(button("Manatrank", v -> { append(game.useManaPotion()); afterTurn(); }));
+        root.addView(row3);
+
         EditText input = new EditText(this);
         input.setHint("Sprich frei, auch im Kampf. Z. B.: Brumo, Heilzauber?");
         root.addView(input);
@@ -235,13 +242,21 @@ public class MainActivity extends Activity {
     }
 
     private String stateSummary() {
-        return "Raum " + (game.room + 1) + "/5 " + GameState.ROOM_NAMES[game.room]
+        return "Ebene " + game.depth + " (" + game.theme() + "), Raum " + (game.room + 1)
+            + "/5 " + GameState.ROOM_NAMES[game.room]
             + ", Spieler HP " + game.playerHp + "/" + game.playerMaxHp
             + ", Brumo HP " + game.companionHp + "/" + game.companionMaxHp
             + " Mana " + game.companionMana
             + ", Gegner " + game.enemyName + " HP " + game.enemyHp + "/" + game.enemyMaxHp
             + " (" + GameState.condition(game.enemyHp, game.enemyMaxHp) + ")"
-            + ", Inventar " + game.inventory + ", Zug " + game.turn;
+            + ", Gold " + game.gold + ", Ruf " + game.reputation
+            + ", Ausrüstung Waffe " + GameState.itemText(game.weaponItem)
+            + ", Rüstung " + GameState.itemText(game.armorItem)
+            + ", Amulett " + GameState.itemText(game.amuletItem)
+            + ", Inventar " + game.inventory + ", Loot-Beutel " + game.items.size()
+            + " Item(s), Zug " + game.turn
+            + ". Loot, Gold und Item-Werte entscheidet die Zustandsmaschine; "
+            + "beschreibe gefundenen Loot dramatisch, erfinde aber keine Werte.";
     }
 
     /** Free speech goes to the NPC the player addresses; commands stay in code. */
@@ -269,16 +284,23 @@ public class MainActivity extends Activity {
     }
 
     private void updateStatus() {
-        statusView.setText("Raum " + (game.room + 1) + "/5 " + GameState.ROOM_NAMES[game.room]
+        statusView.setText("Ebene " + game.depth + " " + game.theme()
+            + " · Raum " + (game.room + 1) + "/5 " + GameState.ROOM_NAMES[game.room]
             + " · Zug " + game.turn + "\n" + game.initiativeText()
-            + " · Ruf " + game.reputation
+            + " · Ruf " + game.reputation + " · Gold " + game.gold
+            + " · Siege " + game.kills
+            + "\n⚔ " + GameState.itemText(game.weaponItem)
+            + "\n🛡 " + GameState.itemText(game.armorItem)
+            + " · 🔮 " + GameState.itemText(game.amuletItem)
             + "\nInventar: " + game.inventory
+            + " · Loot-Beutel: " + game.items.size() + " Item(s)"
             + (game.finished ? "  [Abenteuer beendet]" : ""));
 
         int pPct = GameState.percent(game.playerHp, game.playerMaxHp);
         playerLabel.setText("Du · " + GameState.condition(game.playerHp, game.playerMaxHp)
             + " · HP " + game.playerHp + "/" + game.playerMaxHp
-            + " · Mana " + game.playerMana + "/" + game.playerMaxMana);
+            + " · Mana " + game.playerMana + "/" + game.playerMaxMana
+            + " · RK " + game.playerAc());
         playerHpBar.setProgress(pPct);
         playerHpBar.setProgressTintList(ColorStateList.valueOf(hpColor(pPct)));
         playerManaBar.setProgress(GameState.percent(game.playerMana, game.playerMaxMana));

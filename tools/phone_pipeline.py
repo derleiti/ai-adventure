@@ -24,7 +24,7 @@ FILES = [
     "app/src/main/java/me/ailinux/adventure/Provider.java",
     "app/src/main/java/me/ailinux/adventure/FallbackProvider.java",
     "app/src/main/java/me/ailinux/adventure/LlmProvider.java",
-    "core/engine.py", "tests/test_engine.py",
+    "core/engine.py", "tests/test_engine.py", "docs/BRAINSTORM.md",
     ".github/workflows/build-apk.yml",
 ]
 

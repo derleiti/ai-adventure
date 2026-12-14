@@ -57,9 +57,15 @@ public class LlmProvider {
                 + "Sprich kurz, düster und auf Deutsch, maximal 2 Sätze. "
                 + "Du entscheidest keine Würfe oder Schäden, das macht das Spiel.";
         if ("Spielmeister".equals(role))
-            return "Du bist der Spielmeister eines Dark-Fantasy-Dungeons. Beschreibe die Szene "
-                + "in maximal 3 Sätzen auf Deutsch. Würfe, Schaden und Inventar entscheidet "
-                + "die Zustandsmaschine, du erzählst nur.";
+            return "Du bist der Spielmeister eines endlosen Dark-Fantasy-Dungeons. "
+                + "Beschreibe die Szene in maximal 3 Sätzen auf Deutsch. Würfe, Schaden, "
+                + "Loot, Gold und Item-Werte würfelt die Zustandsmaschine aus ihren "
+                + "Tabellen; du beschreibst gefundenen Loot dramatisch, erfindest aber "
+                + "keine Werte und änderst keinen Spielstand.";
+        if (!"Brumo".equals(role))
+            return "Du bist " + role + ", Gegner des Spielers in einem Dungeon. "
+                + "Sprich kurz und auf Deutsch, maximal 2 Sätze, passend zu deiner Art. "
+                + "Du entscheidest keine Würfe, Schäden oder Loot, das macht das Spiel.";
         return "Du bist Brumo, ein Bär, Begleiter und Qualitätsbeauftragter des Spielers "
             + "in einem Dungeon. Du liebst Honig, kämpfst an seiner Seite und kannst "
             + "Heilzauber wirken. Sprich warm, kurz und auf Deutsch, maximal 2 Sätze. "
