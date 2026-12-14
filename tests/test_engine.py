@@ -776,3 +776,54 @@ def test_passage_trader_does_not_advance_counter():
     g.encounter_action("leave")
     g.next_room()
     assert g.rooms_completed == 10 and g.current_script_index == 0
+
+
+def test_revive_shop_cap_and_migration():
+    g = GameState(81)
+    g.encounter = "trader"
+    g.gold = 1000
+    for _ in range(5):
+        g.buy_revive_scroll()
+    assert g.revive_count() == 5 and g.gold == 400
+    g.buy_revive_scroll()
+    assert g.revive_count() == 5 and g.gold == 400
+    g.inventory.extend(["Wiederbelebungsrolle"] * 2)
+    h = GameState.load_json(g.save_json())
+    assert h.revive_count() == 5
+    h.encounter_resolved = True
+    h.buy_revive_scroll()
+    assert h.gold == 400
+
+
+def test_revive_exact_threshold_and_no_double_kill():
+    g = GameState(82)
+    g._rng.randint = lambda lo, hi: 4
+    g._damage_primary(100)
+    g._damage_primary(100)
+    assert g.monsters_defeated == 1 and g.revive_count() == 1
+    g._rng.randint = lambda lo, hi: 5
+    assert g._damage_monster("Minion", 1, 1) == 0
+    assert g.monsters_defeated == 2 and g.revive_count() == 1
+    g._rng.randint = lambda lo, hi: 1
+    for _ in range(10):
+        g._damage_monster("Minion", 1, 1)
+    assert g.revive_count() == 5 and g.monsters_defeated == 12
+
+
+def test_chronicle_persists_actual_outcome():
+    g = GameState(83)
+    g.quest_text = "Recover the Amber Seal"
+    g.dungeon_intrigue = "Mira knows the secret"
+    g.enemy_neutral = True
+    g._remember_chapter()
+    h = GameState.load_json(g.save_json())
+    assert "Amber Seal" in h.chapter_chronicle[0]
+    assert "peaceful passage negotiated" in h.chapter_chronicle[0]
+    assert "Mira knows the secret" in h.chapter_chronicle[0]
+
+
+def test_dialogue_exact_names():
+    g = GameState(84)
+    g.companions = [{"name": "Fenn"}]
+    assert g.dialogue_addressee("Fenn, tell Brumo") == "Fenn"
+    assert g.dialogue_addressee("Brumocious") == ""

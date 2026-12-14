@@ -216,6 +216,68 @@ public class GameState {
     public static final int MAX_PARTY = 5;
     public static final int MAX_ENEMIES = 5;
     public static final int DOWN_ROUNDS = 10;
+    public static final int REVIVE_LIMIT = 5;
+    public static final int REVIVE_PRICE = 120;
+    public static final int REVIVE_DROP_PERCENT = 4;
+    public int monstersDefeated = 0;
+    public final List<String> chapterChronicle = new ArrayList<>();
+    private static final int CHRONICLE_LIMIT = 6;
+
+    // Persistent milestones are factual outcomes, not model-generated claims.
+    private void rememberChapter() {
+        String result = "passage completed";
+        if ("combat".equals(encounter)) {
+            if (enemyNeutral) result = "peaceful passage negotiated";
+            else if (enemiesAlive() == 0) result = "enemy party defeated";
+        }
+        chapterChronicle.add("Chapter " + chapter + ": " + Journal.clip(chapterTitle, 80)
+            + " / " + Journal.clip(areaName, 50)
+            + ". Quest: " + Journal.clip(questText, 110)
+            + ". Party goal: " + Journal.clip(partyQuest, 80)
+            + ". Intrigue: " + Journal.clip(dungeonIntrigue, 70)
+            + ". Boss: " + Journal.clip(bossName, 45) + ". Outcome: " + result
+            + ". Reputation: " + reputation + ".");
+        while (chapterChronicle.size() > CHRONICLE_LIMIT) chapterChronicle.remove(0);
+    }
+
+    /** Bounded narrative context only. The journal itself is never truncated. */
+    public String storyContext() {
+        return Journal.storyContext(this);
+    }
+
+    public int reviveCount() {
+        return java.util.Collections.frequency(inventory, "Revive Scroll");
+    }
+
+    private void monsterDefeated(String name) {
+        monstersDefeated++;
+        if (rng.nextInt(100) >= REVIVE_DROP_PERCENT) return;
+        if (reviveCount() >= REVIVE_LIMIT) {
+            recordJournal(name + " dropped a Revive Scroll, but your pouch is full (5/5).", Journal.LOOT);
+            return;
+        }
+        inventory.add("Revive Scroll");
+        recordJournal("Loot: " + name + " dropped a Revive Scroll (" + reviveCount() + "/5).", Journal.LOOT);
+    }
+
+    // Only the living-to-dead transition rolls loot. Promotion and claimLoot
+    // must not roll it again. Includes AoE, poison and reflected damage.
+    void damagePrimary(int damage) {
+        enemyHp = damageMonster(enemyDisplayName, enemyHp, damage);
+    }
+
+    int damageMonster(String name, int hp, int damage) {
+        int next = Math.max(0, hp - Math.max(0, damage));
+        if (hp > 0 && next == 0) monsterDefeated(name);
+        return next;
+    }
+
+    public String buyReviveScroll() {
+        if (finished || !"trader".equals(encounter) || encounterResolved)
+            return "Mira is not trading right now.";
+        if (reviveCount() >= REVIVE_LIMIT) return "Revive pouch full (5/5). No gold spent.";
+        return buy(REVIVE_PRICE, "Revive Scroll");
+    }
     public static final String[][] COMPANION_POOL = {
         {"Fenn", "Ranger", "22", "6", "3", "9"},
         {"Sella", "Cleric", "20", "10", "2", "6"},
@@ -505,7 +567,7 @@ public class GameState {
         if (roll >= ac) {
             dmg = dmgLo + rng.nextInt(dmgHi - dmgLo + 1) + (skillLevel(id) - 1) * 2;
             if (flameBladeTurns > 0) dmg += 4;
-            enemyHp = Math.max(0, enemyHp - dmg);
+            damagePrimary(dmg);
         }
         return new int[]{roll, ac, dmg};
     }
@@ -658,7 +720,7 @@ public class GameState {
                                   : ", verfehlt.");
             case "schattenschritt": {
                 int dmg = 8 + rng.nextInt(7) + wp + (lvl - 1) * 2;
-                enemyHp = Math.max(0, enemyHp - dmg);
+                damagePrimary(dmg);
                 return "🌑 Shadow Step Lv" + lvl
                     + ": garantierter kritischer Hit for " + dmg + ". Enemy HP: " + enemyHp;
             }
@@ -739,7 +801,7 @@ public class GameState {
                 playerHp = Math.min(playerMaxHp, playerHp + 2);
             }
             chargeDemon(8);
-            enemyHp = Math.max(0, enemyHp - dmg);
+            damagePrimary(dmg);
             String msg = "You roll " + roll + " (vs AC " + enemyAc()
                 + ") and hit for " + dmg + ". Enemy HP: " + enemyHp;
             if (hasSpecial("Vampir") && playerHp < playerMaxHp) {
@@ -951,10 +1013,10 @@ public class GameState {
         switch (name) {
             case "Firestorm": {
                 int dmg = rng.nextInt(7) + 6 + depth;
-                enemyHp = Math.max(0, enemyHp - dmg);
+                damagePrimary(dmg);
                 for (int i = 0; i < extraEnemies.size(); i++) {
                     String[] e = extraEnemies.get(i).split("\\|", -1);
-                    e[2] = String.valueOf(Math.max(0, Integer.parseInt(e[2]) - dmg));
+                    e[2] = String.valueOf(damageMonster(e[0], Integer.parseInt(e[2]), dmg));
                     extraEnemies.set(i, String.join("|", e));
                 }
                 msg = "📜🔥 Firestorm: " + dmg + " damage to all enemies! "
@@ -963,7 +1025,7 @@ public class GameState {
             }
             case "Lightning Strike": {
                 int dmg = rng.nextInt(11) + 12 + depth;
-                enemyHp = Math.max(0, enemyHp - dmg);
+                damagePrimary(dmg);
                 msg = "📜⚡ Lightning Strike: " + dmg + " damage to " + enemyDisplayName
                     + " (HP " + enemyHp + ").";
                 break;
@@ -1017,7 +1079,7 @@ public class GameState {
                 int roll = rollD20();
                 if (roll >= enemyAc() - 1) {
                     int dmg = rng.nextInt(6) + 2 + buff;
-                    enemyHp = Math.max(0, enemyHp - dmg);
+                    damagePrimary(dmg);
                     sb.append("Brumo rolls ").append(roll)
                       .append(", charges and hits for ").append(dmg)
                       .append(". Enemy HP: ").append(enemyHp);
@@ -1078,7 +1140,7 @@ public class GameState {
                     sb.append(c[0]).append(" ").append(verb).append(" for ")
                       .append(dmg).append(".");
                 }
-                enemyHp = Math.max(0, enemyHp - dmg);
+                damagePrimary(dmg);
                 if (enemyHp <= 0) sb.append(promoteEnemy());
             } else {
                 sb.append(c[0]).append(" verfehlt.");
@@ -1133,7 +1195,7 @@ public class GameState {
             sb.append(hurtParty(target, dmg, atk[0]));
             if ("player".equals(target) && hasSpecial("Dornen") && primary
                     && enemyHp > 0) {
-                enemyHp = Math.max(0, enemyHp - 2);
+                damagePrimary(2);
                 sb.append(" Thorns reflect 2 damage. Enemy HP: ")
                   .append(enemyHp).append(".");
             }
@@ -1222,7 +1284,7 @@ public class GameState {
         if (enemyPoisonTurns > 0 && enemyHp > 0) {
             enemyPoisonTurns--;
             int poison = 3 + depth;
-            enemyHp = Math.max(0, enemyHp - poison);
+            damagePrimary(poison);
             notes += " Poison works: -" + poison + " HP beim Enemy (HP " + enemyHp + ").";
         }
         for (int i = 0; i < extraEnemies.size(); i++) {
@@ -1231,7 +1293,7 @@ public class GameState {
             int hp = Integer.parseInt(e[2]);
             if (poisonTurns > 0 && hp > 0) {
                 int poison = 3 + depth;
-                hp = Math.max(0, hp - poison);
+                hp = damageMonster(e[0], hp, poison);
                 e[2] = String.valueOf(hp);
                 e[7] = String.valueOf(poisonTurns - 1);
                 extraEnemies.set(i, String.join("|", e));
@@ -1309,10 +1371,6 @@ public class GameState {
             for (int i = 0; i < manaPotions; i++) inventory.add("Mana Potion");
             sb.append(" · +").append(healPotions).append(" Heal Potions");
             sb.append(" · +").append(manaPotions).append(" Mana Potions");
-            if (rng.nextInt(100) + 1 <= 20) {
-                inventory.add("Revive Scroll");
-                sb.append(" · +1 Revive Scroll");
-            }
         } else {
             if (rng.nextInt(100) + 1 <= 20) {
                 inventory.add("Heal Potion");
@@ -1534,6 +1592,7 @@ public class GameState {
         if ("trader".equals(encounter))
             return "Mira the trader unfolds her cart. \u201cHeal Potion 15, "
                 + "Mana Potion 12, Item 60, Combat Scroll 50, Skill Scroll 80, "
+                + "Revive Scroll " + REVIVE_PRICE + " (max " + REVIVE_LIMIT + "), "
                 + "hire a companion for " + hireCost() + " gold. Or sell me "
                 + "your plunder, hero.\u201d";
         if ("shrine".equals(encounter))
@@ -1619,6 +1678,7 @@ public class GameState {
                 encounterResolved = true;
                 return "Mira: \u201cSafe travels. Come back when your bag is heavy.\u201d Dialogue ended.";
             }
+            if ("revive scroll".equals(a.trim())) return buyReviveScroll();
             if (a.contains("sell") || a.contains("verkauf")) return sellLoot();
             if (a.contains("heal") || a.contains("heiltrank")) return buy(15, "Heal Potion");
             if (a.contains("mana")) return buy(12, "Mana Potion");
@@ -1847,6 +1907,8 @@ public class GameState {
             && roomsCompleted > 0 && roomsCompleted % 10 == 0;
         if (!extraTrader) roomsCompleted++;
         if (!extraTrader && roomsCompleted % 10 == 0) {
+            // Keep the old chapter before the next generated asset replaces it.
+            rememberChapter();
             // Passage cleared: boss down, next depth, reward, trader.
             chapter++;
             depth++;
@@ -2090,6 +2152,39 @@ public class GameState {
         return best;
     }
 
+    private static int namePosition(String text, String name) {
+        if (name == null || name.trim().isEmpty()) return -1;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+            "(?<![\\p{L}\\p{N}])" + java.util.regex.Pattern.quote(name)
+            + "(?![\\p{L}\\p{N}])",
+            java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.UNICODE_CASE).matcher(text);
+        return m.find() ? m.start() : -1;
+    }
+
+    public String dialogueAddressee(String text) {
+        java.util.LinkedHashMap<String, String> candidates = new java.util.LinkedHashMap<>();
+        candidates.put("Brumo", "Brumo");
+        for (String c : companions) {
+            String name = c.split("\\|", -1)[0];
+            candidates.put(name, name);
+        }
+        if (!npcName.isEmpty() && !"Gamemaster".equals(npcName)) {
+            candidates.put(npcName, npcName);
+            if ("Shrine Keeper Luma".equals(npcName)) candidates.put("Luma", npcName);
+        }
+        if ("combat".equals(encounter) && enemyHp > 0) candidates.put(enemyDisplayName, enemyDisplayName);
+        String best = "";
+        int at = Integer.MAX_VALUE;
+        for (Map.Entry<String, String> candidate : candidates.entrySet()) {
+            int position = namePosition(text, candidate.getKey());
+            if (position >= 0 && position < at) {
+                at = position;
+                best = candidate.getValue();
+            }
+        }
+        return best;
+    }
+
     public String useReviveScroll() {
         if (!inventory.contains("Revive Scroll"))
             return "Ka Revive Scroll im Inventory.";
@@ -2187,6 +2282,8 @@ public class GameState {
             o.put("reputation", reputation);
             o.put("gold", gold);
             o.put("kills", kills);
+            o.put("monstersDefeated", monstersDefeated);
+            o.put("chapterChronicle", new JSONArray(chapterChronicle));
             o.put("lootClaimed", lootClaimed);
             o.put("enemyName", enemyName);
             o.put("encounter", encounter);
@@ -2281,6 +2378,14 @@ public class GameState {
             g.reputation = o.optInt("reputation", 0);
             g.gold = o.optInt("gold", 0);
             g.kills = o.optInt("kills", 0);
+            g.monstersDefeated = Math.max(0, o.optInt("monstersDefeated", 0));
+            JSONArray chronicle = o.optJSONArray("chapterChronicle");
+            if (chronicle != null) {
+                for (int i = Math.max(0, chronicle.length() - CHRONICLE_LIMIT); i < chronicle.length(); i++) {
+                    String entry = Journal.clip(chronicle.optString(i, ""), 600);
+                    if (!entry.isEmpty()) g.chapterChronicle.add(entry);
+                }
+            }
             g.lootClaimed = o.optBoolean("lootClaimed", false);
             g.enemyName = o.optString("enemyName", "Goblin");
             g.encounter = o.optString("encounter", "combat");
@@ -2384,6 +2489,10 @@ public class GameState {
                     }
                 }
             }
+            int overflow = Math.max(0, g.reviveCount() - REVIVE_LIMIT);
+            for (int i = 0; i < overflow; i++) g.inventory.remove("Revive Scroll");
+            if (overflow > 0) g.recordJournal("Revive pouch limit: " + overflow
+                + " excess scrolls removed from an old save.", Journal.LOOT);
             g.rng = new Random(g.seed + g.turn + g.depth * 7919L);
             return g;
         } catch (JSONException e) {

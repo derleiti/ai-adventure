@@ -92,6 +92,34 @@ public final class CombatIntegrityTest {
             .put("-1", 1).put("bogus", 2).put("999999", 4).put(String.valueOf(start), 0));
         h = GameState.fromJson(legacy.toString());
         check(h.log.equals(g.log) && h.journalTags.isEmpty(), "invalid metadata damaged save");
+        g = new GameState(81);
+        g.encounter = "trader";
+        g.gold = 1000;
+        for (int i = 0; i < 5; i++) g.buyReviveScroll();
+        check(g.reviveCount() == 5 && g.gold == 400, "revive shop");
+        g.buyReviveScroll();
+        check(g.reviveCount() == 5 && g.gold == 400, "cap spends gold");
+        g.inventory.add("Revive Scroll");
+        h = GameState.fromJson(g.toJson());
+        check(h.reviveCount() == 5, "old revive cap");
+        g = new GameState(82);
+        int drops = 0;
+        for (int i = 0; i < 10000; i++) {
+            g.damageMonster("Minion", 1, 1);
+            drops += g.reviveCount();
+            g.inventory.remove("Revive Scroll");
+        }
+        check(drops > 330 && drops < 470, "revive drop distribution " + drops);
+        g.damagePrimary(1000);
+        g.damagePrimary(1000);
+        check(g.monstersDefeated == 10001, "duplicate kill");
+        g.questText = "Amber Seal";
+        g.recordJournal("Brumo: I promised to find the seal.", Journal.DIALOGUE);
+        for (int i = 0; i < 100; i++) g.recordJournal("Attack event", Journal.COMBAT);
+        check(g.storyContext().contains("I promised to find the seal"), "combat evicts dialogue");
+        check(g.storyContext().contains("Amber Seal"), "quest missing");
+        check(g.dialogueAddressee("Brumocious").isEmpty(), "substring address");
+        System.out.println("Revive and story tests PASS; drops=" + drops + "/10000");
         System.out.println("Java journal checks PASS (long dialogue, 1000 events, legacy save, filters)");
         System.out.println("Java combat integrity checks PASS (100 seed minion regression)");
     }

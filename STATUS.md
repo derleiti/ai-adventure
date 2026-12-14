@@ -109,3 +109,16 @@ Server checks: 70 Python tests, Java combat regression and journal tests
 (long narrative, 1000 events, filter overlap, legacy and malformed metadata).
 Physical Android layout/keyboard checks remain required. Audio feedback
 and persistent companion progression are still separate future slices.
+
+## 2026-12-15 — v0.6.3: Revive economy and narrative continuity
+
+Revive scrolls: 4% per actual monster death, maximum five, Mira sells
+for 120 gold. Full pouch prevents purchase without spending gold.
+Legacy saves clamp excess with a journal notice. Chapter chronicle
+preserves six previous outcomes; separate bounded dialogue, story and
+combat context is sent to the LLM. Dialogue requests are serialized and
+stale run/room callbacks discarded. Named party members can answer battle
+lines. Gamemaster is instructed to continue the campaign without inventing
+mechanical outcomes. Server: 74 Python tests and Java harness passed;
+384 drops in 10000 simulated kills. Android CI, hardware play and phone
+sync are separate verification gates. Audio and artwork integration remain open.

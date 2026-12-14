@@ -169,6 +169,9 @@ COMPANION_POOL = [
 MAX_PARTY = 5        # hero + Brumo + up to 3 hired companions
 MAX_ENEMIES = 5
 DOWN_ROUNDS = 10     # fallen heroes sit out 10 rounds or shrine revive
+REVIVE_LIMIT = 5
+REVIVE_PRICE = 120
+REVIVE_DROP_PERCENT = 4
 
 # Combat scrolls: consumables, bought or looted, buff/damage/DoT, single+multi.
 COMBAT_SCROLLS = {
@@ -207,6 +210,8 @@ class GameState:
         "amulet": None})
     gold: int = 0
     kills: int = 0
+    monsters_defeated: int = 0
+    chapter_chronicle: list = field(default_factory=list)
     loot_claimed: bool = False
     log: list = field(default_factory=list)
     turn: int = 0
@@ -433,6 +438,35 @@ class GameState:
             self.log.append(msg); return msg
         return " ".join(msgs)
 
+    def revive_count(self):
+        return self.inventory.count("Wiederbelebungsrolle")
+
+    def _monster_defeated(self, name):
+        self.monsters_defeated += 1
+        if self._rng.randint(1, 100) > REVIVE_DROP_PERCENT:
+            return
+        if self.revive_count() >= REVIVE_LIMIT:
+            self.log.append(f"{name} dropped a Revive Scroll, but your pouch is full (5/5).")
+            return
+        self.inventory.append("Wiederbelebungsrolle")
+        self.log.append(f"Loot: {name} dropped a Revive Scroll ({self.revive_count()}/5).")
+
+    def _damage_monster(self, name, hp, damage):
+        next_hp = max(0, hp - max(0, damage))
+        if hp > 0 and next_hp == 0:
+            self._monster_defeated(name)
+        return next_hp
+
+    def _damage_primary(self, damage):
+        self.enemy_hp = self._damage_monster(self.enemy_display_name, self.enemy_hp, damage)
+
+    def buy_revive_scroll(self):
+        if self.finished or self.encounter != "trader" or self.encounter_resolved:
+            return "Mira is not trading right now."
+        if self.revive_count() >= REVIVE_LIMIT:
+            return "Revive pouch full (5/5). No gold spent."
+        return self._buy(REVIVE_PRICE, "Wiederbelebungsrolle")
+
     def _skill_hit(self, skill_id, ac_mod, dmg_lo, dmg_hi):
         roll = self.roll_d20()
         ac = self.enemy_ac() + ac_mod
@@ -440,7 +474,7 @@ class GameState:
             dmg = self._rng.randint(dmg_lo, dmg_hi) + (self.skill_level(skill_id) - 1) * 2
             if self.flame_blade_turns > 0:
                 dmg += 4
-            self.enemy_hp = max(0, self.enemy_hp - dmg)
+            self._damage_primary(dmg)
             return roll, ac, dmg
         return roll, ac, 0
 
@@ -577,7 +611,7 @@ class GameState:
                 if dmg else ", verfehlt.")
         elif skill_id == "schattenschritt":
             dmg = self._rng.randint(8, 14) + wp + (lvl - 1) * 2
-            self.enemy_hp = max(0, self.enemy_hp - dmg)
+            self._damage_primary(dmg)
             msg = f"🌑 Schattenschritt Lv{lvl}: garantierter kritischer Treffer für {dmg}. Gegner HP: {self.enemy_hp}"
         elif skill_id == "blutrausch":
             self.player_hp = max(1, self.player_hp - 5)
@@ -652,7 +686,7 @@ class GameState:
             self.player_hp = min(self.player_max_hp, self.player_hp + 2)
         if dmg:
             self.charge_demon(8)
-        self.enemy_hp = max(0, self.enemy_hp - dmg)
+        self._damage_primary(dmg)
         msg = f"Du würfelst {roll} (gegen RK {ac})" + (
             f" und triffst für {dmg}. Gegner HP: {self.enemy_hp}" if dmg else " und verfehlst.")
         if dmg and self.has_special("Vampir") and self.player_hp < self.player_max_hp:
@@ -863,13 +897,13 @@ class GameState:
         depth = self.depth
         if name == "Feuersturm":
             dmg = self._rng.randint(6, 12) + depth
-            self.enemy_hp = max(0, self.enemy_hp - dmg)
+            self._damage_primary(dmg)
             for e in self.extra_enemies:
-                e["hp"] = max(0, e["hp"] - dmg)
+                e["hp"] = self._damage_monster(e["name"], e["hp"], dmg)
             msg = f"📜🔥 Feuersturm: {dmg} Schaden an allen Gegnern! {self.enemy_group_text()}"
         elif name == "Blitzschlag":
             dmg = self._rng.randint(12, 22) + depth
-            self.enemy_hp = max(0, self.enemy_hp - dmg)
+            self._damage_primary(dmg)
             msg = f"📜⚡ Blitzschlag: {dmg} Schaden an {self.enemy_display_name} (HP {self.enemy_hp})."
         elif name == "Giftwolke":
             self.enemy_poison_turns = max(self.enemy_poison_turns, 3)
@@ -916,7 +950,7 @@ class GameState:
                 lines.append(self.companion_heal_spell())
             else:
                 roll, dmg = self._attack(self.enemy_ac() - 1, (2 + buff, 7 + buff))
-                self.enemy_hp = max(0, self.enemy_hp - dmg)
+                self._damage_primary(dmg)
                 lines.append(f"Brumo würfelt {roll}" + (
                     f", stürmt vor und trifft für {dmg}. Gegner HP: {self.enemy_hp}"
                     if dmg else " und stolpert über seine Tatzen."))
@@ -963,7 +997,7 @@ class GameState:
                 lines.append(f"{c['name']} {verb} für {dmg}.")
             else:
                 lines.append(f"{c['name']} verfehlt.")
-            self.enemy_hp = max(0, self.enemy_hp - dmg)
+            self._damage_primary(dmg)
             lines.append(self._promote_enemy().strip()) if self.enemy_hp <= 0 else None
         lines = [l for l in lines if l]
         msg = " ".join(lines) if lines else "Die Gruppe hält Wache."
@@ -1014,7 +1048,7 @@ class GameState:
             lines.append(self._hurt_party(target, dmg, name))
             if dmg and target == "player" and self.has_special("Dornen") and is_primary \
                     and self.enemy_hp > 0:
-                self.enemy_hp = max(0, self.enemy_hp - 2)
+                self._damage_primary(2)
                 lines.append(f"Dornen werfen 2 Schaden zurück. Gegner HP: {self.enemy_hp}.")
         msg = " ".join(lines)
         msg += self._status_tick()
@@ -1065,13 +1099,13 @@ class GameState:
         if self.enemy_poison_turns > 0 and self.enemy_hp > 0:
             self.enemy_poison_turns -= 1
             poison = 3 + self.depth
-            self.enemy_hp = max(0, self.enemy_hp - poison)
+            self._damage_primary(poison)
             notes += f" Gift wirkt: -{poison} HP beim Gegner (HP {self.enemy_hp})."
         for e in self.extra_enemies:
             if e.get("poison", 0) > 0 and e["hp"] > 0:
                 e["poison"] -= 1
                 poison = 3 + self.depth
-                e["hp"] = max(0, e["hp"] - poison)
+                e["hp"] = self._damage_monster(e["name"], e["hp"], poison)
                 notes += f" Gift wirkt bei {e['name']}: -{poison} HP (HP {e['hp']})."
         notes += self._promote_enemy()
         if self.stone_skin_turns > 0:
@@ -1119,9 +1153,6 @@ class GameState:
             self.inventory += ["Manatrank"] * mana_potions
             parts.append(f"+{heal_potions} Heiltränke")
             parts.append(f"+{mana_potions} Manatränke")
-            if self._rng.randint(1, 100) <= 20:
-                self.inventory.append("Wiederbelebungsrolle")
-                parts.append("+1 Wiederbelebungsrolle")
         else:
             if self._rng.randint(1, 100) <= 20:
                 self.inventory.append("Heiltrank")
@@ -1295,7 +1326,7 @@ class GameState:
                           "ist es still, geradeaus glänzt etwas im Dunkeln. Wohin?",
             "trader": "Mira die Händlerin klappt ihren Karren auf. "
                       "„Heiltrank 15, Manatrank 12, Kampfrolle 50, "
-                      "Fertigkeitsrolle 80, Gefährte anheuern. Mein gewürfeltes "
+                      f"Fertigkeitsrolle 80, Wiederbelebungsrolle {REVIVE_PRICE} (max {REVIVE_LIMIT}), Gefährte anheuern. Mein gewürfeltes "
                       "Sortiment: " + self.trader_stock_text() + "“",
             "shrine": "Ein alter Schrein. Schreinwächterin Luma nickt dir zu. "
                       "„Bete am Betschrein – Gefallene kommen zurück. Oder opfere 20 Gold.“",
@@ -1379,6 +1410,8 @@ class GameState:
             if "leave" in a or "gehen" in a or "beenden" in a:
                 self.encounter_resolved = True
                 msg = "Mira: „Gute Reise. Komm wieder, wenn der Beutel schwer ist.“ Dialog beendet."
+            elif a.strip() == "revive scroll":
+                msg = self.buy_revive_scroll()
             elif "sell" in a or "verkauf" in a:
                 msg = self.sell_loot()
             elif "stock" in a or "sortiment" in a:
@@ -1576,6 +1609,19 @@ class GameState:
             return ""
         return f" Secret found ({secret['trigger']}): {reward}."
 
+    def _remember_chapter(self):
+        result = "passage completed"
+        if self.encounter == "combat":
+            if self.enemy_neutral:
+                result = "peaceful passage negotiated"
+            elif self.enemies_alive() == 0:
+                result = "enemy party defeated"
+        entry = (f"Chapter {self.chapter}: {self.chapter_title[:80]} / {self.area_name[:50]}. "
+                 f"Quest: {self.quest_text[:110]}. Party goal: {self.party_quest[:80]}. "
+                 f"Intrigue: {self.dungeon_intrigue[:70]}. Boss: {self.boss_name[:45]}. "
+                 f"Outcome: {result}. Reputation: {self.reputation}.")
+        self.chapter_chronicle = (self.chapter_chronicle + [entry])[-6:]
+
     def next_room(self):
         if self.finished:
             msg = "Das Abenteuer ist beendet. Starte einen neuen Durchlauf."
@@ -1595,6 +1641,7 @@ class GameState:
             if not extra_trader:
                 self.rooms_completed += 1
             if not extra_trader and self.rooms_completed % 10 == 0:
+                self._remember_chapter()
                 # Passage cleared: boss down, next depth, reward, trader.
                 self.chapter += 1
                 self.depth += 1
@@ -1683,6 +1730,22 @@ class GameState:
                    f"Mana {self.companion_mana}/{self.companion_max_mana}). "
                    f"{target} HP: {hp}. Kein Heiltrank geopfert.")
         self.log.append(msg); return msg
+
+    def dialogue_addressee(self, text):
+        candidates = {"Brumo": "Brumo"}
+        candidates.update({c["name"]: c["name"] for c in self.companions})
+        if self.npc_name and self.npc_name != "Gamemaster":
+            candidates[self.npc_name] = self.npc_name
+            if self.npc_name == "Shrine Keeper Luma":
+                candidates["Luma"] = self.npc_name
+        if self.encounter == "combat" and self.enemy_hp > 0:
+            candidates[self.enemy_display_name] = self.enemy_display_name
+        best, position = "", len(text) + 1
+        for name, role in candidates.items():
+            match = re.search(r"(?<![^\W_])" + re.escape(name) + r"(?![^\W_])", text, re.IGNORECASE)
+            if match and match.start() < position:
+                best, position = role, match.start()
+        return best
 
     def use_revive_scroll(self):
         if "Wiederbelebungsrolle" not in self.inventory:
@@ -1870,6 +1933,13 @@ class GameState:
         for k, v in data.items():
             if hasattr(state, k):
                 setattr(state, k, v)
+        state.chapter_chronicle = [x[:600] for x in state.chapter_chronicle[-6:]
+                                   if isinstance(x, str)] if isinstance(state.chapter_chronicle, list) else []
+        overflow = max(0, state.revive_count() - REVIVE_LIMIT)
+        for _ in range(overflow):
+            state.inventory.remove("Wiederbelebungsrolle")
+        if overflow:
+            state.log.append(f"Revive pouch limit: {overflow} excess scrolls removed from an old save.")
         state._rng = random.Random(state.seed + state.turn + state.depth * 7919)
         return state
 

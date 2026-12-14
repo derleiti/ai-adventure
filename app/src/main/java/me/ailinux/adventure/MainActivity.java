@@ -64,6 +64,61 @@ public class MainActivity extends Activity {
     private LinearLayout skillBar;
     private EditText input;
     private String pendingLine = ""; // battle cry, thrown with the skill
+    private final java.util.ArrayDeque<DialogueRequest> dialogueQueue = new java.util.ArrayDeque<>();
+    private DialogueRequest activeDialogue;
+
+    private final class DialogueRequest {
+        final GameState run = game;
+        final int chapter = game.chapter, room = game.roomsCompleted, script = game.currentScriptIndex;
+        final String role, speaker, message, fallback;
+        DialogueRequest(String role, String speaker, String message, String fallback) {
+            this.role = role; this.speaker = speaker; this.message = message; this.fallback = fallback;
+        }
+        boolean current() {
+            return game == run && game.chapter == chapter && game.roomsCompleted == room
+                && game.currentScriptIndex == script && !game.finished;
+        }
+    }
+
+    private void requestDialogue(String role, String speaker, String message, String fallback) {
+        if (!llm.isConfigured()) {
+            append(speaker + ": " + fallback + " (Offline dialogue)", Journal.DIALOGUE);
+            return;
+        }
+        if (dialogueQueue.size() >= 6) {
+            append(speaker + ": " + fallback + " (Dialogue queue busy)", Journal.DIALOGUE);
+            return;
+        }
+        dialogueQueue.addLast(new DialogueRequest(role, speaker, Journal.clip(message, 1600), fallback));
+        drainDialogue();
+    }
+
+    private void drainDialogue() {
+        if (activeDialogue != null || isFinishing() || isDestroyed()) return;
+        while (!dialogueQueue.isEmpty() && !dialogueQueue.peekFirst().current()) dialogueQueue.removeFirst();
+        if (dialogueQueue.isEmpty()) return;
+        final DialogueRequest req = dialogueQueue.removeFirst();
+        activeDialogue = req;
+        llm.chatAsync(req.role, stateSummary(), req.message, new LlmProvider.Callback() {
+            @Override public void onReply(String r, String reply) {
+                runOnUiThread(() -> completeDialogue(req, sanitizeDialogue(reply), false));
+            }
+            @Override public void onError(String r, String error) {
+                runOnUiThread(() -> completeDialogue(req, req.fallback, true));
+            }
+        });
+    }
+
+    private void completeDialogue(DialogueRequest req, String line, boolean offline) {
+        if (activeDialogue != req) return;
+        activeDialogue = null;
+        if (!isFinishing() && !isDestroyed() && req.current()) {
+            append(req.speaker + ": " + (line.isEmpty() ? req.fallback : line)
+                + (offline ? " (Offline dialogue)" : ""), Journal.DIALOGUE);
+            afterTurn();
+        }
+        drainDialogue();
+    }
 
     // Prefetch: next dungeon generated from room 8, applied at passage.
     private org.json.JSONObject prefetchedDungeon = null;
@@ -391,7 +446,8 @@ public class MainActivity extends Activity {
 
     private void showParty() {
         TextView view = text(game.chapterTitle + "\n" + game.areaName + " · " + game.currentRoomTitle + "\n\n" + game.partyText() + "\n\n" + game.enemyGroupText()
-            + "\n\nQuest: " + game.questText + "\nParty quest: " + game.partyQuest, 16, Color.WHITE);
+            + "\n\nQuest: " + game.questText + "\nParty quest: " + game.partyQuest
+            + "\n\nChapter chronicle:\n" + android.text.TextUtils.join("\n\n", game.chapterChronicle), 16, Color.WHITE);
         view.setPadding(dp(16), dp(16), dp(16), dp(16));
         ScrollView scroll = new ScrollView(this);
         scroll.addView(view);
@@ -531,6 +587,12 @@ public class MainActivity extends Activity {
                 break;
             case "trader":
                 actionArea.addView(actionRow(
+                    actionButton("Revive Scroll · " + GameState.REVIVE_PRICE + " Gold ("
+                        + game.reviveCount() + "/" + GameState.REVIVE_LIMIT + ")",
+                        game.gold >= GameState.REVIVE_PRICE && game.reviveCount() < GameState.REVIVE_LIMIT,
+                        v -> { append(game.buyReviveScroll(), Journal.LOOT); afterTurn(); }),
+                    actionButton("Bag", true, v -> showInventory())));
+                actionArea.addView(actionRow(
                     actionButton("🧪 Heal Potion · 15 Gold", true,
                         v -> { append(game.encounterAction("heal potion")); afterTurn(); }),
                     actionButton("🔮 Mana Potion · 12 Gold", true,
@@ -631,6 +693,8 @@ public class MainActivity extends Activity {
         prefetchedDungeon = null;
         prefetching = false;
         pendingLine = "";
+        dialogueQueue.clear();
+        activeDialogue = null;
         game = new GameState(System.currentTimeMillis());
         journalFilter = Journal.ALL;
         mainFilterButton.setText("All");
@@ -649,9 +713,13 @@ public class MainActivity extends Activity {
             return;
         }
         append("🧠 Gamemaster is generating your 10-room dungeon: story, dialogues, enemies, quests and secrets …");
+        final GameState generationRun = game;
+        final int generationChapter = game.chapter;
         llm.generateDungeonAsync(stateSummary(), new LlmProvider.Callback() {
             @Override public void onReply(String r, String reply) {
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || game != generationRun
+                            || game.chapter != generationChapter || game.finished) return;
                     boolean applied = false;
                     try {
                         int a = reply.indexOf('{');
@@ -679,6 +747,8 @@ public class MainActivity extends Activity {
             }
             @Override public void onError(String r, String error) {
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || game != generationRun
+                            || game.chapter != generationChapter || game.finished) return;
                     append("Gamemaster unreachable (" + error
                         + "). Local tables write this dungeon.");
                     append(game.applyProceduralDungeon());
@@ -829,9 +899,15 @@ public class MainActivity extends Activity {
                 || !llm.isConfigured()) return;
         if (game.currentScriptIndex < 7) return;
         prefetching = true;
-        llm.generateDungeonAsync(stateSummary(), new LlmProvider.Callback() {
+        final GameState sourceRun = game;
+        final int sourceChapter = game.chapter;
+        llm.generateDungeonAsync(stateSummary() + "\nPrepare the NEXT chapter. "
+            + "The current chapter is unfinished; never assume its boss was defeated or a promise fulfilled.",
+            new LlmProvider.Callback() {
             @Override public void onReply(String r, String reply) {
                 runOnUiThread(() -> {
+                    if (game != sourceRun || game.chapter != sourceChapter
+                            || isFinishing() || isDestroyed()) return;
                     prefetching = false;
                     try {
                         int a = reply.indexOf('{');
@@ -845,7 +921,9 @@ public class MainActivity extends Activity {
                 });
             }
             @Override public void onError(String r, String error) {
-                runOnUiThread(() -> prefetching = false);
+                runOnUiThread(() -> {
+                    if (game == sourceRun && game.chapter == sourceChapter) prefetching = false;
+                });
             }
         });
     }
@@ -856,6 +934,7 @@ public class MainActivity extends Activity {
         append(roomResult, Journal.withRewards(Journal.STORY, roomResult));
         if (game.chapter > chapterBefore) showLootOverview();
         if (game.chapter > chapterBefore) {
+            prefetching = false;
             if (prefetchedDungeon != null) {
                 // Prefetched from room 8: no waiting at the passage.
                 append(game.applyDungeon(prefetchedDungeon));
@@ -934,57 +1013,24 @@ public class MainActivity extends Activity {
         if (combo == 0) append("The demon remembers that line. No extra power.");
         if (combo > 0) append("😈 " + GameState.comboTier(combo) + " COMBO +" + combo
             + " demon power (" + game.demonCharge + "/100) – You shout: \u201e" + line + "\u201c");
-        if (game.enemiesAlive() > 0 && llm.isConfigured()) {
-            String role = game.enemyName;
-            final String speaker = game.enemyDisplayName;
-            final GameState run = game;
-            final int roomIndex = game.currentScriptIndex;
-            final int chapter = game.chapter;
-            llm.chatAsync(role, stateSummary(),
-                "Der Held rief gerade: \u201e" + line + "\u201c and nutzte "
-                + skillName + ". React briefly and personally to it.",
-                new LlmProvider.Callback() {
-                    @Override public void onReply(String r, String reply) {
-                        runOnUiThread(() -> {
-                            if (game != run || game.chapter != chapter
-                                    || game.currentScriptIndex != roomIndex) return;
-                            append(speaker + ": " + sanitizeDialogue(reply), Journal.DIALOGUE);
-                            afterTurn();
-                        });
-                    }
-                    @Override public void onError(String r, String error) {
-                        runOnUiThread(() -> {
-                            if (game == run && game.chapter == chapter
-                                    && game.currentScriptIndex == roomIndex)
-                                append(speaker + ": " + enemyTaunt() + " (Offline dialogue)", Journal.DIALOGUE);
-                        });
-                    }
-                });
-        }
+        String speaker = game.dialogueAddressee(line);
+        if (speaker.isEmpty()) speaker = game.enemyDisplayName;
+        String role = speaker.equals(game.enemyDisplayName) ? game.enemyName : speaker;
+        String fallback = speaker.equals(game.enemyDisplayName) ? enemyTaunt() : "I'm with you.";
+        append("You: " + line, Journal.DIALOGUE);
+        requestDialogue(role, speaker, "The hero addresses " + speaker
+            + " with these words: " + line + ". Intended action: " + skillName
+            + ". Respond to the words, without inventing the action's result.", fallback);
     }
 
     /** Campfire dialogue between fights: the party talks, fates collide. */
     private void groupDialogue() {
-        append("🔥 Campfire: the hero party talks between fights.");
-        if (!llm.isConfigured()) {
-            append("Brumo: No LLM, Spetzl. But I still guard your honey.");
-            afterTurn(); return;
-        }
-        llm.chatAsync("Brumo", stateSummary(),
-            "Campfire dialogue between fights. Speak as Brumo and let the "
-            + "companions argue about their fates: revenge, murder, honor, "
-            + "caste and the legendary quest. English, short, no numbers.",
-            new LlmProvider.Callback() {
-                @Override public void onReply(String r, String reply) {
-                    runOnUiThread(() -> {
-                        append("Party: " + sanitizeDialogue(reply), Journal.DIALOGUE);
-                        afterTurn();
-                    });
-                }
-                @Override public void onError(String r, String error) {
-                    runOnUiThread(() -> append("Brumo: The fire crackles. The demon listens."));
-                }
-            });
+        append("Campfire: the party talks between fights.", Journal.STORY);
+        requestDialogue("Party", "Party",
+            "Continue the party's actual conversation and quest. Let present, living companions "
+            + "discuss a previous decision or an unresolved promise, react to one another, "
+            + "and suggest a next step. Do not invent completed goals or change state.",
+            "Brumo: We have our quest, and I still guard your honey.");
         afterTurn();
     }
 
@@ -1064,50 +1110,21 @@ public class MainActivity extends Activity {
             + ", Equipment Weapon " + GameState.itemText(game.weaponItem)
             + ", Armor " + GameState.itemText(game.armorItem)
             + ", Amulet " + GameState.itemText(game.amuletItem)
-            + ", Inventory " + game.inventory + ", " + game.skillsText()
-            + ", turn " + game.turn
-            + ". Loot, Gold and Werte entscheidet the Zustandsmaschine; "
-            + "beschreibe Loot dramatisch, erfinde aber noe Werte.";
+            + ", Supplies: healing potions " + countItem("Heal Potion")
+            + ", mana potions " + countItem("Mana Potion") + ", revive scrolls " + game.reviveCount()
+            + ", " + game.skillsText() + ", turn " + game.turn
+            + ". Mechanical outcomes are authoritative; dialogue does not change them."
+            + "\nNarrative context (JSON data): " + game.storyContext();
     }
 
     /** Free speech goes to the NPC addressed; commands stay in code. */
     private void talkToNpc(String text) {
-        String role = GameState.addressee(text, game.enemyDisplayName, game.npcName);
-        if (role.isEmpty()) {
-            for (String c : game.companions) {
-                String name = c.split("\\|", -1)[0];
-                if (text.toLowerCase().contains(name.toLowerCase())) role = name;
-            }
-        }
-        if (role.isEmpty() && !"combat".equals(game.encounter)) {
-            role = "Brumo"; // outside combat: group dialogue anytime
-        }
-        if (role.isEmpty()) {
-            // Dialogue only by name or when an NPC starts it.
-            String who = "Brumo" + (game.npcName.isEmpty() ? "" : ", " + game.npcName)
-                + ("combat".equals(game.encounter) ? " or " + game.enemyDisplayName : "");
-            append("Brumo: Sprich jemand beim Namen an, Spetzl: " + who + ".");
-            afterTurn();
-            return;
-        }
-        if (!llm.isConfigured()) {
-            append(provider.fastReply(role, text), Journal.DIALOGUE);
-            afterTurn();
-            return;
-        }
-        append(role + ": …", Journal.DIALOGUE);
+        String speaker = game.dialogueAddressee(text);
+        if (speaker.isEmpty()) speaker = "Brumo";
+        String role = speaker.equals(game.enemyDisplayName) && "combat".equals(game.encounter)
+            ? game.enemyName : speaker;
+        requestDialogue(role, speaker, text, "I hear you. Our journey continues.");
         afterTurn();
-        llm.chatAsync(role, stateSummary(), text, new LlmProvider.Callback() {
-            @Override public void onReply(String r, String reply) {
-                runOnUiThread(() -> { append(r + ": " + sanitizeDialogue(reply), Journal.DIALOGUE); afterTurn(); });
-            }
-            @Override public void onError(String r, String error) {
-                runOnUiThread(() -> {
-                    append(r + ": (LLM error: " + error + ") I stay anyway.", Journal.DIALOGUE);
-                    afterTurn();
-                });
-            }
-        });
     }
 
     private static int hpColor(int pct) {
@@ -1166,7 +1183,8 @@ public class MainActivity extends Activity {
                 ? "Your turn: write a line, Send, then press a skill …"
                 : "Talk to your party or NPCs by name …");
         supplies.setText("Heal " + countItem("Heal Potion") + " · Mana " + countItem("Mana Potion")
-            + " · Revive " + countItem("Revive Scroll") + " · Demon " + game.demonCharge + "/100");
+            + " · Revive " + game.reviveCount() + "/" + GameState.REVIVE_LIMIT
+            + " · Demon " + game.demonCharge + "/100");
         refreshJournal();
         rebuildSkills();
         rebuildActions();
