@@ -20,10 +20,16 @@ class GameState:
     seed: int
     room: int = 0
     player_hp: int = 30
+    player_max_hp: int = 30
     player_mana: int = 10
+    player_max_mana: int = 10
     companion_hp: int = 24
+    companion_max_hp: int = 24
+    companion_mana: int = 6
+    companion_max_mana: int = 6
     enemy_type: str = "goblin"
     enemy_hp: int = 14
+    enemy_max_hp: int = 14
     inventory: list = field(default_factory=lambda: ["Heiltrank"])
     log: list = field(default_factory=list)
     turn: int = 0
@@ -36,6 +42,47 @@ class GameState:
 
     def roll_d20(self): return self._rng.randint(1, 20)
 
+    @staticmethod
+    def condition(hp, max_hp):
+        if hp <= 0: return "Besiegt"
+        pct = hp * 100 // max(1, max_hp)
+        if pct > 60: return "Gesund"
+        if pct > 30: return "Verletzt"
+        return "Kritisch"
+
+    @staticmethod
+    def percent(value, maximum):
+        return max(0, min(100, value * 100 // max(1, maximum)))
+
+    def initiative(self):
+        # Deterministic per seed+room so the display never lies about order.
+        rng = random.Random(self.seed + self.room * 97)
+        order = [("Du", rng.randint(1, 20) + 2),
+                 ("Brumo", rng.randint(1, 20) + 1),
+                 (ENEMY_TYPES[self.enemy_type]["name"], rng.randint(1, 20))]
+        return sorted(order, key=lambda x: -x[1])
+
+    def group_status(self):
+        enemy = ENEMY_TYPES[self.enemy_type]
+        return {
+            "player": {"hp": self.player_hp, "max_hp": self.player_max_hp,
+                       "hp_pct": self.percent(self.player_hp, self.player_max_hp),
+                       "mana": self.player_mana, "max_mana": self.player_max_mana,
+                       "mana_pct": self.percent(self.player_mana, self.player_max_mana),
+                       "condition": self.condition(self.player_hp, self.player_max_hp)},
+            "companion": {"hp": self.companion_hp, "max_hp": self.companion_max_hp,
+                          "hp_pct": self.percent(self.companion_hp, self.companion_max_hp),
+                          "mana": self.companion_mana, "max_mana": self.companion_max_mana,
+                          "mana_pct": self.percent(self.companion_mana, self.companion_max_mana),
+                          "condition": self.condition(self.companion_hp, self.companion_max_hp)},
+            "enemy": {"name": enemy["name"], "hp": self.enemy_hp, "max_hp": self.enemy_max_hp,
+                      "hp_pct": self.percent(self.enemy_hp, self.enemy_max_hp),
+                      "ac": enemy["ac"], "damage": enemy["dmg"],
+                      "condition": self.condition(self.enemy_hp, self.enemy_max_hp)},
+            "initiative": self.initiative(),
+            "turn": self.turn,
+        }
+
     def _attack(self, actor, ac, dmg_range):
         roll = self.roll_d20()
         if roll >= ac:
@@ -46,6 +93,8 @@ class GameState:
     def player_attack(self):
         if self.finished: return "Das Abenteuer ist beendet."
         self.turn += 1
+        self.player_mana = min(self.player_max_mana, self.player_mana + 1)
+        self.companion_mana = min(self.companion_max_mana, self.companion_mana + 1)
         ac = ENEMY_TYPES[self.enemy_type]["ac"]
         roll, dmg = self._attack("player", ac, (3, 10))
         self.enemy_hp = max(0, self.enemy_hp - dmg)
@@ -88,7 +137,8 @@ class GameState:
         else:
             self.room += 1
             self.enemy_type = "skeleton" if self.room % 2 else "goblin"
-            self.enemy_hp = ENEMY_TYPES[self.enemy_type]["hp"] + self._rng.randint(0, 4)
+            self.enemy_max_hp = ENEMY_TYPES[self.enemy_type]["hp"] + self._rng.randint(0, 4)
+            self.enemy_hp = self.enemy_max_hp
             msg = f"Raum {self.room+1}: {ROOMS[self.room][0]}. {ROOMS[self.room][1]} Gegner: {ENEMY_TYPES[self.enemy_type]['name']} HP {self.enemy_hp}"
         self.log.append(msg); return msg
 

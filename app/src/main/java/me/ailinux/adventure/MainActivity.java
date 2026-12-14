@@ -2,20 +2,31 @@ package me.ailinux.adventure;
 
 import android.app.Activity;
 import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-/** Fullscreen interface: story/combat overlay, actions, dialog input. */
+/** Fullscreen interface: group status bars, enemy card, story/combat log, dialog. */
 public class MainActivity extends Activity {
     private GameState game;
     private final Provider provider = new FallbackProvider();
     private TextView logView;
     private TextView statusView;
+    private TextView playerLabel;
+    private TextView companionLabel;
+    private TextView enemyLabel;
+    private ProgressBar playerHpBar;
+    private ProgressBar playerManaBar;
+    private ProgressBar companionHpBar;
+    private ProgressBar companionManaBar;
+    private ProgressBar enemyHpBar;
     private ScrollView scroll;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
@@ -28,19 +39,32 @@ public class MainActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(32, 48, 32, 32);
+        root.setPadding(32, 40, 32, 32);
 
         TextView title = new TextView(this);
         title.setText("AI Adventure");
-        title.setTextSize(28);
+        title.setTextSize(26);
         root.addView(title);
 
         statusView = new TextView(this);
         root.addView(statusView);
 
+        // Group status: player + companion, actively calculated bars.
+        playerLabel = label(root);
+        playerHpBar = bar(root, Color.rgb(46, 160, 67));
+        playerManaBar = bar(root, Color.rgb(56, 120, 246));
+        companionLabel = label(root);
+        companionHpBar = bar(root, Color.rgb(46, 160, 67));
+        companionManaBar = bar(root, Color.rgb(56, 120, 246));
+
+        // Enemy card: visible while fighting.
+        enemyLabel = label(root);
+        enemyLabel.setTextSize(18);
+        enemyHpBar = bar(root, Color.rgb(200, 50, 50));
+
         scroll = new ScrollView(this);
         logView = new TextView(this);
-        logView.setTextSize(18);
+        logView.setTextSize(17);
         scroll.addView(logView);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
@@ -74,6 +98,22 @@ public class MainActivity extends Activity {
         super.onPause();
         getSharedPreferences("ai-adventure", MODE_PRIVATE)
             .edit().putString("save", game.toJson()).apply();
+    }
+
+    private TextView label(LinearLayout root) {
+        TextView t = new TextView(this);
+        t.setTextSize(15);
+        root.addView(t);
+        return t;
+    }
+
+    private ProgressBar bar(LinearLayout root, int color) {
+        ProgressBar b = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        b.setMax(100);
+        b.setProgressTintList(ColorStateList.valueOf(color));
+        b.setLayoutParams(new LinearLayout.LayoutParams(-1, 28));
+        root.addView(b);
+        return b;
     }
 
     private void newGame() {
@@ -112,12 +152,41 @@ public class MainActivity extends Activity {
         logView.append(line + "\n\n");
     }
 
+    private static int hpColor(int pct) {
+        if (pct > 60) return Color.rgb(46, 160, 67);
+        if (pct > 30) return Color.rgb(230, 160, 30);
+        return Color.rgb(200, 50, 50);
+    }
+
     private void updateStatus() {
         statusView.setText("Raum " + (game.room + 1) + "/5 " + GameState.ROOM_NAMES[game.room]
-            + "  HP " + game.playerHp + "  Mana " + game.playerMana
-            + "  Brumo HP " + game.companionHp
-            + "  " + game.enemyName + " HP " + game.enemyHp
+            + " · Zug " + game.turn + "\n" + game.initiativeText()
             + "\nInventar: " + game.inventory
             + (game.finished ? "  [Abenteuer beendet]" : ""));
+
+        int pPct = GameState.percent(game.playerHp, game.playerMaxHp);
+        playerLabel.setText("Du · " + GameState.condition(game.playerHp, game.playerMaxHp)
+            + " · HP " + game.playerHp + "/" + game.playerMaxHp
+            + " · Mana " + game.playerMana + "/" + game.playerMaxMana);
+        playerHpBar.setProgress(pPct);
+        playerHpBar.setProgressTintList(ColorStateList.valueOf(hpColor(pPct)));
+        playerManaBar.setProgress(GameState.percent(game.playerMana, game.playerMaxMana));
+
+        int cPct = GameState.percent(game.companionHp, game.companionMaxHp);
+        companionLabel.setText("Brumo · " + GameState.condition(game.companionHp, game.companionMaxHp)
+            + " · HP " + game.companionHp + "/" + game.companionMaxHp
+            + " · Mana " + game.companionMana + "/" + game.companionMaxMana);
+        companionHpBar.setProgress(cPct);
+        companionHpBar.setProgressTintList(ColorStateList.valueOf(hpColor(cPct)));
+        companionManaBar.setProgress(GameState.percent(game.companionMana, game.companionMaxMana));
+
+        int ePct = GameState.percent(game.enemyHp, game.enemyMaxHp);
+        enemyLabel.setText("⚔ " + game.enemyName + " · "
+            + GameState.condition(game.enemyHp, game.enemyMaxHp)
+            + " · HP " + game.enemyHp + "/" + game.enemyMaxHp
+            + " · RK " + game.enemyAc()
+            + " · Schaden " + game.enemyDamageRange());
+        enemyHpBar.setProgress(ePct);
+        enemyHpBar.setProgressTintList(ColorStateList.valueOf(hpColor(ePct)));
     }
 }

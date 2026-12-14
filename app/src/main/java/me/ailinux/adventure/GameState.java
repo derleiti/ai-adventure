@@ -24,9 +24,15 @@ public class GameState {
     public final long seed;
     private Random rng;
     public int playerHp = 30;
+    public int playerMaxHp = 30;
     public int playerMana = 10;
+    public int playerMaxMana = 10;
     public int companionHp = 24;
+    public int companionMaxHp = 24;
+    public int companionMana = 6;
+    public int companionMaxMana = 6;
     public int enemyHp = 14;
+    public int enemyMaxHp = 14;
     public int room = 0;
     public int turn = 0;
     public boolean finished = false;
@@ -43,12 +49,45 @@ public class GameState {
 
     public int rollD20() { return rng.nextInt(20) + 1; }
 
-    private int enemyAc() { return "Skelett".equals(enemyName) ? 12 : 11; }
+    public int enemyAc() { return "Skelett".equals(enemyName) ? 12 : 11; }
+
+    public String enemyDamageRange() { return "Skelett".equals(enemyName) ? "1-8" : "1-6"; }
+
+    public static int percent(int value, int maximum) {
+        return Math.max(0, Math.min(100, value * 100 / Math.max(1, maximum)));
+    }
+
+    public static String condition(int hp, int maxHp) {
+        if (hp <= 0) return "Besiegt";
+        int pct = percent(hp, maxHp);
+        if (pct > 60) return "Gesund";
+        if (pct > 30) return "Verletzt";
+        return "Kritisch";
+    }
+
+    /** Deterministic per seed+room, so the displayed order never lies. */
+    public String initiativeText() {
+        Random r = new Random(seed + room * 97L);
+        String[] names = {"Du", "Brumo", enemyName};
+        int[] rolls = {r.nextInt(20) + 3, r.nextInt(20) + 2, r.nextInt(20) + 1};
+        for (int i = 0; i < 3; i++) {
+            for (int j = i + 1; j < 3; j++) {
+                if (rolls[j] > rolls[i]) {
+                    int t = rolls[i]; rolls[i] = rolls[j]; rolls[j] = t;
+                    String n = names[i]; names[i] = names[j]; names[j] = n;
+                }
+            }
+        }
+        return "Initiative: " + names[0] + " " + rolls[0] + " · "
+            + names[1] + " " + rolls[1] + " · " + names[2] + " " + rolls[2];
+    }
 
     public String playerAttack() {
         if (finished) return "Das Abenteuer ist beendet.";
         if (enemyHp <= 0) return "Der Gegner ist schon besiegt. Weiter geht es mit dem nächsten Raum.";
         turn++;
+        playerMana = Math.min(playerMaxMana, playerMana + 1);
+        companionMana = Math.min(companionMaxMana, companionMana + 1);
         int roll = rollD20();
         if (roll >= enemyAc()) {
             int dmg = rng.nextInt(8) + 3;
@@ -103,7 +142,8 @@ public class GameState {
         }
         room++;
         enemyName = (room % 2 == 1) ? "Skelett" : "Goblin";
-        enemyHp = ("Skelett".equals(enemyName) ? 18 : 14) + rng.nextInt(5);
+        enemyMaxHp = ("Skelett".equals(enemyName) ? 18 : 14) + rng.nextInt(5);
+        enemyHp = enemyMaxHp;
         return "Raum " + (room + 1) + ": " + ROOM_NAMES[room] + ". " + ROOM_TEXTS[room]
             + " Gegner: " + enemyName + " HP " + enemyHp;
     }
@@ -111,7 +151,7 @@ public class GameState {
     public String usePotion() {
         if (finished) return "Das Abenteuer ist beendet.";
         if (!inventory.remove("Heiltrank")) return "Kein Heiltrank mehr im Inventar.";
-        playerHp = Math.min(30, playerHp + 10);
+        playerHp = Math.min(playerMaxHp, playerHp + 10);
         return "Du trinkst den Heiltrank. Deine HP: " + playerHp;
     }
 
@@ -125,6 +165,8 @@ public class GameState {
             o.put("playerMana", playerMana);
             o.put("companionHp", companionHp);
             o.put("enemyHp", enemyHp);
+            o.put("enemyMaxHp", enemyMaxHp);
+            o.put("companionMana", companionMana);
             o.put("enemyName", enemyName);
             o.put("finished", finished);
             o.put("inventory", new JSONArray(inventory));
@@ -145,6 +187,8 @@ public class GameState {
             g.playerMana = o.optInt("playerMana", 10);
             g.companionHp = o.optInt("companionHp", 24);
             g.enemyHp = o.optInt("enemyHp", 14);
+            g.enemyMaxHp = o.optInt("enemyMaxHp", Math.max(14, g.enemyHp));
+            g.companionMana = o.optInt("companionMana", 6);
             g.enemyName = o.optString("enemyName", "Goblin");
             g.finished = o.optBoolean("finished", false);
             g.inventory.clear();

@@ -40,3 +40,23 @@ def test_finished_state_is_terminal():
     assert "beendet" in g.player_attack()
     assert "beendet" in g.next_room()
     assert g.room == 0
+
+
+def test_group_status_bars_and_conditions():
+    g = GameState(5)
+    st = g.group_status()
+    assert st["player"]["hp_pct"] == 100 and st["player"]["condition"] == "Gesund"
+    assert st["enemy"]["ac"] == 11 and st["enemy"]["hp_pct"] == 100
+    g.enemy_hp = 2
+    st = g.group_status()
+    assert st["enemy"]["condition"] == "Kritisch" and st["enemy"]["hp_pct"] < 30
+    g.enemy_hp = 0
+    assert g.group_status()["enemy"]["condition"] == "Besiegt"
+    assert len(st["initiative"]) == 3
+
+def test_mana_regen_and_enemy_max_hp():
+    g = GameState(5); g.player_mana = 0; g.companion_mana = 0
+    g.player_attack()
+    assert g.player_mana == 1 and g.companion_mana == 1
+    g.enemy_hp = 0; g.next_room()
+    assert g.enemy_hp == g.enemy_max_hp and g.enemy_max_hp >= 18
