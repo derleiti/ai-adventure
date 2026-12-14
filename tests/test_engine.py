@@ -418,3 +418,22 @@ def test_brumo_heal_targets_lowest_hp():
     g2.use_skill("brumo_heil")
     assert g2.companion_mana == mana
     assert g2.skill_cooldowns.get("brumo_heil", 0) == 0
+
+
+def test_resource_principle_potions():
+    g = GameState(75)
+    g.player_hp, g.companion_hp = 17, 13  # Brumo least HP absolute
+    assert g.heal_target() == "Brumo"
+    g.inventory.append("Heiltrank")
+    g.use_potion()
+    assert g.companion_hp > 13 and g.player_hp == 17
+    g.player_mana, g.companion_mana = 5, 1  # Brumo least mana
+    assert g.mana_target() == "Brumo"
+    g.inventory.append("Manatrank")
+    g.use_mana_potion()
+    assert g.companion_mana == g.companion_max_mana and g.player_mana == 5
+    # full resources: potions are not consumed
+    g.player_hp, g.companion_hp = g.player_max_hp, g.companion_max_hp
+    g.inventory.append("Heiltrank")
+    g.use_potion()
+    assert "Heiltrank" in g.inventory

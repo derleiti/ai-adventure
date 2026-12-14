@@ -1270,14 +1270,39 @@ class GameState:
     # machine decides what a request actually does, the LLM only narrates.
     def heal_target(self):
         """Lowest-HP living party member, or None when everyone is full."""
+        # Resource principle: whoever has the least HP left benefits first.
         candidates = []
         if self.player_down == 0 and self.player_hp < self.player_max_hp:
-            candidates.append((self.player_hp / self.player_max_hp, "du"))
+            candidates.append((self.player_hp, "du"))
         if self.brumo_down == 0 and self.companion_hp < self.companion_max_hp:
-            candidates.append((self.companion_hp / self.companion_max_hp, "Brumo"))
+            candidates.append((self.companion_hp, "Brumo"))
         for c in self.companions:
             if c["down"] == 0 and c["hp"] < c["max_hp"]:
-                candidates.append((c["hp"] / c["max_hp"], c["name"]))
+                candidates.append((c["hp"], c["name"]))
+        return min(candidates)[1] if candidates else None
+
+    def apply_heal(self, target, heal):
+        if target == "du":
+            self.player_hp = min(self.player_max_hp, self.player_hp + heal)
+            return f"{self.player_hp}/{self.player_max_hp}"
+        if target == "Brumo":
+            self.companion_hp = min(self.companion_max_hp,
+                                    self.companion_hp + heal)
+            return f"{self.companion_hp}/{self.companion_max_hp}"
+        c = next(c for c in self.companions if c["name"] == target)
+        c["hp"] = min(c["max_hp"], c["hp"] + heal)
+        return f"{c['hp']}/{c['max_hp']}"
+
+    def mana_target(self):
+        """Lowest absolute mana, or None when everyone is full."""
+        candidates = []
+        if self.player_mana < self.player_max_mana:
+            candidates.append((self.player_mana, "du"))
+        if self.companion_mana < self.companion_max_mana:
+            candidates.append((self.companion_mana, "Brumo"))
+        for c in self.companions:
+            if c["mana"] < c["max_mana"]:
+                candidates.append((c["mana"], c["name"]))
         return min(candidates)[1] if candidates else None
 
     def companion_heal_spell(self):
@@ -1293,17 +1318,7 @@ class GameState:
             self.companion_mana -= 3
             self.heal_cooldown = 3
             heal = self._rng.randint(6, 10)
-            if target == "du":
-                self.player_hp = min(self.player_max_hp, self.player_hp + heal)
-                hp = f"{self.player_hp}/{self.player_max_hp}"
-            elif target == "Brumo":
-                self.companion_hp = min(self.companion_max_hp,
-                                        self.companion_hp + heal)
-                hp = f"{self.companion_hp}/{self.companion_max_hp}"
-            else:
-                c = next(c for c in self.companions if c["name"] == target)
-                c["hp"] = min(c["max_hp"], c["hp"] + heal)
-                hp = f"{c['hp']}/{c['max_hp']}"
+            hp = self.apply_heal(target, heal)
             msg = (f"Brumo: Ich heile dich, {target}! "
                    f"Brumo wirkt Heilzauber auf {target} (+{heal} HP, "
                    f"Mana {self.companion_mana}/{self.companion_max_mana}). "
@@ -1311,25 +1326,41 @@ class GameState:
         self.log.append(msg); return msg
 
     def use_potion(self):
+        target = self.heal_target()
         if self.finished:
             msg = "Das Abenteuer ist beendet."
         elif "Heiltrank" not in self.inventory:
             msg = "Kein Heiltrank mehr im Inventar."
+        elif target is None:
+            msg = "Brumo: Alle unverletzt, Spetzl. Trank bleibt im Inventar."
         else:
             self.inventory.remove("Heiltrank")
             heal = self._rng.randint(10, 16)
-            self.player_hp = min(self.player_max_hp, self.player_hp + heal)
-            msg = f"Du trinkst den Heiltrank (+{heal} HP). Deine HP: {self.player_hp}/{self.player_max_hp}."
+            hp = self.apply_heal(target, heal)
+            msg = (f"Heiltrank für {target} (+{heal} HP, wenigste HP zuerst). "
+                   f"{target} HP: {hp}.")
         self.log.append(msg); return msg
 
     def use_mana_potion(self):
+        target = self.mana_target()
         if "Manatrank" not in self.inventory:
             msg = "Kein Manatrank im Inventar."
+        elif target is None:
+            msg = "Brumo: Mana überall voll, Spetzl. Trank bleibt im Inventar."
         else:
             self.inventory.remove("Manatrank")
-            self.player_mana = self.player_max_mana
-            self.companion_mana = self.companion_max_mana
-            msg = "Manatrank: Dein und Brumos Mana sind wieder voll."
+            if target == "du":
+                self.player_mana = self.player_max_mana
+                mana = f"{self.player_mana}/{self.player_max_mana}"
+            elif target == "Brumo":
+                self.companion_mana = self.companion_max_mana
+                mana = f"{self.companion_mana}/{self.companion_max_mana}"
+            else:
+                c = next(c for c in self.companions if c["name"] == target)
+                c["mana"] = c["max_mana"]
+                mana = f"{c['mana']}/{c['max_mana']}"
+            msg = (f"Manatrank für {target} (wenigstes Mana zuerst). "
+                   f"{target} Mana: {mana}.")
         self.log.append(msg); return msg
 
     def parse_command(self, text):

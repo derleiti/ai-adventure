@@ -1478,26 +1478,67 @@ public class GameState {
 
     // Speaking is never forbidden. Dialog coordinates the fight; the state
     // machine decides what a request actually does, the LLM only narrates.
-    /** Lowest-HP living party member, or "" when everyone is full. */
+    /** Resource principle: least HP left benefits first. "" = all full. */
     public String healTarget() {
         String best = "";
-        double bestFrac = 1.0;
-        if (playerDown == 0 && playerHp < playerMaxHp) {
-            bestFrac = (double) playerHp / playerMaxHp;
-            best = "du";
+        int bestHp = Integer.MAX_VALUE;
+        if (playerDown == 0 && playerHp < playerMaxHp && playerHp < bestHp) {
+            bestHp = playerHp; best = "du";
         }
-        if (brumoDown == 0 && companionHp < companionMaxHp
-                && (double) companionHp / companionMaxHp < bestFrac) {
-            bestFrac = (double) companionHp / companionMaxHp;
-            best = "Brumo";
+        if (brumoDown == 0 && companionHp < companionMaxHp && companionHp < bestHp) {
+            bestHp = companionHp; best = "Brumo";
         }
         for (String c : companions) {
             String[] f = c.split("\\|", -1);
             int hp = Integer.parseInt(f[2]), max = Integer.parseInt(f[3]);
             int down = Integer.parseInt(f[7]);
-            if (down == 0 && hp < max && (double) hp / max < bestFrac) {
-                bestFrac = (double) hp / max;
-                best = f[0];
+            if (down == 0 && hp < max && hp < bestHp) {
+                bestHp = hp; best = f[0];
+            }
+        }
+        return best;
+    }
+
+    public String applyHeal(String target, int heal) {
+        if (target.equals("du")) {
+            playerHp = Math.min(playerMaxHp, playerHp + heal);
+            return playerHp + "/" + playerMaxHp;
+        }
+        if (target.equals("Brumo")) {
+            companionHp = Math.min(companionMaxHp, companionHp + heal);
+            return companionHp + "/" + companionMaxHp;
+        }
+        for (int i = 0; i < companions.size(); i++) {
+            String[] f = companions.get(i).split("\\|", -1);
+            if (f[0].equals(target)) {
+                int max = Integer.parseInt(f[3]);
+                int now = Math.min(max, Integer.parseInt(f[2]) + heal);
+                f[2] = String.valueOf(now);
+                companions.set(i, String.join("|", f));
+                return now + "/" + max;
+            }
+        }
+        return "";
+    }
+
+    /** Least absolute mana first. "" = all full. */
+    public String manaTarget() {
+        String best = "";
+        int bestMana = Integer.MAX_VALUE;
+        if (playerMana < playerMaxMana && playerMana < bestMana) {
+            bestMana = playerMana; best = "du";
+        }
+        if (companionMana < companionMaxMana && companionMana < bestMana) {
+            bestMana = companionMana; best = "Brumo";
+        }
+        for (String c : companions) {
+            String[] f = c.split("\\|", -1);
+            int mana = Integer.parseInt(f[4]);
+            int max = mana;
+            for (String[] cand : COMPANION_POOL)
+                if (cand[0].equals(f[0])) max = Integer.parseInt(cand[3]);
+            if (mana < max && mana < bestMana) {
+                bestMana = mana; best = f[0];
             }
         }
         return best;
@@ -1515,26 +1556,7 @@ public class GameState {
         companionMana -= 3;
         healCooldown = 3;
         int heal = rng.nextInt(5) + 6;
-        String hp;
-        if (target.equals("du")) {
-            playerHp = Math.min(playerMaxHp, playerHp + heal);
-            hp = playerHp + "/" + playerMaxHp;
-        } else if (target.equals("Brumo")) {
-            companionHp = Math.min(companionMaxHp, companionHp + heal);
-            hp = companionHp + "/" + companionMaxHp;
-        } else {
-            hp = "";
-            for (int i = 0; i < companions.size(); i++) {
-                String[] f = companions.get(i).split("\\|", -1);
-                if (f[0].equals(target)) {
-                    int max = Integer.parseInt(f[3]);
-                    int now = Math.min(max, Integer.parseInt(f[2]) + heal);
-                    f[2] = String.valueOf(now);
-                    companions.set(i, String.join("|", f));
-                    hp = now + "/" + max;
-                }
-            }
-        }
+        String hp = applyHeal(target, heal);
         return "Brumo: Ich heile dich, " + target + "! Brumo wirkt Heilzauber auf "
             + target + " (+" + heal + " HP, Mana " + companionMana + "/"
             + companionMaxMana + "). " + target + " HP: " + hp
@@ -1665,18 +1687,46 @@ public class GameState {
 
     public String usePotion() {
         if (finished) return "Das Abenteuer ist beendet.";
-        if (!inventory.remove("Heiltrank")) return "Kein Heiltrank mehr im Inventar.";
+        if (!inventory.contains("Heiltrank")) return "Kein Heiltrank mehr im Inventar.";
+        String target = healTarget();
+        if (target.isEmpty())
+            return "Brumo: Alle unverletzt, Spetzl. Trank bleibt im Inventar.";
+        inventory.remove("Heiltrank");
         int heal = rng.nextInt(7) + 10;
-        playerHp = Math.min(playerMaxHp, playerHp + heal);
-        return "Du trinkst den Heiltrank (+" + heal + " HP). Deine HP: "
-            + playerHp + "/" + playerMaxHp + ".";
+        String hp = applyHeal(target, heal);
+        return "Heiltrank für " + target + " (+" + heal
+            + " HP, wenigste HP zuerst). " + target + " HP: " + hp + ".";
     }
 
     public String useManaPotion() {
-        if (!inventory.remove("Manatrank")) return "Kein Manatrank im Inventar.";
-        playerMana = playerMaxMana;
-        companionMana = companionMaxMana;
-        return "Manatrank: Dein und Brumos Mana sind wieder voll.";
+        if (!inventory.contains("Manatrank")) return "Kein Manatrank im Inventar.";
+        String target = manaTarget();
+        if (target.isEmpty())
+            return "Brumo: Mana überall voll, Spetzl. Trank bleibt im Inventar.";
+        inventory.remove("Manatrank");
+        String mana;
+        if (target.equals("du")) {
+            playerMana = playerMaxMana;
+            mana = playerMana + "/" + playerMaxMana;
+        } else if (target.equals("Brumo")) {
+            companionMana = companionMaxMana;
+            mana = companionMana + "/" + companionMaxMana;
+        } else {
+            mana = "";
+            for (int i = 0; i < companions.size(); i++) {
+                String[] f = companions.get(i).split("\\|", -1);
+                if (f[0].equals(target)) {
+                    int max = Integer.parseInt(f[4]);
+                    for (String[] cand : COMPANION_POOL)
+                        if (cand[0].equals(f[0])) max = Integer.parseInt(cand[3]);
+                    f[4] = String.valueOf(max);
+                    companions.set(i, String.join("|", f));
+                    mana = max + "/" + max;
+                }
+            }
+        }
+        return "Manatrank für " + target + " (wenigstes Mana zuerst). "
+            + target + " Mana: " + mana + ".";
     }
 
     public String toJson() {
