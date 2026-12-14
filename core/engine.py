@@ -34,6 +34,8 @@ class GameState:
     log: list = field(default_factory=list)
     turn: int = 0
     finished: bool = False
+    heal_cooldown: int = 0
+    guarding: bool = False
 
     def __post_init__(self):
         self._rng = random.Random(self.seed)
@@ -93,6 +95,7 @@ class GameState:
     def player_attack(self):
         if self.finished: return "Das Abenteuer ist beendet."
         self.turn += 1
+        self.heal_cooldown = max(0, self.heal_cooldown - 1)
         self.player_mana = min(self.player_max_mana, self.player_mana + 1)
         self.companion_mana = min(self.companion_max_mana, self.companion_mana + 1)
         ac = ENEMY_TYPES[self.enemy_type]["ac"]
@@ -121,6 +124,9 @@ class GameState:
             if "Goldmünzen" not in self.inventory: self.inventory.append("Goldmünzen")
         else:
             roll, dmg = self._attack("enemy", 11, ENEMY_TYPES[self.enemy_type]["dmg"])
+            if dmg and self.guarding:
+                dmg = max(1, dmg // 2)
+                self.guarding = False
             self.player_hp = max(0, self.player_hp - dmg)
             msg = f"{ENEMY_TYPES[self.enemy_type]['name']} würfelt {roll}" + (f" und trifft dich für {dmg}. Deine HP: {self.player_hp}" if dmg else " und verfehlt dich.")
             if self.player_hp <= 0: self.finished = True
@@ -141,6 +147,51 @@ class GameState:
             self.enemy_hp = self.enemy_max_hp
             msg = f"Raum {self.room+1}: {ROOMS[self.room][0]}. {ROOMS[self.room][1]} Gegner: {ENEMY_TYPES[self.enemy_type]['name']} HP {self.enemy_hp}"
         self.log.append(msg); return msg
+
+    # Speaking is never forbidden. Dialog coordinates the fight; the state
+    # machine decides what a request actually does, the LLM only narrates.
+    def companion_heal_spell(self):
+        if self.player_hp >= self.player_max_hp:
+            msg = "Brumo: Du bist unverletzt, Spetzl. Ich spare mein Mana."
+        elif self.heal_cooldown > 0:
+            msg = f"Brumo: Heilzauber lädt noch ({self.heal_cooldown} Züge). Halte durch!"
+        elif self.companion_mana < 3:
+            msg = (f"Brumo: Kein Mana mehr für Heilzauber ({self.companion_mana}/3). "
+                   "Ein Heiltrank wäre jetzt die Alternative.")
+        else:
+            self.companion_mana -= 3
+            self.heal_cooldown = 3
+            heal = self._rng.randint(6, 10)
+            self.player_hp = min(self.player_max_hp, self.player_hp + heal)
+            msg = (f"Brumo wirkt Heilzauber (+{heal} HP, Mana {self.companion_mana}/"
+                   f"{self.companion_max_mana}). Deine HP: {self.player_hp}/{self.player_max_hp}. "
+                   "Kein Heiltrank geopfert.")
+        self.log.append(msg); return msg
+
+    def parse_command(self, text):
+        t = text.lower()
+        if any(w in t for w in ("heil", "heal", "kurier")):
+            return self.companion_heal_spell()
+        if any(w in t for w in ("verteidig", "beschütz", "schutz", "guard")):
+            self.guarding = True
+            msg = "Brumo stellt sich vor dich. Nächster Gegnertreffer: halber Schaden."
+            self.log.append(msg); return msg
+        if any(w in t for w in ("greif an", "angriff", "attack", "hau drauf")):
+            return self.companion_turn()
+        if "trank" in t or "potion" in t:
+            if "Heiltrank" in self.inventory and self.player_hp > self.player_max_hp * 0.6:
+                msg = ("Brumo: Nur leicht verletzt. Frag mich lieber nach Heilzauber, "
+                       "statt den Trank zu opfern.")
+                self.log.append(msg); return msg
+            return "Brumo: Wenn es sein muss, nimm den Trank. Ich halte Wache."
+        if "status" in t or "wie geht" in t:
+            st = self.group_status()
+            msg = (f"Brumo: Du {st['player']['hp']}/{st['player']['max_hp']} HP, "
+                   f"ich {st['companion']['hp']}/{st['companion']['max_hp']} HP und "
+                   f"{st['companion']['mana']} Mana, {st['enemy']['name']} "
+                   f"{st['enemy']['hp']}/{st['enemy']['max_hp']} HP ({st['enemy']['condition']}).")
+            self.log.append(msg); return msg
+        return None  # free speech: provider/LLM narrates, no state change
 
     def save_json(self):
         data = asdict(self); return json.dumps(data, ensure_ascii=False)

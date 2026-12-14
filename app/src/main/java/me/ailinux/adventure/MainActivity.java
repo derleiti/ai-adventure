@@ -75,14 +75,20 @@ public class MainActivity extends Activity {
         row.addView(button("Neu", v -> newGame()));
         root.addView(row);
 
+        LinearLayout row2 = new LinearLayout(this);
+        row2.addView(button("Brumo: Heilzauber", v -> { append(game.companionHealSpell()); afterTurn(); }));
+        row2.addView(button("Verteidigen", v -> { append(game.parseCommand("verteidige mich")); afterTurn(); }));
+        root.addView(row2);
+
         EditText input = new EditText(this);
-        input.setHint("Sprich mit Brumo oder dem Gegner...");
+        input.setHint("Sprich frei, auch im Kampf. Z. B.: Brumo, Heilzauber?");
         root.addView(input);
         root.addView(button("Senden", v -> {
             String text = input.getText().toString().trim();
             if (!text.isEmpty()) {
                 append("Du: " + text);
-                append(provider.fastReply("Brumo", text));
+                String command = game.parseCommand(text);
+                append(command != null ? command : provider.fastReply("Brumo", text));
                 input.setText("");
                 afterTurn();
             }
@@ -175,7 +181,9 @@ public class MainActivity extends Activity {
         int cPct = GameState.percent(game.companionHp, game.companionMaxHp);
         companionLabel.setText("Brumo · " + GameState.condition(game.companionHp, game.companionMaxHp)
             + " · HP " + game.companionHp + "/" + game.companionMaxHp
-            + " · Mana " + game.companionMana + "/" + game.companionMaxMana);
+            + " · Mana " + game.companionMana + "/" + game.companionMaxMana
+            + " · Skill: Heilzauber (3 Mana"
+            + (game.healCooldown > 0 ? ", lädt " + game.healCooldown : ", bereit") + ")");
         companionHpBar.setProgress(cPct);
         companionHpBar.setProgressTintList(ColorStateList.valueOf(hpColor(cPct)));
         companionManaBar.setProgress(GameState.percent(game.companionMana, game.companionMaxMana));

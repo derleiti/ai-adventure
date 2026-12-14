@@ -36,6 +36,8 @@ public class GameState {
     public int room = 0;
     public int turn = 0;
     public boolean finished = false;
+    public int healCooldown = 0;
+    public boolean guarding = false;
     public String enemyName = "Goblin";
     public final List<String> inventory = new ArrayList<>();
     public final List<String> log = new ArrayList<>();
@@ -86,6 +88,7 @@ public class GameState {
         if (finished) return "Das Abenteuer ist beendet.";
         if (enemyHp <= 0) return "Der Gegner ist schon besiegt. Weiter geht es mit dem nächsten Raum.";
         turn++;
+        healCooldown = Math.max(0, healCooldown - 1);
         playerMana = Math.min(playerMaxMana, playerMana + 1);
         companionMana = Math.min(companionMaxMana, companionMana + 1);
         int roll = rollD20();
@@ -121,6 +124,7 @@ public class GameState {
         int roll = rollD20();
         if (roll >= 11) {
             int dmg = rng.nextInt("Skelett".equals(enemyName) ? 8 : 6) + 1;
+            if (guarding) { dmg = Math.max(1, dmg / 2); guarding = false; }
             playerHp = Math.max(0, playerHp - dmg);
             if (playerHp <= 0) {
                 finished = true;
@@ -148,6 +152,52 @@ public class GameState {
             + " Gegner: " + enemyName + " HP " + enemyHp;
     }
 
+    // Speaking is never forbidden. Dialog coordinates the fight; the state
+    // machine decides what a request actually does, the LLM only narrates.
+    public String companionHealSpell() {
+        if (playerHp >= playerMaxHp)
+            return "Brumo: Du bist unverletzt, Spetzl. Ich spare mein Mana.";
+        if (healCooldown > 0)
+            return "Brumo: Heilzauber lädt noch (" + healCooldown + " Züge). Halte durch!";
+        if (companionMana < 3)
+            return "Brumo: Kein Mana mehr für Heilzauber (" + companionMana
+                + "/3). Ein Heiltrank wäre jetzt die Alternative.";
+        companionMana -= 3;
+        healCooldown = 3;
+        int heal = rng.nextInt(5) + 6;
+        playerHp = Math.min(playerMaxHp, playerHp + heal);
+        return "Brumo wirkt Heilzauber (+" + heal + " HP, Mana " + companionMana + "/"
+            + companionMaxMana + "). Deine HP: " + playerHp + "/" + playerMaxHp
+            + ". Kein Heiltrank geopfert.";
+    }
+
+    /** Returns null for free speech: provider/LLM narrates, no state change. */
+    public String parseCommand(String text) {
+        String t = text.toLowerCase();
+        if (t.contains("heil") || t.contains("heal") || t.contains("kurier"))
+            return companionHealSpell();
+        if (t.contains("verteidig") || t.contains("beschütz") || t.contains("schutz")
+                || t.contains("guard")) {
+            guarding = true;
+            return "Brumo stellt sich vor dich. Nächster Gegnertreffer: halber Schaden.";
+        }
+        if (t.contains("greif an") || t.contains("angriff") || t.contains("attack")
+                || t.contains("hau drauf"))
+            return companionTurn();
+        if (t.contains("trank") || t.contains("potion")) {
+            if (inventory.contains("Heiltrank") && playerHp > playerMaxHp * 0.6)
+                return "Brumo: Nur leicht verletzt. Frag mich lieber nach Heilzauber, "
+                    + "statt den Trank zu opfern.";
+            return "Brumo: Wenn es sein muss, nimm den Trank. Ich halte Wache.";
+        }
+        if (t.contains("status") || t.contains("wie geht"))
+            return "Brumo: Du " + playerHp + "/" + playerMaxHp + " HP, ich "
+                + companionHp + "/" + companionMaxHp + " HP und " + companionMana
+                + " Mana, " + enemyName + " " + enemyHp + "/" + enemyMaxHp
+                + " HP (" + condition(enemyHp, enemyMaxHp) + ").";
+        return null;
+    }
+
     public String usePotion() {
         if (finished) return "Das Abenteuer ist beendet.";
         if (!inventory.remove("Heiltrank")) return "Kein Heiltrank mehr im Inventar.";
@@ -167,6 +217,8 @@ public class GameState {
             o.put("enemyHp", enemyHp);
             o.put("enemyMaxHp", enemyMaxHp);
             o.put("companionMana", companionMana);
+            o.put("healCooldown", healCooldown);
+            o.put("guarding", guarding);
             o.put("enemyName", enemyName);
             o.put("finished", finished);
             o.put("inventory", new JSONArray(inventory));
@@ -189,6 +241,8 @@ public class GameState {
             g.enemyHp = o.optInt("enemyHp", 14);
             g.enemyMaxHp = o.optInt("enemyMaxHp", Math.max(14, g.enemyHp));
             g.companionMana = o.optInt("companionMana", 6);
+            g.healCooldown = o.optInt("healCooldown", 0);
+            g.guarding = o.optBoolean("guarding", false);
             g.enemyName = o.optString("enemyName", "Goblin");
             g.finished = o.optBoolean("finished", false);
             g.inventory.clear();

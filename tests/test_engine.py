@@ -60,3 +60,29 @@ def test_mana_regen_and_enemy_max_hp():
     assert g.player_mana == 1 and g.companion_mana == 1
     g.enemy_hp = 0; g.next_room()
     assert g.enemy_hp == g.enemy_max_hp and g.enemy_max_hp >= 18
+
+
+def test_ask_brumo_heal_spell_saves_potion():
+    g = GameState(11); g.player_hp = 15  # injured, heal cannot top off
+    msg = g.parse_command("Brumo, hast du einen Heilzauber für mich?")
+    assert "Heilzauber" in msg and g.player_hp > 22
+    assert "Heiltrank" in g.inventory and g.companion_mana == 3
+    # cooldown blocks immediate repeat, speaking itself never blocked
+    msg2 = g.parse_command("nochmal heilen bitte")
+    assert "lädt noch" in msg2
+
+def test_heal_spell_no_mana_suggests_potion():
+    g = GameState(11); g.player_hp = 10; g.companion_mana = 1
+    msg = g.parse_command("heile mich")
+    assert "Kein Mana" in msg and "Heiltrank" in msg and g.player_hp == 10
+
+def test_potion_warning_when_lightly_injured():
+    g = GameState(11); g.player_hp = 25
+    msg = g.parse_command("ich nehme einen Heiltrank")
+    assert "Heilzauber" in msg and "Heiltrank" in g.inventory
+
+def test_guard_halves_next_hit_and_free_speech():
+    g = GameState(11)
+    assert g.parse_command("erzähl mir einen Witz") is None
+    msg = g.parse_command("Brumo, verteidige mich!")
+    assert g.guarding and "halber Schaden" in msg
