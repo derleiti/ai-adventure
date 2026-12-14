@@ -984,6 +984,9 @@ class GameState:
             self.inventory += ["Manatrank"] * mana_potions
             parts.append(f"+{heal_potions} Heiltränke")
             parts.append(f"+{mana_potions} Manatränke")
+            if self._rng.randint(1, 100) <= 20:
+                self.inventory.append("Wiederbelebungsrolle")
+                parts.append("+1 Wiederbelebungsrolle")
         else:
             if self._rng.randint(1, 100) <= 20:
                 self.inventory.append("Heiltrank")
@@ -1422,6 +1425,31 @@ class GameState:
                    f"Brumo wirkt Heilzauber auf {target} (+{heal} HP, "
                    f"Mana {self.companion_mana}/{self.companion_max_mana}). "
                    f"{target} HP: {hp}. Kein Heiltrank geopfert.")
+        self.log.append(msg); return msg
+
+    def use_revive_scroll(self):
+        if "Wiederbelebungsrolle" not in self.inventory:
+            msg = "Keine Wiederbelebungsrolle im Inventar."
+            self.log.append(msg); return msg
+        fallen = None
+        if self.player_hp <= 0 or self.player_down > 0:
+            fallen = ("du", self.player_max_hp // 2)
+            self.player_hp, self.player_down = fallen[1], 0
+        elif self.companion_hp <= 0 or self.brumo_down > 0:
+            fallen = ("Brumo", self.companion_max_hp // 2)
+            self.companion_hp, self.brumo_down = fallen[1], 0
+        else:
+            for c in self.companions:
+                if c["hp"] <= 0 or c.get("down", 0) > 0:
+                    c["hp"] = c["max_hp"] // 2; c["down"] = 0
+                    fallen = (c["name"], c["hp"]); break
+        if fallen is None:
+            msg = "Brumo: Niemand gefallen, Spetzl. Rolle bleibt im Inventar."
+            self.log.append(msg); return msg
+        self.inventory.remove("Wiederbelebungsrolle")
+        if self.finished:
+            self.finished = False
+        msg = f"✨ Wiederbelebungsrolle: {fallen[0]} steht wieder auf mit {fallen[1]} HP!"
         self.log.append(msg); return msg
 
     def use_potion(self):

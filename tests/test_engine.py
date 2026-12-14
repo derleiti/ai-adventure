@@ -484,3 +484,16 @@ def test_soulbound_demon_form():
     msg = g.use_skill("daemonenform")
     assert "DÄMONENFORM" in msg and g.demon_form_turns == 3
     assert g.demon_charge == 5
+
+
+def test_revive_scroll_revives_fallen_in_order():
+    g = GameState(11)
+    g.inventory.append("Wiederbelebungsrolle")
+    msg = g.use_revive_scroll()
+    assert "Niemand gefallen" in msg
+    assert "Wiederbelebungsrolle" in g.inventory
+    g.companion_hp = 0; g.brumo_down = 5
+    msg = g.use_revive_scroll()
+    assert "Brumo steht wieder auf" in msg
+    assert g.companion_hp == g.companion_max_hp // 2
+    assert "Wiederbelebungsrolle" not in g.inventory

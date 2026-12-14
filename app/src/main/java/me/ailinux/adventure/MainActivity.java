@@ -52,6 +52,7 @@ public class MainActivity extends Activity {
     private ProgressBar enemyHpBar;
     private TextView speakerView;
     private TextView subtitleView;
+    private TextView combatLogView;
     private TextView stageHint;
     private LinearLayout actionArea;
     private LinearLayout skillBar;
@@ -84,7 +85,7 @@ public class MainActivity extends Activity {
         TextView title = text("AI Adventure", 20, Color.WHITE);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        top.addView(smallButton("🎒 Inventar", v -> showInventory()));
+        top.addView(smallButton("🎒 Inventory", v -> showInventory()));
         top.addView(smallButton("⚙", v -> showLlmSettings()));
         content.addView(top);
 
@@ -122,6 +123,10 @@ public class MainActivity extends Activity {
         stage.addView(speakerView);
         stage.addView(subtitleView);
         stage.addView(stageHint);
+        combatLogView = text("", 13, Color.rgb(190, 220, 190));
+        ScrollView logScroll = new ScrollView(this);
+        logScroll.addView(combatLogView);
+        stage.addView(logScroll, new LinearLayout.LayoutParams(-1, dp(110)));
         stage.setMinimumHeight(dp(170));
         stage.setOnClickListener(v -> advanceSubtitle());
         stage.setOnLongClickListener(v -> { showHistory(); return true; });
@@ -139,7 +144,7 @@ public class MainActivity extends Activity {
 
         // Contextual actions, rebuilt per state, always equal width.
         // Vertically scrollable: trader stock can grow without pushing
-        // "Dialog beenden" off-screen.
+        // "End Dialogue" off-screen.
         actionArea = new LinearLayout(this);
         actionArea.setOrientation(LinearLayout.VERTICAL);
         // Adaptive height: only as tall as the buttons need, capped so
@@ -164,7 +169,7 @@ public class MainActivity extends Activity {
         input.setHintTextColor(Color.rgb(170, 178, 195));
         input.setSingleLine(true);
         inputRow.addView(input, new LinearLayout.LayoutParams(0, -2, 1));
-        inputRow.addView(smallButton("Senden", v -> sendInput()));
+        inputRow.addView(smallButton("Send", v -> sendInput()));
         content.addView(inputRow);
 
         setContentView(root);
@@ -303,7 +308,7 @@ public class MainActivity extends Activity {
             stageBusy = false;
             speakerView.setText(game.npcName.isEmpty() ? "Brumo" : game.npcName);
             subtitleView.setText(game.finished
-                ? "Durchlauf beendet, Spetzl. Neuer Durchlauf, neue Assets?"
+                ? "Durchlauf beendet, Spetzl. New Run, neue Assets?"
                 : "combat".equals(game.encounter)
                     ? (game.enemyHp > 0 && !game.enemyNeutral
                         ? "Was tust du, Spetzl? Angriff, reden, verhandeln – alles geht."
@@ -348,7 +353,7 @@ public class MainActivity extends Activity {
         scroll.addView(view);
         form.addView(scroll, new LinearLayout.LayoutParams(-1, dp(260)));
         AlertDialog dialog = new AlertDialog.Builder(this)
-            .setTitle("🎒 Inventar & Loot")
+            .setTitle("🎒 Inventory & Loot")
             .setView(form)
             .setPositiveButton("Schließen", null)
             .create();
@@ -373,9 +378,13 @@ public class MainActivity extends Activity {
         LinearLayout buttons4 = row();
         buttons4.addView(actionButton("📜 Fertigkeiten", true,
             v -> view.setText(game.skillsText())));
-        buttons4.addView(actionButton("🎒 Inventar-Text", true,
+        buttons4.addView(actionButton("🎒 Inventory-Text", true,
             v -> view.setText(game.inventoryText())));
         form.addView(buttons4);
+        LinearLayout buttons5 = row();
+        buttons5.addView(actionButton("✨ Revive Scroll", true,
+            v -> { append(game.useReviveScroll()); view.setText(game.inventoryText()); afterTurn(); }));
+        form.addView(buttons5);
         dialog.show();
     }
 
@@ -430,32 +439,32 @@ public class MainActivity extends Activity {
         actionArea.removeAllViews();
         if (game.finished) {
             actionArea.addView(actionRow(
-                actionButton("Neuer Durchlauf", true, v -> newGame()),
-                actionButton("🎒 Inventar", true, v -> showInventory())));
+                actionButton("New Run", true, v -> newGame()),
+                actionButton("🎒 Inventory", true, v -> showInventory())));
             return;
         }
         if ("combat".equals(game.encounter)) {
             boolean fighting = game.enemiesAlive() > 0 && !game.enemyNeutral;
             if (fighting) {
                 actionArea.addView(actionRow(
-                    actionButton("🎒 Inventar", true, v -> showInventory()),
-                    actionButton("Weiter ▶ (erst Gegner klären)", false, null)));
+                    actionButton("🎒 Inventory", true, v -> showInventory()),
+                    actionButton("Next ▶ (erst Gegner klären)", false, null)));
             } else {
                 actionArea.addView(actionRow(
-                    actionButton("Weiter ▶", true,
+                    actionButton("Next ▶", true,
                         v -> goNextRoom()),
-                    actionButton("🎒 Inventar", true, v -> showInventory())));
+                    actionButton("🎒 Inventory", true, v -> showInventory())));
                 actionArea.addView(actionRow(
-                    actionButton("🎒 Tränke im Inventar", true, v -> showInventory()),
-                    actionButton("Neuer Durchlauf", true, v -> newGame())));
+                    actionButton("🎒 Potions in Inventory", true, v -> showInventory()),
+                    actionButton("New Run", true, v -> newGame())));
             }
             return;
         }
         if (game.encounterResolved) {
             actionArea.addView(actionRow(
-                actionButton("Weiter ▶", true,
+                actionButton("Next ▶", true,
                     v -> goNextRoom()),
-                actionButton("🎒 Inventar", true, v -> showInventory())));
+                actionButton("🎒 Inventory", true, v -> showInventory())));
             return;
         }
         switch (game.encounter) {
@@ -468,7 +477,7 @@ public class MainActivity extends Activity {
                 actionArea.addView(actionRow(
                     actionButton("↑ Geradeaus: Geheimnis", true,
                         v -> { append(game.encounterAction("geradeaus")); afterTurn(); }),
-                    actionButton("🎒 Inventar", true, v -> showInventory())));
+                    actionButton("🎒 Inventory", true, v -> showInventory())));
                 break;
             case "trader":
                 actionArea.addView(actionRow(
@@ -484,7 +493,7 @@ public class MainActivity extends Activity {
                 actionArea.addView(actionRow(
                     actionButton("Plunder verkaufen", true,
                         v -> { append(game.encounterAction("verkaufen")); afterTurn(); }),
-                    actionButton("🎒 Inventar", true, v -> showInventory())));
+                    actionButton("🎒 Inventory", true, v -> showInventory())));
                 for (int i = 0; i < game.traderStock.size(); i++) {
                     final int idx = i;
                     String item = game.traderStock.get(i);
@@ -493,7 +502,7 @@ public class MainActivity extends Activity {
                         actionButton("🛒 Sortiment " + (idx + 1) + ": "
                             + GameState.itemText(item) + " · " + price + " Gold", true,
                             v -> { append(game.encounterAction("sortiment" + (idx + 1))); afterTurn(); }),
-                        actionButton("🎒 Inventar", true, v -> showInventory())));
+                        actionButton("🎒 Inventory", true, v -> showInventory())));
                 }
                 actionArea.addView(actionRow(
                     actionButton("🤝 Gefährte anheuern · " + game.hireCost() + " Gold", true,
@@ -501,7 +510,7 @@ public class MainActivity extends Activity {
                     actionButton("📜 Kampfrolle · 50 Gold", true,
                         v -> { append(game.encounterAction("kampfrolle")); afterTurn(); })));
                 actionArea.addView(actionRow(
-                    actionButton("Dialog beenden", true,
+                    actionButton("End Dialogue", true,
                         v -> { append(game.encounterAction("gehen")); afterTurn(); }),
                     actionButton("📜 Alle Rollen lernen", true,
                         v -> { append(game.learnAllScrolls()); afterTurn(); })));
@@ -513,15 +522,15 @@ public class MainActivity extends Activity {
                     actionButton("Opfern · 20 Gold", true,
                         v -> { append(game.encounterAction("opfern")); afterTurn(); })));
                 actionArea.addView(actionRow(
-                    actionButton("Dialog beenden", true,
+                    actionButton("End Dialogue", true,
                         v -> { append(game.encounterAction("gehen")); afterTurn(); }),
-                    actionButton("🎒 Inventar", true, v -> showInventory())));
+                    actionButton("🎒 Inventory", true, v -> showInventory())));
                 break;
             default: // wanderer
                 actionArea.addView(actionRow(
                     actionButton("🔥 Geschichte hören", true,
                         v -> { append(game.encounterAction("geschichte")); afterTurn(); }),
-                    actionButton("🎒 Inventar", true, v -> showInventory())));
+                    actionButton("🎒 Inventory", true, v -> showInventory())));
                 for (int i = 0; i < game.traderStock.size(); i++) {
                     final int idx = i;
                     String item = game.traderStock.get(i);
@@ -530,12 +539,12 @@ public class MainActivity extends Activity {
                         actionButton("🛒 Sortiment " + (idx + 1) + ": "
                             + GameState.itemText(item) + " · " + price + " Gold", true,
                             v -> { append(game.encounterAction("sortiment" + (idx + 1))); afterTurn(); }),
-                        actionButton("🎒 Inventar", true, v -> showInventory())));
+                        actionButton("🎒 Inventory", true, v -> showInventory())));
                 }
                 actionArea.addView(actionRow(
                     actionButton("🤝 Gefährte anheuern · " + game.hireCost() + " Gold", true,
                         v -> { append(game.encounterAction("anheuern")); afterTurn(); }),
-                    actionButton("Dialog beenden", true,
+                    actionButton("End Dialogue", true,
                         v -> { append(game.encounterAction("gehen")); afterTurn(); })));
                 break;
         }
@@ -906,6 +915,12 @@ public class MainActivity extends Activity {
         return Color.rgb(220, 60, 60);
     }
 
+    private int countItem(String name) {
+        int n = 0;
+        for (String item : game.inventory) if (item.equals(name)) n++;
+        return n;
+    }
+
     private void updateStatus() {
         sceneView.setScene((game.depth - 1) % GameState.THEMES.length, game.encounter, game.chapter);
         statusLine.setText(game.chapterTitle + " · Räume " + game.roomsCompleted
@@ -949,6 +964,22 @@ public class MainActivity extends Activity {
             "combat".equals(game.encounter) && game.enemiesAlive() > 0
                 ? "Dein Zug: Satz schreiben, Senden, dann Skill drücken …"
                 : "Sprich mit deiner Gruppe oder NPCs beim Namen …");
+        if (combatLogView != null) {
+            boolean fighting = "combat".equals(game.encounter);
+            combatLogView.setVisibility(fighting ? View.VISIBLE : View.GONE);
+            if (fighting) {
+                StringBuilder lb = new StringBuilder("⚔ Combat / Loot Log\n");
+                int from = Math.max(0, game.log.size() - 8);
+                for (int i = from; i < game.log.size(); i++)
+                    lb.append("· ").append(game.log.get(i)).append("\n");
+                lb.append("🧪 Heal ").append(countItem("Heiltrank"))
+                  .append(" · 🔮 Mana ").append(countItem("Manatrank"))
+                  .append(" · ✨ Revive ").append(countItem("Wiederbelebungsrolle"))
+                  .append(" · 😈 Demon ").append(game.demonCharge).append("/100")
+                  .append(game.demonFormTurns > 0 ? " FORM " + game.demonFormTurns : "");
+                combatLogView.setText(lb.toString());
+            }
+        }
         rebuildSkills();
         rebuildActions();
         updateStageHint();

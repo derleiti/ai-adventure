@@ -142,3 +142,13 @@ umfangreiches Fähigkeitensystem statt immer nur rostiges Schwert.
   Danach landet man garantiert bei Mira, die immer ein gewürfeltes
   Sortiment aus drei Items verkauft. Auto-RPG mit Survival-Elementen,
   textbasiert.
+
+## Slice 3.1 direction (Markus, 2026-12-14)
+- Convert the whole game to English (UI, LLM personas, dialogues); key labels started in 0.3.1, full string pass next.
+- More randomness: images, dialogues, encounters, fates and decision paths as a group working on legendary quests in dialogue between fights.
+- Companion motivations: cold-blooded murderers, revenge seekers, honorable guild members, caste-bound; LLM dialogue between fights, state machine decides facts.
+- In combat the dialogue box becomes a vertical combat/loot log: damage, loot, buffs, potion counts, demon charge at a glance. Dialogue mode outside combat.
+- Companions retire when their personal quest goal is reached: fluctuation, new skills and members.
+- Named bosses and small quests that resolve through play/story.
+- Autoplay with character decisions and development.
+- Resurrection scrolls inside and outside combat revive fallen heroes one by one (0.3.1).

@@ -1142,6 +1142,10 @@ public class GameState {
             for (int i = 0; i < manaPotions; i++) inventory.add("Manatrank");
             sb.append(" · +").append(healPotions).append(" Heiltränke");
             sb.append(" · +").append(manaPotions).append(" Manatränke");
+            if (rng.nextInt(100) + 1 <= 20) {
+                inventory.add("Wiederbelebungsrolle");
+                sb.append(" · +1 Wiederbelebungsrolle");
+            }
         } else {
             if (rng.nextInt(100) + 1 <= 20) {
                 inventory.add("Heiltrank");
@@ -1785,6 +1789,35 @@ public class GameState {
             if (idx >= 0 && idx < bestIdx) { bestIdx = idx; best = enemyName; }
         }
         return best;
+    }
+
+    public String useReviveScroll() {
+        if (!inventory.contains("Wiederbelebungsrolle"))
+            return "Keine Wiederbelebungsrolle im Inventar.";
+        String name = ""; int hp = 0;
+        if (playerHp <= 0 || playerDown > 0) {
+            playerHp = playerMaxHp / 2; playerDown = 0; name = "du"; hp = playerHp;
+        } else if (companionHp <= 0 || brumoDown > 0) {
+            companionHp = companionMaxHp / 2; brumoDown = 0; name = "Brumo"; hp = companionHp;
+        } else {
+            for (int i = 0; i < companions.size(); i++) {
+                String[] f = companions.get(i).split("\\|", -1);
+                int chp = Integer.parseInt(f[2]);
+                int down = f.length > 6 ? Integer.parseInt(f[6]) : 0;
+                if (chp <= 0 || down > 0) {
+                    int max = Integer.parseInt(f[3]);
+                    f[2] = String.valueOf(max / 2);
+                    if (f.length > 6) f[6] = "0";
+                    companions.set(i, String.join("|", f));
+                    name = f[0]; hp = max / 2; break;
+                }
+            }
+        }
+        if (name.isEmpty())
+            return "Brumo: Niemand gefallen, Spetzl. Rolle bleibt im Inventar.";
+        inventory.remove("Wiederbelebungsrolle");
+        finished = false;
+        return "✨ Wiederbelebungsrolle: " + name + " steht wieder auf mit " + hp + " HP!";
     }
 
     public String usePotion() {
