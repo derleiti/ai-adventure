@@ -142,11 +142,19 @@ public class MainActivity extends Activity {
         // "Dialog beenden" off-screen.
         actionArea = new LinearLayout(this);
         actionArea.setOrientation(LinearLayout.VERTICAL);
-        ScrollView actionScroll = new ScrollView(this);
+        // Adaptive height: only as tall as the buttons need, capped so
+        // the trader list scrolls instead of displacing stage/prompt.
+        ScrollView actionScroll = new ScrollView(this) {
+            @Override protected void onMeasure(int w, int h) {
+                int cap = MeasureSpec.makeMeasureSpec(dp(300),
+                    MeasureSpec.AT_MOST);
+                super.onMeasure(w, cap);
+            }
+        };
         actionScroll.setFillViewport(true);
         actionScroll.addView(actionArea);
         content.addView(actionScroll,
-            new LinearLayout.LayoutParams(-1, dp(250)));
+            new LinearLayout.LayoutParams(-1, -2));
 
         // Prompt: always visible, speaking is never forbidden.
         LinearLayout inputRow = row();
