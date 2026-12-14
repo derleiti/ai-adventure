@@ -63,3 +63,28 @@ von Gegnern zu bekommen. Alle Brainstorm-Ideen sind in Ordnung.
 - **Knochenschlüssel wirkt:** Öffnet in der Schatzkammer eine geheime Truhe
   mit garantiertem Boss-Loot.
 - Neue Gegner: Höhlenspinne, Ork, Kultist, Steingolem (Boss).
+
+## Slice 1.7 (gebaut): Interface-Debug + Begegnungen
+Probe-Play auf dem Pixel (0.1.6): Story-Log auf 14px gequetscht und damit
+unsichtbar – Inventar schrieb ins Nichts, LLM-/Manatrank-Button aus dem Bild
+gedrängt, Status-Textwand. Markus' Vorgabe: clean und aufgeräumt,
+Untertitel mit Sprechername Satz für Satz durchklicken, Prompt bleibt,
+Gespräche mit mehreren NPCs/Händlern, Dialogende zurück ins Spiel, nicht
+jede Runde Kampf (Wegkreuzung, Bekanntschaft, Händler, Interaktion),
+Szenenbild als Underlay passend zu Stimmung/Situation.
+
+- **Neues Interface:** Szenen-Underlay (Theme-Gradient, Mond, Ruinen,
+  Fackel-Glow; Mood-Farbe je Begegnung) hinter kompakten Karten.
+  Untertitel-Bühne: Sprechername + ein Satz, Tippen = nächster Satz,
+  lange drücken = Verlauf. Kontext-Buttons in gleicher Breite je Lage.
+  Prompt-Zeile immer sichtbar, Tastatur schiebt Layout (adjustResize).
+- **Inventar öffnet wirklich:** Eigenes Fenster mit Ausrüstung, Loot-Beutel,
+  Ausrüsten/Verkaufen/Tränke direkt darin.
+- **Begegnungen statt nur Kampf:** Raum würfelt 50 % Kampf, sonst
+  Wegkreuzung (links Kampf um besseren Loot, rechts Ruhe/Heilung,
+  geradeaus Falle oder Truhe), Händlerin Mira (kaufen/verkaufen/reden,
+  Gold wird Wirtschaft), Schrein mit Luma (beten/opfern), Wanderer Jorin
+  (Geschichten, Charisma-Geschenk). Boss bleibt immer Kampf.
+  „Dialog beenden“ führt zurück ins Spiel, Weiter erst nach Entscheidung.
+- **Mehrere NPCs:** Mira, Jorin, Luma und Gegner haben eigene Personas;
+  Ansprache per Name im Prompt, Standard ist der aktuelle NPC.

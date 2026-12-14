@@ -128,6 +128,10 @@ class GameState:
     enemy_neutral: bool = False
     enemy_angry: bool = False
     reputation: int = 0
+    # Encounter variety: not every room is a fight.
+    encounter: str = "combat"   # combat|crossroads|trader|shrine|wanderer
+    npc_name: str = ""
+    encounter_resolved: bool = False
 
     def __post_init__(self):
         self._rng = random.Random(self.seed)
@@ -211,6 +215,9 @@ class GameState:
 
     def player_attack(self):
         if self.finished: return "Das Abenteuer ist beendet. Starte einen neuen Durchlauf."
+        if self.encounter != "combat":
+            msg = "Brumo: Kein Kampf hier, Spetzl. Entscheide dich oder sprich mit den Leuten."
+            self.log.append(msg); return msg
         if self.enemy_neutral:
             self.enemy_neutral = False
             self.enemy_angry = True
@@ -369,6 +376,133 @@ class GameState:
                 f"Siege {self.kills}. Ausrüstung: {eq}. "
                 f"Inventar: {self.inventory}. Loot-Beutel: {bag}.")
 
+    def _spawn_room(self):
+        """Roll what this room holds. Boss room is always combat."""
+        if self.room >= len(ROOMS) - 1:
+            self.encounter = "combat"
+        else:
+            roll = self._rng.randint(1, 100)
+            self.encounter = ("combat" if roll <= 50 else "crossroads" if roll <= 65
+                              else "trader" if roll <= 80 else "shrine" if roll <= 90
+                              else "wanderer")
+        self.encounter_resolved = False
+        self.npc_name = {"trader": "Mira", "wanderer": "Jorin",
+                         "shrine": "Schreinwächterin Luma"}.get(self.encounter, "")
+        if self.encounter == "combat":
+            self._spawn_enemy()
+        else:
+            self.enemy_hp = 0
+            self.enemy_max_hp = 0
+            self.enemy_neutral = False
+            self.enemy_angry = False
+            self.loot_claimed = True
+
+    def encounter_text(self):
+        return {
+            "crossroads": "Wegkreuzung: Links riecht es nach Kampf und Loot, rechts "
+                          "ist es still, geradeaus glänzt etwas im Dunkeln. Wohin?",
+            "trader": "Mira die Händlerin klappt ihren Karren auf. "
+                      "„Heiltrank 15, Manatrank 12, ein ausgewürfeltes Item 60 Gold. "
+                      "Oder verkauf mir deinen Loot, Held.“",
+            "shrine": "Ein alter Schrein. Schreinwächterin Luma nickt dir zu. "
+                      "„Bete, opfere 20 Gold – oder zieh weiter.“",
+            "wanderer": "Jorin der Wanderer teilt sein Feuer. "
+                        "„Setz dich. Ich kenne Geschichten über diese Ebene.“",
+        }.get(self.encounter, "")
+
+    def encounter_action(self, action):
+        a = action.lower()
+        if self.encounter == "crossroads":
+            if "links" in a:
+                self.encounter = "combat"
+                self._spawn_enemy()
+                self.enemy_max_hp += 4; self.enemy_hp = self.enemy_max_hp
+                msg = (f"Links: {ENEMY_TYPES[self.enemy_type]['name']} "
+                       f"(HP {self.enemy_hp}) versperrt den Weg. Kampf um besseren Loot!")
+            elif "rechts" in a:
+                heal = min(6, self.player_max_hp - self.player_hp)
+                self.player_hp += heal
+                self.encounter_resolved = True
+                msg = f"Rechts: ruhiger Weg, Brumo findet Honig. Du heilst {heal} HP."
+            elif "geradeaus" in a:
+                roll = self.roll_d20()
+                self.encounter_resolved = True
+                if roll >= 11:
+                    msg = f"Geradeaus: Geschick {roll} – du entschärfst die Falle. " + self.roll_loot("chest")
+                else:
+                    dmg = 5
+                    self.player_hp = max(1, self.player_hp - dmg)
+                    msg = f"Geradeaus: Geschick {roll} – Falle! {dmg} Schaden. Brumo zieht dich raus."
+            else:
+                msg = "Brumo: Links, rechts oder geradeaus, Spetzl?"
+        elif self.encounter == "trader":
+            if "gehen" in a or "verlassen" in a or "beenden" in a:
+                self.encounter_resolved = True
+                msg = "Mira: „Gute Reise. Komm wieder, wenn der Beutel schwer ist.“ Dialog beendet."
+            elif "verkauf" in a:
+                msg = self.sell_loot()
+            elif "heiltrank" in a:
+                msg = self._buy(15, "Heiltrank")
+            elif "manatrank" in a:
+                msg = self._buy(12, "Manatrank")
+            elif "item" in a or "ausrüstung" in a:
+                if self.gold < 60:
+                    msg = f"Mira: „60 Gold fürs Item, du hast {self.gold}. Loot verkaufen hilft.“"
+                else:
+                    self.gold -= 60
+                    msg = "Mira würfelt ein Item aus ihrem Karren: " + self._add_item(roll_item(self._rng, self.depth))
+            else:
+                msg = "Mira: „Heiltrank, Manatrank, Item – oder verkauf mir deinen Loot.“"
+        elif self.encounter == "shrine":
+            if "gehen" in a or "verlassen" in a or "beenden" in a:
+                self.encounter_resolved = True
+                msg = "Luma: „Der Schrein bleibt. Du gehst.“ Dialog beendet."
+            elif "opfer" in a:
+                if self.gold < 20:
+                    msg = f"Luma: „20 Gold Opfer, du hast {self.gold}. Beten ist frei.“"
+                else:
+                    self.gold -= 20
+                    self.player_hp = self.player_max_hp
+                    self.companion_hp = self.companion_max_hp
+                    self.reputation += 1
+                    self.encounter_resolved = True
+                    msg = "Opfer angenommen: Gruppe voll geheilt, Ruf +1. Luma lächelt."
+            elif "bet" in a:
+                heal = min(8, self.player_max_hp - self.player_hp)
+                self.player_hp += heal
+                self.player_mana = self.player_max_mana
+                self.companion_mana = self.companion_max_mana
+                self.encounter_resolved = True
+                msg = f"Gebet: +{heal} HP, Mana für dich und Brumo voll."
+            else:
+                msg = "Luma: „Beten, opfern oder gehen.“"
+        elif self.encounter == "wanderer":
+            if "gehen" in a or "verlassen" in a or "beenden" in a:
+                self.encounter_resolved = True
+                msg = "Jorin: „Pass auf dich und den Bären auf.“ Dialog beendet."
+            elif "red" in a or "geschichte" in a or "erzähl" in a:
+                roll = self.roll_d20() + self.luck_bonus()
+                if roll >= 12 and "Heiltrank" not in self.inventory:
+                    self.inventory.append("Heiltrank")
+                    msg = (f"Jorin (Charisma {roll}): „Du gefällst mir.“ Er schenkt dir "
+                           "einen Heiltrank und warnt: Der Boss hasst Verhandlungen, "
+                           "wenn er noch stark ist.")
+                else:
+                    msg = (f"Jorin (Charisma {roll}): „Tipp vom Weg: Schwäche Gegner erst, "
+                           "dann verhandle. Und verkauf Loot, statt ihn zu horten.“")
+            else:
+                msg = "Jorin: „Frag mich nach einer Geschichte – oder zieh weiter.“"
+        else:
+            msg = "Brumo: Hier ist Kampf, keine Begegnung."
+        self.log.append(msg); return msg
+
+    def _buy(self, price, item):
+        if self.gold < price:
+            return f"Mira: „{item} kostet {price} Gold, du hast {self.gold}.“"
+        self.gold -= price
+        self.inventory.append(item)
+        return f"Gekauft: {item} für {price} Gold. Gold jetzt: {self.gold}."
+
     def _spawn_enemy(self):
         self.enemy_type = ROOM_ENEMIES[self.room % len(ROOM_ENEMIES)]
         if self.depth > 1 and self.room == 0:
@@ -386,8 +520,10 @@ class GameState:
     def next_room(self):
         if self.finished:
             msg = "Das Abenteuer ist beendet. Starte einen neuen Durchlauf."
-        elif self.enemy_hp > 0 and not self.enemy_neutral:
+        elif self.encounter == "combat" and self.enemy_hp > 0 and not self.enemy_neutral:
             msg = "Der Gegner lebt noch. Erst kämpfen oder verhandeln, dann weiter."
+        elif self.encounter != "combat" and not self.encounter_resolved:
+            msg = "Brumo: Erst hier entscheiden oder den Dialog beenden, dann weiter."
         else:
             prefix = ""
             if self.enemy_hp <= 0 and not self.loot_claimed:
@@ -402,18 +538,20 @@ class GameState:
                 self.player_mana = self.player_max_mana
                 self.companion_mana = self.companion_max_mana
                 theme, flavour = self.theme()
-                self._spawn_enemy()
+                self._spawn_room()
                 msg = (prefix + f"Ebene gemeistert! Brumo findet einen Honigtopf. "
                        f"Ihr steigt hinab: Ebene {self.depth} – {theme}. {flavour} "
                        f"Du heilst {heal} HP, Brumo ist wieder fit. "
-                       f"Neue Gegner, neuer Loot. {ROOMS[0][0]}: Gegner "
-                       f"{ENEMY_TYPES[self.enemy_type]['name']} HP {self.enemy_hp}.")
+                       f"Neue Gegner, neuer Loot. {ROOMS[0][0]}: "
+                       + (f"Gegner {ENEMY_TYPES[self.enemy_type]['name']} HP {self.enemy_hp}."
+                          if self.encounter == "combat" else self.encounter_text()))
             else:
                 self.room += 1
-                self._spawn_enemy()
+                self._spawn_room()
                 msg = (prefix + f"Ebene {self.depth}, Raum {self.room+1}: {ROOMS[self.room][0]}. "
-                       f"{ROOMS[self.room][1]} Gegner: "
-                       f"{ENEMY_TYPES[self.enemy_type]['name']} HP {self.enemy_hp}")
+                       f"{ROOMS[self.room][1]} "
+                       + (f"Gegner: {ENEMY_TYPES[self.enemy_type]['name']} HP {self.enemy_hp}"
+                          if self.encounter == "combat" else self.encounter_text()))
                 if self.room == 3 and "Knochenschlüssel" in self.inventory:
                     self.inventory.remove("Knochenschlüssel")
                     msg += (" Der Knochenschlüssel passt! Geheime Truhe: "
@@ -464,6 +602,12 @@ class GameState:
 
     def parse_command(self, text):
         t = text.lower()
+        if self.encounter != "combat" and any(w in t for w in (
+                "links", "rechts", "geradeaus", "kauf", "beten", "opfern",
+                "dialog beenden", "verlassen", "weitergehen")):
+            return self.encounter_action(t)
+        if self.encounter == "trader" and ("heiltrank" in t or "manatrank" in t) and "kauf" in t:
+            return self.encounter_action(t)
         if "ausrüstung" not in t and any(w in t for w in ("ausrüst", "ausruest", "equip")):
             return self.equip_best()
         if any(w in t for w in ("verkauf", "sell")):
@@ -525,13 +669,15 @@ class GameState:
         self.log.append(msg); return msg
 
     @staticmethod
-    def addressee(text, enemy_name):
+    def addressee(text, enemy_name, npc_name=""):
         t = text.lower().strip()
         if t.startswith("brumo"):
             return "Brumo"
+        if npc_name and any(w.lower() in t for w in npc_name.split()):
+            return npc_name
         if enemy_name.lower() in t or "feind" in t or "gegner" in t:
             return enemy_name
-        return "Brumo"
+        return npc_name if npc_name else "Brumo"
 
     def save_json(self):
         return json.dumps(asdict(self), ensure_ascii=False)

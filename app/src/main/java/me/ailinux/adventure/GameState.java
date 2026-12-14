@@ -94,6 +94,9 @@ public class GameState {
     public int kills = 0;
     public boolean lootClaimed = false;
     public String enemyName = "Goblin";
+    public String encounter = "combat"; // combat|crossroads|trader|shrine|wanderer
+    public String npcName = "";
+    public boolean encounterResolved = false;
     public String weaponItem = "Rostiges Schwert|weapon|gewöhnlich|0||2";
     public String armorItem = "Stoffrüstung|armor|gewöhnlich|0||2";
     public String amuletItem = "";
@@ -214,6 +217,8 @@ public class GameState {
 
     public String playerAttack() {
         if (finished) return "Das Abenteuer ist beendet. Starte einen neuen Durchlauf.";
+        if (!"combat".equals(encounter))
+            return "Brumo: Kein Kampf hier, Spetzl. Entscheide dich oder sprich mit den Leuten.";
         if (enemyNeutral) {
             enemyNeutral = false;
             enemyAngry = true;
@@ -418,6 +423,141 @@ public class GameState {
             + ". Loot-Beutel: " + (bag.length() == 0 ? "leer" : bag.toString()) + ".";
     }
 
+    private void spawnRoom() {
+        if (room >= ROOM_NAMES.length - 1) {
+            encounter = "combat";
+        } else {
+            int roll = rng.nextInt(100) + 1;
+            encounter = roll <= 50 ? "combat" : roll <= 65 ? "crossroads"
+                : roll <= 80 ? "trader" : roll <= 90 ? "shrine" : "wanderer";
+        }
+        encounterResolved = false;
+        npcName = "trader".equals(encounter) ? "Mira"
+            : "wanderer".equals(encounter) ? "Jorin"
+            : "shrine".equals(encounter) ? "Schreinwächterin Luma" : "";
+        if ("combat".equals(encounter)) {
+            spawnEnemy();
+        } else {
+            enemyHp = 0; enemyMaxHp = 0;
+            enemyNeutral = false; enemyAngry = false; lootClaimed = true;
+        }
+    }
+
+    public String encounterText() {
+        if ("crossroads".equals(encounter))
+            return "Wegkreuzung: Links riecht es nach Kampf und Loot, rechts ist es "
+                + "still, geradeaus glänzt etwas im Dunkeln. Wohin?";
+        if ("trader".equals(encounter))
+            return "Mira die Händlerin klappt ihren Karren auf. \u201eHeiltrank 15, "
+                + "Manatrank 12, ein ausgewürfeltes Item 60 Gold. Oder verkauf mir "
+                + "deinen Loot, Held.\u201c";
+        if ("shrine".equals(encounter))
+            return "Ein alter Schrein. Schreinwächterin Luma nickt dir zu. "
+                + "\u201eBete, opfere 20 Gold – oder zieh weiter.\u201c";
+        if ("wanderer".equals(encounter))
+            return "Jorin der Wanderer teilt sein Feuer. \u201eSetz dich. Ich kenne "
+                + "Geschichten über diese Ebene.\u201c";
+        return "";
+    }
+
+    private String buy(int price, String item) {
+        if (gold < price) return "Mira: \u201e" + item + " kostet " + price
+            + " Gold, du hast " + gold + ".\u201c";
+        gold -= price;
+        inventory.add(item);
+        return "Gekauft: " + item + " für " + price + " Gold. Gold jetzt: " + gold + ".";
+    }
+
+    public String encounterAction(String action) {
+        String a = action.toLowerCase();
+        if ("crossroads".equals(encounter)) {
+            if (a.contains("links")) {
+                encounter = "combat";
+                spawnEnemy();
+                enemyMaxHp += 4; enemyHp = enemyMaxHp;
+                return "Links: " + enemyName + " (HP " + enemyHp
+                    + ") versperrt den Weg. Kampf um besseren Loot!";
+            }
+            if (a.contains("rechts")) {
+                int heal = Math.min(6, playerMaxHp - playerHp);
+                playerHp += heal;
+                encounterResolved = true;
+                return "Rechts: ruhiger Weg, Brumo findet Honig. Du heilst " + heal + " HP.";
+            }
+            if (a.contains("geradeaus")) {
+                int roll = rollD20();
+                encounterResolved = true;
+                if (roll >= 11)
+                    return "Geradeaus: Geschick " + roll + " – du entschärfst die Falle. "
+                        + rollLoot("chest", false);
+                playerHp = Math.max(1, playerHp - 5);
+                return "Geradeaus: Geschick " + roll
+                    + " – Falle! 5 Schaden. Brumo zieht dich raus.";
+            }
+            return "Brumo: Links, rechts oder geradeaus, Spetzl?";
+        }
+        if ("trader".equals(encounter)) {
+            if (a.contains("gehen") || a.contains("verlassen") || a.contains("beenden")) {
+                encounterResolved = true;
+                return "Mira: \u201eGute Reise. Komm wieder, wenn der Beutel schwer ist.\u201c Dialog beendet.";
+            }
+            if (a.contains("verkauf")) return sellLoot();
+            if (a.contains("heiltrank")) return buy(15, "Heiltrank");
+            if (a.contains("manatrank")) return buy(12, "Manatrank");
+            if (a.contains("item") || a.contains("ausrüstung")) {
+                if (gold < 60) return "Mira: \u201e60 Gold fürs Item, du hast " + gold
+                    + ". Loot verkaufen hilft.\u201c";
+                gold -= 60;
+                return "Mira würfelt ein Item aus ihrem Karren: " + addItem(rollItem(false));
+            }
+            return "Mira: \u201eHeiltrank, Manatrank, Item – oder verkauf mir deinen Loot.\u201c";
+        }
+        if ("shrine".equals(encounter)) {
+            if (a.contains("gehen") || a.contains("verlassen") || a.contains("beenden")) {
+                encounterResolved = true;
+                return "Luma: \u201eDer Schrein bleibt. Du gehst.\u201c Dialog beendet.";
+            }
+            if (a.contains("opfer")) {
+                if (gold < 20) return "Luma: \u201e20 Gold Opfer, du hast " + gold
+                    + ". Beten ist frei.\u201c";
+                gold -= 20;
+                playerHp = playerMaxHp;
+                companionHp = companionMaxHp;
+                reputation += 1;
+                encounterResolved = true;
+                return "Opfer angenommen: Gruppe voll geheilt, Ruf +1. Luma lächelt.";
+            }
+            if (a.contains("bet")) {
+                int heal = Math.min(8, playerMaxHp - playerHp);
+                playerHp += heal;
+                playerMana = playerMaxMana;
+                companionMana = companionMaxMana;
+                encounterResolved = true;
+                return "Gebet: +" + heal + " HP, Mana für dich und Brumo voll.";
+            }
+            return "Luma: \u201eBeten, opfern oder gehen.\u201c";
+        }
+        if ("wanderer".equals(encounter)) {
+            if (a.contains("gehen") || a.contains("verlassen") || a.contains("beenden")) {
+                encounterResolved = true;
+                return "Jorin: \u201ePass auf dich und den Bären auf.\u201c Dialog beendet.";
+            }
+            if (a.contains("red") || a.contains("geschichte") || a.contains("erzähl")) {
+                int roll = rollD20() + luckBonus();
+                if (roll >= 12 && !inventory.contains("Heiltrank")) {
+                    inventory.add("Heiltrank");
+                    return "Jorin (Charisma " + roll + "): \u201eDu gefällst mir.\u201c "
+                        + "Er schenkt dir einen Heiltrank und warnt: Der Boss hasst "
+                        + "Verhandlungen, wenn er noch stark ist.";
+                }
+                return "Jorin (Charisma " + roll + "): \u201eTipp vom Weg: Schwäche "
+                    + "Gegner erst, dann verhandle. Und verkauf Loot, statt ihn zu horten.\u201c";
+            }
+            return "Jorin: \u201eFrag mich nach einer Geschichte – oder zieh weiter.\u201c";
+        }
+        return "Brumo: Hier ist Kampf, keine Begegnung.";
+    }
+
     private void spawnEnemy() {
         enemyName = ROOM_ENEMIES[room % ROOM_ENEMIES.length];
         if (depth > 1 && room == 0) enemyName = "Ork";
@@ -432,8 +572,10 @@ public class GameState {
 
     public String nextRoom() {
         if (finished) return "Das Abenteuer ist beendet. Starte einen neuen Durchlauf.";
-        if (enemyHp > 0 && !enemyNeutral)
+        if ("combat".equals(encounter) && enemyHp > 0 && !enemyNeutral)
             return "Der Gegner lebt noch. Erst kämpfen oder verhandeln, dann weiter.";
+        if (!"combat".equals(encounter) && !encounterResolved)
+            return "Brumo: Erst hier entscheiden oder den Dialog beenden, dann weiter.";
         String prefix = "";
         if (enemyHp <= 0 && !lootClaimed) prefix = claimLoot() + " ";
         if (room >= ROOM_NAMES.length - 1) {
@@ -445,19 +587,23 @@ public class GameState {
             companionHp = companionMaxHp;
             playerMana = playerMaxMana;
             companionMana = companionMaxMana;
-            spawnEnemy();
+            spawnRoom();
             return prefix + "Ebene gemeistert! Brumo findet einen Honigtopf. "
                 + "Ihr steigt hinab: Ebene " + depth + " – " + theme() + ". "
                 + THEME_TEXTS[(depth - 1) % THEME_TEXTS.length]
                 + " Du heilst " + heal + " HP, Brumo ist wieder fit. "
-                + "Neue Gegner, neuer Loot. " + ROOM_NAMES[0] + ": Gegner "
-                + enemyName + " HP " + enemyHp + ".";
+                + "Neue Gegner, neuer Loot. " + ROOM_NAMES[0] + ": "
+                + ("combat".equals(encounter)
+                    ? "Gegner " + enemyName + " HP " + enemyHp + "."
+                    : encounterText());
         }
         room++;
-        spawnEnemy();
+        spawnRoom();
         String msg = prefix + "Ebene " + depth + ", Raum " + (room + 1) + ": "
-            + ROOM_NAMES[room] + ". " + ROOM_TEXTS[room]
-            + " Gegner: " + enemyName + " HP " + enemyHp;
+            + ROOM_NAMES[room] + ". " + ROOM_TEXTS[room] + " "
+            + ("combat".equals(encounter)
+                ? "Gegner: " + enemyName + " HP " + enemyHp
+                : encounterText());
         if (room == 3 && inventory.remove("Knochenschlüssel")) {
             msg += " Der Knochenschlüssel passt! Geheime Truhe: " + rollLoot("chest", true);
         }
@@ -486,6 +632,11 @@ public class GameState {
     /** Returns null for free speech: provider/LLM narrates, no state change. */
     public String parseCommand(String text) {
         String t = text.toLowerCase();
+        if (!"combat".equals(encounter) && (t.contains("links") || t.contains("rechts")
+                || t.contains("geradeaus") || t.contains("kauf") || t.contains("beten")
+                || t.contains("opfern") || t.contains("dialog beenden")
+                || t.contains("verlassen") || t.contains("weitergehen")))
+            return encounterAction(t);
         if (t.contains("verkauf") || t.contains("sell")) return sellLoot();
         if (t.contains("inventar") || t.contains("loot") || t.contains("ausrüstung")
                 || t.contains("gold"))
@@ -545,11 +696,19 @@ public class GameState {
     }
 
     public static String addressee(String text, String enemyName) {
+        return addressee(text, enemyName, "");
+    }
+
+    public static String addressee(String text, String enemyName, String npcName) {
         String t = text.toLowerCase().trim();
         if (t.startsWith("brumo")) return "Brumo";
+        if (!npcName.isEmpty()) {
+            for (String w : npcName.split(" "))
+                if (t.contains(w.toLowerCase())) return npcName;
+        }
         if (t.contains(enemyName.toLowerCase()) || t.contains("feind") || t.contains("gegner"))
             return enemyName;
-        return "Brumo";
+        return npcName.isEmpty() ? "Brumo" : npcName;
     }
 
     public String usePotion() {
@@ -594,6 +753,9 @@ public class GameState {
             o.put("kills", kills);
             o.put("lootClaimed", lootClaimed);
             o.put("enemyName", enemyName);
+            o.put("encounter", encounter);
+            o.put("npcName", npcName);
+            o.put("encounterResolved", encounterResolved);
             o.put("weaponItem", weaponItem);
             o.put("armorItem", armorItem);
             o.put("amuletItem", amuletItem);
@@ -633,6 +795,9 @@ public class GameState {
             g.kills = o.optInt("kills", 0);
             g.lootClaimed = o.optBoolean("lootClaimed", false);
             g.enemyName = o.optString("enemyName", "Goblin");
+            g.encounter = o.optString("encounter", "combat");
+            g.npcName = o.optString("npcName", "");
+            g.encounterResolved = o.optBoolean("encounterResolved", false);
             g.weaponItem = o.optString("weaponItem", g.weaponItem);
             g.armorItem = o.optString("armorItem", g.armorItem);
             g.amuletItem = o.optString("amuletItem", "");

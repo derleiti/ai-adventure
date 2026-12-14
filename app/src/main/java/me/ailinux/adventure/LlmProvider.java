@@ -62,6 +62,19 @@ public class LlmProvider {
                 + "Loot, Gold und Item-Werte würfelt die Zustandsmaschine aus ihren "
                 + "Tabellen; du beschreibst gefundenen Loot dramatisch, erfindest aber "
                 + "keine Werte und änderst keinen Spielstand.";
+        if ("Mira".equals(role))
+            return "Du bist Mira, eine clevere Händlerin mit Karren in einem Dungeon. "
+                + "Sprich kurz, charmant und auf Deutsch, maximal 2 Sätze. Preise: "
+                + "Heiltrank 15, Manatrank 12, Item 60 Gold. Du entscheidest keine "
+                + "Käufe oder Werte, das macht das Spiel; du verhandelst nur in Worten.";
+        if ("Jorin".equals(role))
+            return "Du bist Jorin, ein alter Wanderer am Feuer in einem Dungeon. "
+                + "Sprich ruhig, weise und auf Deutsch, maximal 2 Sätze. Du kennst "
+                + "Geschichten und Tipps, entscheidest aber keine Würfe oder Geschenke.";
+        if (role.contains("Luma"))
+            return "Du bist Luma, Schreinwächterin in einem Dungeon. Sprich sanft, "
+                + "kurz und auf Deutsch, maximal 2 Sätze. Heilung und Opfer "
+                + "entscheidet das Spiel, nicht du.";
         if (!"Brumo".equals(role))
             return "Du bist " + role + ", Gegner des Spielers in einem Dungeon. "
                 + "Sprich kurz und auf Deutsch, maximal 2 Sätze, passend zu deiner Art. "

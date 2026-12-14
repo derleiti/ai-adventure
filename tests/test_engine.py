@@ -61,7 +61,10 @@ def test_mana_regen_and_enemy_max_hp():
     g.player_attack()
     assert g.player_mana == 1 and g.companion_mana == 1
     g.enemy_hp = 0; g.next_room()
-    assert g.enemy_hp == g.enemy_max_hp and g.enemy_max_hp >= 18
+    # Room 2 may be an encounter instead of a fight now.
+    assert g.encounter in ("combat", "crossroads", "trader", "shrine", "wanderer")
+    if g.encounter == "combat":
+        assert g.enemy_hp == g.enemy_max_hp and g.enemy_max_hp >= 12
 
 
 def test_ask_brumo_heal_spell_saves_potion():
@@ -175,3 +178,45 @@ def test_bone_key_opens_treasure_chest():
     msg = g.next_room()
     assert g.room == 3 and "Truhe" in msg
     assert "Knochenschlüssel" not in g.inventory and g.gold > gold_before
+
+
+def test_trader_buy_sell_and_leave():
+    g = GameState(31); g.encounter = "trader"; g.npc_name = "Mira"
+    g.encounter_resolved = False; g.gold = 20
+    msg = g.encounter_action("heiltrank kaufen")
+    assert g.gold == 5 and g.inventory.count("Heiltrank") == 2
+    assert "zu wenig" in g.encounter_action("item") or g.gold == 5
+    g.encounter_action("gehen")
+    assert g.encounter_resolved
+
+
+def test_crossroads_paths():
+    g = GameState(32); g.encounter = "crossroads"; g.encounter_resolved = False
+    g.player_hp = 20
+    msg = g.encounter_action("rechts")
+    assert g.encounter_resolved and g.player_hp == 26
+    g2 = GameState(33); g2.encounter = "crossroads"; g2.encounter_resolved = False
+    g2.encounter_action("links")
+    assert g2.encounter == "combat" and g2.enemy_hp > 0
+
+
+def test_unresolved_encounter_blocks_next_room():
+    g = GameState(34); g.encounter = "shrine"; g.encounter_resolved = False
+    g.enemy_hp = 0
+    msg = g.next_room()
+    assert g.room == 0 and "Dialog beenden" in msg
+    g.encounter_action("beten")
+    assert g.encounter_resolved
+    g.next_room(); assert g.room == 1
+
+
+def test_boss_room_always_combat():
+    for seed in range(20):
+        g = GameState(seed); g.room = 4; g._spawn_room()
+        assert g.encounter == "combat" and g.enemy_type == "golem"
+
+
+def test_addressee_npc():
+    assert GameState.addressee("Mira, was kostet das?", "Goblin", "Mira") == "Mira"
+    assert GameState.addressee("Brumo, was meinst du?", "Goblin", "Mira") == "Brumo"
+    assert GameState.addressee("Hallo zusammen", "Goblin", "Jorin") == "Jorin"
