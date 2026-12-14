@@ -16,6 +16,9 @@ import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.BaseAdapter;
+import android.widget.ListView;
+import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
@@ -24,10 +27,8 @@ import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Queue;
 import java.util.Random;
 
 /**
@@ -50,20 +51,23 @@ public class MainActivity extends Activity {
     private ProgressBar playerHpBar;
     private ProgressBar companionHpBar;
     private ProgressBar enemyHpBar;
-    private TextView speakerView;
-    private TextView subtitleView;
-    private TextView combatLogView;
-    private TextView stageHint;
+    private ListView journalView;
+    private JournalAdapter journalAdapter;
+    private int journalFilter = Journal.ALL;
+    private Button mainFilterButton;
+    private boolean followJournal = true;
+    private ListView fullJournalView;
+    private JournalAdapter fullJournalAdapter;
+    private boolean followFullJournal = true;
+    private TextView supplies;
     private LinearLayout actionArea;
     private LinearLayout skillBar;
     private EditText input;
     private String pendingLine = ""; // battle cry, thrown with the skill
 
-    private final Queue<String[]> subtitleQueue = new ArrayDeque<>();
     // Prefetch: next dungeon generated from room 8, applied at passage.
     private org.json.JSONObject prefetchedDungeon = null;
     private boolean prefetching = false;
-    private boolean stageBusy = false;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -83,56 +87,57 @@ public class MainActivity extends Activity {
         content.setPadding(dp(16), dp(14), dp(16), dp(12));
         root.addView(content, new FrameLayout.LayoutParams(-1, -1));
 
-        // Top bar: title + inventory + settings. Nothing else.
         LinearLayout top = row();
         TextView title = text("AI Adventure", 20, Color.WHITE);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        top.addView(smallButton("🎒 Inventory", v -> showInventory()));
+        top.addView(smallButton("Party", v -> showParty()));
+        top.addView(smallButton("Bag", v -> showInventory()));
         top.addView(smallButton("⚙", v -> showLlmSettings()));
         content.addView(top);
 
-        statusLine = text("", 13, Color.rgb(220, 225, 235));
+        // Only compact status stays pinned; full party and enemy details are scrollable.
+        statusLine = text("", 12, Color.rgb(220, 225, 235));
         content.addView(statusLine);
-
-        // Party + enemy/encounter cards, compact.
-        LinearLayout party = panel();
-        playerLabel = text("", 14, Color.WHITE);
+        playerLabel = text("", 13, Color.WHITE);
         playerHpBar = bar(Color.rgb(46, 190, 90));
-        companionLabel = text("", 14, Color.WHITE);
+        companionLabel = text("", 13, Color.WHITE);
         companionHpBar = bar(Color.rgb(46, 190, 90));
-        party.addView(playerLabel);
-        party.addView(playerHpBar);
-        party.addView(companionLabel);
-        party.addView(companionHpBar);
-        content.addView(party, spaced());
-
-        LinearLayout enemyCard = panel();
-        enemyLabel = text("", 15, Color.WHITE);
+        enemyLabel = text("", 13, Color.WHITE);
+        enemyLabel.setMaxLines(2);
+        enemyLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        enemyLabel.setOnClickListener(v -> showParty());
         enemyHpBar = bar(Color.rgb(220, 60, 60));
-        enemyCard.addView(enemyLabel);
-        enemyCard.addView(enemyHpBar);
-        content.addView(enemyCard, spaced());
+        content.addView(playerLabel);
+        content.addView(playerHpBar);
+        content.addView(companionLabel);
+        content.addView(companionHpBar);
+        content.addView(enemyLabel);
+        content.addView(enemyHpBar);
 
-        // Subtitle stage: speaker + one sentence, tap for the next.
         LinearLayout stage = panel();
-        stage.setGravity(Gravity.BOTTOM);
-        speakerView = text("Gamemaster", 13, Color.rgb(255, 205, 110));
-        speakerView.setTypeface(null, android.graphics.Typeface.BOLD);
-        subtitleView = text("", 20, Color.WHITE);
-        subtitleView.setLineSpacing(0, 1.15f);
-        stageHint = text("Tap for next sentence ▶ · Long-press: history",
-            12, Color.rgb(180, 188, 205));
-        stage.addView(speakerView);
-        stage.addView(subtitleView);
-        stage.addView(stageHint);
-        combatLogView = text("", 13, Color.rgb(190, 220, 190));
-        ScrollView logScroll = new ScrollView(this);
-        logScroll.addView(combatLogView);
-        stage.addView(logScroll, new LinearLayout.LayoutParams(-1, dp(110)));
-        stage.setMinimumHeight(dp(170));
-        stage.setOnClickListener(v -> advanceSubtitle());
-        stage.setOnLongClickListener(v -> { showHistory(); return true; });
+        LinearLayout filters = row();
+        mainFilterButton = smallButton("All", v -> chooseJournalFilter((Button) v, false));
+        filters.addView(mainFilterButton, new LinearLayout.LayoutParams(0, -2, 1));
+        filters.addView(smallButton("Latest", v -> {
+            followJournal = true;
+            refreshJournal();
+        }));
+        filters.addView(smallButton("Full screen", v -> showHistory()));
+        stage.addView(filters);
+        journalView = new ListView(this);
+        journalView.setDividerHeight(dp(1));
+        journalView.setTranscriptMode(ListView.TRANSCRIPT_MODE_DISABLED);
+        journalAdapter = new JournalAdapter();
+        journalView.setAdapter(journalAdapter);
+        journalView.setOnTouchListener((v, event) -> {
+            if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN)
+                followJournal = false;
+            return false;
+        });
+        stage.addView(journalView, new LinearLayout.LayoutParams(-1, 0, 1));
+        supplies = text("", 12, Color.rgb(190, 220, 190));
+        stage.addView(supplies);
         content.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
 
         // Scrollable unified skill bar: attack is one skill among many.
@@ -154,7 +159,7 @@ public class MainActivity extends Activity {
         // the trader lis scrolls instead of displacing stage/prompt.
         ScrollView actionScroll = new ScrollView(this) {
             @Override protected void onMeasure(int w, int h) {
-                int cap = MeasureSpec.makeMeasureSpec(dp(300),
+                int cap = MeasureSpec.makeMeasureSpec(dp(120),
                     MeasureSpec.AT_MOST);
                 super.onMeasure(w, cap);
             }
@@ -176,9 +181,7 @@ public class MainActivity extends Activity {
         content.addView(inputRow);
 
         setContentView(root);
-        for (String line : game.log) enqueue(line, false);
-        if (game.log.isEmpty()) enqueue("You wake in a dark dungeon.", false);
-        advanceSubtitle();
+        if (game.log.isEmpty()) game.recordJournal("You wake in a dark dungeon.", Journal.STORY);
         updateStatus();
     }
 
@@ -260,90 +263,140 @@ public class MainActivity extends Activity {
         return b;
     }
 
-    // --- subtitle dialog: speaker name, sentence by sentence ---
+    // One lossless journal. Rows are recycled, never split or truncated.
     private void append(String line) {
-        game.log.add(line);
-        enqueue(line, true);
+        append(line, Journal.classify(line == null ? "" : line));
     }
 
-    private void enqueue(String line, boolean showNow) {
-        String speaker = "Gamemaster";
-        String body = line;
-        int colon = line.indexOf(": ");
-        if (colon > 0 && colon < 28) {
-            String candidate = line.substring(0, colon);
-            if (!candidate.contains(" ") || candidate.equals(game.npcName)
-                    || candidate.startsWith("Shrine Keeper")) {
-                speaker = candidate;
-                body = line.substring(colon + 2);
+    private void appendCombat(String line) { append(line, Journal.withRewards(Journal.COMBAT, line)); }
+
+    private void chooseJournalFilter(Button button, boolean full) {
+        String[] names = {"All", "Dialogue", "Combat", "Loot", "Story"};
+        int[] kinds = {Journal.ALL, Journal.DIALOGUE, Journal.COMBAT, Journal.LOOT, Journal.STORY};
+        new AlertDialog.Builder(this).setTitle("Journal filter")
+            .setItems(names, (dialog, which) -> {
+                button.setText(names[which]);
+                if (full && fullJournalAdapter != null) {
+                    fullJournalAdapter.requestedFilter = kinds[which];
+                    followFullJournal = true;
+                } else {
+                    journalFilter = kinds[which];
+                    followJournal = true;
+                }
+                refreshJournal();
+            }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void append(String line, int kind) {
+        game.recordJournal(line, kind);
+        refreshJournal();
+    }
+
+    private final class JournalAdapter extends BaseAdapter {
+        private final List<Integer> positions = new ArrayList<>();
+        private int indexed = 0;
+        private int filter = -1;
+        private int requestedFilter = Journal.ALL;
+        private GameState source;
+
+        boolean sync() {
+            boolean changed = source != game || filter != requestedFilter || indexed > game.log.size();
+            if (changed) {
+                positions.clear();
+                indexed = 0;
+                source = game;
+                filter = requestedFilter;
             }
-        }
-        for (String sentence : splitSentences(body)) {
-            subtitleQueue.add(new String[]{speaker, sentence});
-        }
-        // Never bury fresh feedback: keep only the latest sentences.
-        while (subtitleQueue.size() > 3) subtitleQueue.poll();
-        if (showNow && !stageBusy) advanceSubtitle();
-        updateStageHint();
-    }
-
-    private List<String> splitSentences(String body) {
-        List<String> out = new ArrayList<>();
-        StringBuilder current = new StringBuilder();
-        for (int i = 0; i < body.length(); i++) {
-            char c = body.charAt(i);
-            current.append(c);
-            if ((c == '.' || c == '!' || c == '?' || c == '…')
-                    && i + 1 < body.length() && body.charAt(i + 1) == ' ') {
-                out.add(current.toString().trim());
-                current.setLength(0);
-                i++; // skip the space
+            while (indexed < game.log.size()) {
+                if (Journal.matches(game.journalKind(indexed), filter)) {
+                    positions.add(indexed);
+                    changed = true;
+                }
+                indexed++;
             }
+            if (changed) notifyDataSetChanged();
+            return changed;
         }
-        if (current.toString().trim().length() > 0) out.add(current.toString().trim());
-        if (out.isEmpty()) out.add(body);
-        return out;
+
+        @Override public int getCount() { return positions.size(); }
+        @Override public Object getItem(int position) { return game.log.get(positions.get(position)); }
+        @Override public long getItemId(int position) { return positions.get(position); }
+        @Override public boolean hasStableIds() { return true; }
+        @Override public View getView(int position, View recycled, ViewGroup parent) {
+            TextView item = recycled instanceof TextView ? (TextView) recycled : text("", 16, Color.WHITE);
+            int index = positions.get(position);
+            int kind = game.journalKind(index);
+            item.setSingleLine(false);
+            item.setMaxLines(Integer.MAX_VALUE);
+            item.setEllipsize(null);
+            item.setPadding(dp(6), dp(9), dp(6), dp(9));
+            item.setText(Journal.label(kind) + "\n" + game.log.get(index));
+            item.setTextColor((kind & Journal.LOOT) != 0 ? Color.rgb(255, 215, 135)
+                : (kind & Journal.COMBAT) != 0 ? Color.rgb(200, 230, 200) : Color.WHITE);
+            return item;
+        }
     }
 
-    private void advanceSubtitle() {
-        String[] next = subtitleQueue.poll();
-        if (next == null) {
-            stageBusy = false;
-            speakerView.setText(game.npcName.isEmpty() ? "Brumo" : game.npcName);
-            subtitleView.setText(game.finished
-                ? "Run over, Spetzl. New run, new assets?"
-                : "combat".equals(game.encounter)
-                    ? (game.enemyHp > 0 && !game.enemyNeutral
-                        ? "What now, Spetzl? Attack, talk, negotiate - all of it works."
-                        : "Path clear. Move on, or check the loot first?")
-                    : game.encounterResolved
-                        ? "Dialogue ended. Continue when you are ready."
-                        : "Talk to them, decide – or end the dialogue.");
-        } else {
-            stageBusy = true;
-            speakerView.setText(next[0]);
-            subtitleView.setText(next[1]);
-        }
-        updateStageHint();
+    private void syncJournal(ListView list, JournalAdapter adapter, boolean follow) {
+        int first = list.getFirstVisiblePosition();
+        View firstView = list.getChildAt(0);
+        int offset = firstView == null ? 0 : firstView.getTop();
+        boolean changed = adapter.sync();
+        if (adapter.getCount() == 0) return;
+        if (follow) list.setSelectionFromTop(adapter.getCount() - 1, 0);
+        else if (changed) list.setSelectionFromTop(Math.min(first, adapter.getCount()-1), offset);
     }
 
-    private void updateStageHint() {
-        if (stageHint == null) return;
-        stageHint.setText(subtitleQueue.isEmpty()
-            ? "Long-press: history"
-            : "Tap for next sentence ▶ (" + subtitleQueue.size() + " left)");
+    private void refreshJournal() {
+        if (journalAdapter == null) return;
+        journalAdapter.requestedFilter = journalFilter;
+        syncJournal(journalView, journalAdapter, followJournal);
+        if (fullJournalView != null && fullJournalAdapter != null)
+            syncJournal(fullJournalView, fullJournalAdapter, followFullJournal);
     }
 
     private void showHistory() {
-        TextView view = text(String.join("\n\n", game.log), 15, Color.WHITE);
-        view.setPadding(dp(20), dp(16), dp(20), dp(16));
+        android.app.Dialog dialog = new android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar);
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(12), dp(12), dp(12), dp(12));
+        LinearLayout controls = row();
+        controls.addView(smallButton("Close", v -> dialog.dismiss()));
+        Button filter = smallButton("All", v -> chooseJournalFilter((Button) v, true));
+        controls.addView(filter, new LinearLayout.LayoutParams(0, -2, 1));
+        controls.addView(smallButton("Latest", v -> {
+            followFullJournal = true;
+            refreshJournal();
+        }));
+        fullJournalView = new ListView(this);
+        fullJournalAdapter = new JournalAdapter();
+        fullJournalView.setAdapter(fullJournalAdapter);
+        fullJournalView.setOnTouchListener((v, event) -> {
+            if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN)
+                followFullJournal = false;
+            return false;
+        });
+        followFullJournal = true;
+        form.addView(controls);
+        form.addView(fullJournalView, new LinearLayout.LayoutParams(-1, 0, 1));
+        dialog.setContentView(form);
+        dialog.setOnDismissListener(d -> {
+            fullJournalView = null;
+            fullJournalAdapter = null;
+        });
+        dialog.show();
+        if (dialog.getWindow() != null) dialog.getWindow().setLayout(-1, -1);
+        refreshJournal();
+    }
+
+    private void showParty() {
+        TextView view = text(game.chapterTitle + "\n" + game.areaName + " · " + game.currentRoomTitle + "\n\n" + game.partyText() + "\n\n" + game.enemyGroupText()
+            + "\n\nQuest: " + game.questText + "\nParty quest: " + game.partyQuest, 16, Color.WHITE);
+        view.setPadding(dp(16), dp(16), dp(16), dp(16));
         ScrollView scroll = new ScrollView(this);
         scroll.addView(view);
-        new AlertDialog.Builder(this)
-            .setTitle("History")
-            .setView(scroll)
-            .setPositiveButton("Close", null)
-            .show();
+        new AlertDialog.Builder(this).setTitle("Party, enemies & quests").setView(scroll)
+            .setPositiveButton("Close", null).show();
     }
 
     // --- inventory window: really opens ---
@@ -353,11 +406,10 @@ public class MainActivity extends Activity {
         form.setPadding(dp(20), dp(12), dp(20), dp(4));
         TextView view = text(game.inventoryText(), 15, Color.WHITE);
         ScrollView scroll = new ScrollView(this);
-        scroll.addView(view);
-        form.addView(scroll, new LinearLayout.LayoutParams(-1, dp(260)));
+        scroll.addView(form);
         AlertDialog dialog = new AlertDialog.Builder(this)
             .setTitle("🎒 Inventory & Loot")
-            .setView(form)
+            .setView(scroll)
             .setPositiveButton("Close", null)
             .create();
         LinearLayout buttons = row();
@@ -388,6 +440,7 @@ public class MainActivity extends Activity {
         buttons5.addView(actionButton("✨ Revive Scroll", true,
             v -> { append(game.useReviveScroll()); view.setText(game.inventoryText()); afterTurn(); }));
         form.addView(buttons5);
+        form.addView(view, new LinearLayout.LayoutParams(-1, -2));
         dialog.show();
     }
 
@@ -422,14 +475,7 @@ public class MainActivity extends Activity {
     /** After every fight: overview of the looted items. */
     private void showLootOverview() {
         if (game.lastLoot == null || game.lastLoot.isEmpty()) return;
-        new AlertDialog.Builder(this)
-            .setTitle("🎒 Loot Overview")
-            .setMessage(game.lastLoot
-                + "\n\nSell plunder, equip the best gear, learn scrolls - "
-                + "all in the inventory window.")
-            .setPositiveButton("Open Inventory", (d, w) -> showInventory())
-            .setNegativeButton("Continue", null)
-            .show();
+        refreshJournal(); // Loot is already recorded; no modal interrupts clicking.
     }
 
     // --- contextual actions ---
@@ -465,7 +511,7 @@ public class MainActivity extends Activity {
                 actionButton("🎒 Inventory", true, v -> showInventory())));
             actionArea.addView(actionRow(
                 actionButton("🔥 Group Dialogue", true, v -> groupDialogue()),
-                actionButton("🗺 Quest: " + game.questText, true,
+                actionButton("🗺 Quest", true,
                     v -> append("Quest: " + game.questText + " · Boss: "
                         + game.bossName + " · Area: " + game.areaName
                         + " · Party fate: " + game.partyQuest))));
@@ -586,10 +632,9 @@ public class MainActivity extends Activity {
         prefetching = false;
         pendingLine = "";
         game = new GameState(System.currentTimeMillis());
-        subtitleQueue.clear();
-        stageBusy = false;
-        for (String line : game.log) enqueue(line, false);
-        advanceSubtitle();
+        journalFilter = Journal.ALL;
+        mainFilterButton.setText("All");
+        followJournal = true;
         afterTurn();
         generateDungeon();
     }
@@ -720,7 +765,7 @@ public class MainActivity extends Activity {
             return;
         }
         throwPendingLine("Combat Scroll " + name);
-        append(game.useCombatScroll(name));
+        append(game.useCombatScroll(name), Journal.COMBAT);
         resolveCombatRound();
         afterTurn();
     }
@@ -728,10 +773,10 @@ public class MainActivity extends Activity {
     private void resolveCombatRound() {
         if (game.finished || game.enemyNeutral) return;
         if (game.enemyHp <= 0) append(game.promoteEnemy());
-        if (game.enemiesAlive() > 0) append(game.companionTurn());
-        append(game.enemyTurn());
+        if (game.enemiesAlive() > 0) append(game.companionTurn(), Journal.COMBAT);
+        appendCombat(game.enemyTurn());
         if (game.enemiesAlive() == 0) {
-            if (!game.lootClaimed) append(game.claimLoot());
+            if (!game.lootClaimed) append(game.claimLoot(), Journal.COMBAT | Journal.LOOT);
             showLootOverview();
         }
     }
@@ -753,15 +798,15 @@ public class MainActivity extends Activity {
         boolean freeAction = id.equals("brumo_heil");
         if (wasFighting && !freeAction)
             throwPendingLine(GameState.SKILL_NAMES[GameState.skillIndex(id)]);
-        append(game.useSkill(id));
+        appendCombat(game.useSkill(id));
         if (wasFighting && !freeAction) resolveCombatRound();
         afterTurn();
     }
 
     private void combatTurn() {
         append(game.playerAttack());
-        append(game.companionTurn());
-        append(game.enemyTurn());
+        append(game.companionTurn(), Journal.COMBAT);
+        appendCombat(game.enemyTurn());
         afterTurn();
     }
 
@@ -807,7 +852,8 @@ public class MainActivity extends Activity {
 
     private void goNextRoom() {
         int chapterBefore = game.chapter;
-        append(game.nextRoom());
+        String roomResult = game.nextRoom();
+        append(roomResult, Journal.withRewards(Journal.STORY, roomResult));
         if (game.chapter > chapterBefore) showLootOverview();
         if (game.chapter > chapterBefore) {
             if (prefetchedDungeon != null) {
@@ -823,7 +869,7 @@ public class MainActivity extends Activity {
         String script = game.scriptLineForRoom();
         if (!script.isEmpty()) append(script);
         if ("combat".equals(game.encounter) && game.enemiesAlive() > 0 && !game.enemyNeutral) {
-            append(game.enemyDisplayName + ": " + enemyTaunt());
+            append(game.enemyDisplayName + ": " + enemyTaunt(), Journal.DIALOGUE);
         }
         afterTurn();
     }
@@ -859,7 +905,7 @@ public class MainActivity extends Activity {
         }
         String command = text.startsWith("/") ? game.parseCommand(text.substring(1)) : null;
         if (command != null) {
-            append("You: " + text);
+            append("You: " + text, Journal.DIALOGUE);
             append(command);
             afterTurn();
             return;
@@ -875,7 +921,7 @@ public class MainActivity extends Activity {
             afterTurn();
             return;
         }
-        append("You: " + text);
+        append("You: " + text, Journal.DIALOGUE);
         talkToNpc(text);
     }
 
@@ -902,7 +948,7 @@ public class MainActivity extends Activity {
                         runOnUiThread(() -> {
                             if (game != run || game.chapter != chapter
                                     || game.currentScriptIndex != roomIndex) return;
-                            append(speaker + ": " + sanitizeDialogue(reply));
+                            append(speaker + ": " + sanitizeDialogue(reply), Journal.DIALOGUE);
                             afterTurn();
                         });
                     }
@@ -910,7 +956,7 @@ public class MainActivity extends Activity {
                         runOnUiThread(() -> {
                             if (game == run && game.chapter == chapter
                                     && game.currentScriptIndex == roomIndex)
-                                append(speaker + ": " + enemyTaunt() + " (Offline dialogue)");
+                                append(speaker + ": " + enemyTaunt() + " (Offline dialogue)", Journal.DIALOGUE);
                         });
                     }
                 });
@@ -931,7 +977,7 @@ public class MainActivity extends Activity {
             new LlmProvider.Callback() {
                 @Override public void onReply(String r, String reply) {
                     runOnUiThread(() -> {
-                        append("Party: " + sanitizeDialogue(reply));
+                        append("Party: " + sanitizeDialogue(reply), Journal.DIALOGUE);
                         afterTurn();
                     });
                 }
@@ -1045,19 +1091,19 @@ public class MainActivity extends Activity {
             return;
         }
         if (!llm.isConfigured()) {
-            append(provider.fastReply(role, text));
+            append(provider.fastReply(role, text), Journal.DIALOGUE);
             afterTurn();
             return;
         }
-        append(role + ": …");
+        append(role + ": …", Journal.DIALOGUE);
         afterTurn();
         llm.chatAsync(role, stateSummary(), text, new LlmProvider.Callback() {
             @Override public void onReply(String r, String reply) {
-                runOnUiThread(() -> { append(r + ": " + sanitizeDialogue(reply)); afterTurn(); });
+                runOnUiThread(() -> { append(r + ": " + sanitizeDialogue(reply), Journal.DIALOGUE); afterTurn(); });
             }
             @Override public void onError(String r, String error) {
                 runOnUiThread(() -> {
-                    append(r + ": (LLM error: " + error + ") I stay anyway.");
+                    append(r + ": (LLM error: " + error + ") I stay anyway.", Journal.DIALOGUE);
                     afterTurn();
                 });
             }
@@ -1078,12 +1124,10 @@ public class MainActivity extends Activity {
 
     private void updateStatus() {
         sceneView.setScene(paletteIndex(game.dungeonPalette), game.encounter, game.chapter);
-        statusLine.setText(game.chapterTitle + " · Rooms " + game.roomsCompleted
+        statusLine.setText("Dungeon " + game.chapter + " · Rooms " + game.roomsCompleted
             + " (" + (game.roomsCompleted % 10) + "/10)"
-            + "\nDepth " + game.depth + " " + game.areaName
-            + " · Room " + (game.currentScriptIndex >= 0
-                ? (game.currentScriptIndex + 1) + "/10 " + game.currentRoomTitle
-                : "passage")
+            + " · " + (game.currentScriptIndex >= 0
+                ? (game.currentScriptIndex + 1) + "/10" : "passage")
             + " · 🪙 " + game.gold + " · Reputation " + game.reputation
             + " · Wins " + game.kills
             + (llm.isConfigured() ? " · LLM ready" : " · LLM offline")
@@ -1098,20 +1142,18 @@ public class MainActivity extends Activity {
         playerHpBar.setProgressTintList(ColorStateList.valueOf(hpColor(pPct)));
 
         int cPct = GameState.percent(game.companionHp, game.companionMaxHp);
-        companionLabel.setText("🐻 Party " + game.partySize() + "/5 · " + game.partyText()
-            + " · Heal spell " + (game.healCooldown > 0 ? "charging " + game.healCooldown : "ready")
-            + (game.partyBuffTurns > 0 ? " · Bear Courage " + game.partyBuffTurns : ""));
+        companionLabel.setText("Party " + game.partySize() + "/5 · Brumo " + game.companionHp
+            + "/" + game.companionMaxHp + " HP · Heal "
+            + (game.healCooldown > 0 ? game.healCooldown + " rounds" : "ready"));
         companionHpBar.setProgress(cPct);
         companionHpBar.setProgressTintList(ColorStateList.valueOf(hpColor(cPct)));
 
         if ("combat".equals(game.encounter)) {
             int ePct = GameState.percent(game.enemyHp, game.enemyMaxHp);
-            enemyLabel.setText("⚔ Enemy Party " + game.enemiesAlive() + "/5 · "
-                + game.enemyGroupText()
-                + " · AC " + game.enemyAc() + " · Damage " + game.enemyDamageRange()
-                + ("elite".equals(game.roomKind) ? " · ELITE" : "")
-                + ("boss".equals(game.roomKind) ? " · BOSS" : "")
-                + (game.enemyNeutral ? " · PEACEFUL" : game.enemyAngry ? " · ANGRY +2" : ""));
+            enemyLabel.setText("Enemy " + game.enemiesAlive() + "/5 · " + game.enemyDisplayName
+                + " " + game.enemyHp + "/" + game.enemyMaxHp
+                + " · AC " + game.enemyAc()
+                + ("boss".equals(game.roomKind) ? " · BOSS" : ""));
             enemyHpBar.setVisibility(View.VISIBLE);
             enemyHpBar.setProgress(ePct);
             enemyHpBar.setProgressTintList(ColorStateList.valueOf(hpColor(ePct)));
@@ -1123,25 +1165,11 @@ public class MainActivity extends Activity {
             "combat".equals(game.encounter) && game.enemiesAlive() > 0
                 ? "Your turn: write a line, Send, then press a skill …"
                 : "Talk to your party or NPCs by name …");
-        if (combatLogView != null) {
-            boolean fighting = "combat".equals(game.encounter);
-            combatLogView.setVisibility(fighting ? View.VISIBLE : View.GONE);
-            if (fighting) {
-                StringBuilder lb = new StringBuilder("⚔ Combat / Loot Log\n");
-                int from = Math.max(0, game.log.size() - 8);
-                for (int i = from; i < game.log.size(); i++)
-                    lb.append("· ").append(game.log.get(i)).append("\n");
-                lb.append("🧪 Heal ").append(countItem("Heal Potion"))
-                  .append(" · 🔮 Mana ").append(countItem("Mana Potion"))
-                  .append(" · ✨ Revive ").append(countItem("Revive Scroll"))
-                  .append(" · 😈 Demon ").append(game.demonCharge).append("/100")
-                  .append(game.demonFormTurns > 0 ? " FORM " + game.demonFormTurns : "");
-                combatLogView.setText(lb.toString());
-            }
-        }
+        supplies.setText("Heal " + countItem("Heal Potion") + " · Mana " + countItem("Mana Potion")
+            + " · Revive " + countItem("Revive Scroll") + " · Demon " + game.demonCharge + "/100");
+        refreshJournal();
         rebuildSkills();
         rebuildActions();
-        updateStageHint();
     }
 
     /** Dungeon palette drives the scene colours (schema v1 enum). */

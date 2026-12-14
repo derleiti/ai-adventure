@@ -241,6 +241,20 @@ public class GameState {
     public final List<String> inventory = new ArrayList<>();
     public final List<String> items = new ArrayList<>(); // unequipped loot, encoded
     public final List<String> log = new ArrayList<>();
+    // Optional presentation metadata indexed by the existing immutable log position.
+    public final Map<Integer, Integer> journalTags = new HashMap<>();
+
+    public void recordJournal(String line, int kind) {
+        if (line == null || line.isEmpty()) return;
+        int mask = Journal.validMask(kind);
+        if (mask != 0) journalTags.put(log.size(), mask);
+        log.add(line);
+    }
+
+    public int journalKind(int index) {
+        Integer kind = journalTags.get(index);
+        return kind != null ? kind : Journal.classify(log.get(index));
+    }
 
     public GameState(long seed) {
         this.seed = seed;
@@ -2233,6 +2247,10 @@ public class GameState {
             o.put("inventory", new JSONArray(inventory));
             o.put("items", new JSONArray(items));
             o.put("log", new JSONArray(log));
+            JSONObject tags = new JSONObject();
+            for (Map.Entry<Integer, Integer> tag : journalTags.entrySet())
+                tags.put(String.valueOf(tag.getKey()), tag.getValue());
+            o.put("journalTags", tags);
             return o.toString();
         } catch (JSONException e) {
             return "{}";
@@ -2351,6 +2369,21 @@ public class GameState {
             g.log.clear();
             JSONArray lg = o.optJSONArray("log");
             if (lg != null) for (int i = 0; i < lg.length(); i++) g.log.add(lg.optString(i));
+            JSONObject tags = o.optJSONObject("journalTags");
+            if (tags != null) {
+                java.util.Iterator<String> keys = tags.keys();
+                while (keys.hasNext()) {
+                    String key = keys.next();
+                    try {
+                        int index = Integer.parseInt(key);
+                        int mask = Journal.validMask(tags.optInt(key, 0));
+                        if (index >= 0 && index < g.log.size() && mask != 0)
+                            g.journalTags.put(index, mask);
+                    } catch (NumberFormatException ignored) {
+                        // Malformed optional metadata must not destroy a saved run.
+                    }
+                }
+            }
             g.rng = new Random(g.seed + g.turn + g.depth * 7919L);
             return g;
         } catch (JSONException e) {

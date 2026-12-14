@@ -27,6 +27,7 @@ FILES = [
     "app/src/main/java/me/ailinux/adventure/FallbackProvider.java",
     "app/src/main/java/me/ailinux/adventure/LlmProvider.java",
     "app/src/main/java/me/ailinux/adventure/Dungeon.java",
+    "app/src/main/java/me/ailinux/adventure/Journal.java",
     "core/engine.py", "core/dungeon.py", "tests/test_engine.py",
     "docs/BRAINSTORM.md", "docs/DUNGEON_SCHEMA.md",
     "tools/phone_pipeline.py",

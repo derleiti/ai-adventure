@@ -95,3 +95,17 @@ Android hardware probe, CI result and phone sync are separate gates,
 not asserted by these server tests. Remaining: actual secret triggers,
 full English cleanup, Java/Python parity beyond these regressions,
 balance playtesting, companion fates. No release or tag created.
+
+## 2026-12-14 — v0.6.2: Lossless journal and clicker UI
+
+Unified scrollable journal replaces the three-sentence subtitle queue and
+eight-entry combat preview. All saved text remains available. Recycled rows,
+All/Dialogue/Combat/Loot/Story filters, independent fullscreen filters,
+Latest navigation, compact HUD and scrollable party/quest details.
+Inventory actions remain above the scrollable item details; loot no longer
+opens a mandatory modal after each fight. Explicit journal tags persist
+without changing combat rules; legacy tags are inferred from existing text.
+Server checks: 70 Python tests, Java combat regression and journal tests
+(long narrative, 1000 events, filter overlap, legacy and malformed metadata).
+Physical Android layout/keyboard checks remain required. Audio feedback
+and persistent companion progression are still separate future slices.

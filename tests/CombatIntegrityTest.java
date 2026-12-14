@@ -63,6 +63,36 @@ public final class CombatIntegrityTest {
         int power = g.partyPower();
         g.gold = 100000;
         check(g.partyPower() == power, "gold counts as combat strength");
+        // A long narrative remains intact across persistence and filtering.
+        g = new GameState(42);
+        String longLine = "Brumo: " + "A long sentence with many words. ".repeat(600);
+        int start = g.log.size();
+        g.recordJournal(longLine, Journal.DIALOGUE);
+        g.recordJournal("Enemy defeated! Loot: +10 Gold.", Journal.COMBAT | Journal.LOOT);
+        g.recordJournal("The ancient gate opens.", Journal.STORY);
+        for (int i = 0; i < 1000; i++) g.recordJournal("Combat event " + i, Journal.COMBAT);
+        g.recordJournal("", Journal.COMBAT);
+        h = GameState.fromJson(g.toJson());
+        check(h.log.equals(g.log), "journal text/order lost");
+        check(h.log.size() == start + 1003, "journal truncated");
+        check(h.log.get(start).equals(longLine), "long dialogue cut");
+        check(h.journalKind(start) == Journal.DIALOGUE, "dialogue metadata lost");
+        check(Journal.matches(h.journalKind(start + 1), Journal.LOOT), "loot filter");
+        check(Journal.matches(h.journalKind(start + 1), Journal.COMBAT), "combat filter");
+        check(!Journal.matches(h.journalKind(start), Journal.LOOT), "dialogue in loot");
+        check(Journal.matches(h.journalKind(start + 2), Journal.STORY), "story filter");
+        check(Journal.matches(h.journalKind(start), Journal.ALL), "all filter");
+        check(Journal.withRewards(Journal.COMBAT, "Peace. Loot: +10 Gold") == (Journal.COMBAT | Journal.LOOT), "negotiation rewards missing");
+        org.json.JSONObject legacy = new org.json.JSONObject(g.toJson());
+        legacy.remove("journalTags");
+        h = GameState.fromJson(legacy.toString());
+        check(h.log.equals(g.log), "legacy save text lost");
+        check(h.journalKind(start) == Journal.DIALOGUE, "legacy dialogue inference failed");
+        legacy.put("journalTags", new org.json.JSONObject()
+            .put("-1", 1).put("bogus", 2).put("999999", 4).put(String.valueOf(start), 0));
+        h = GameState.fromJson(legacy.toString());
+        check(h.log.equals(g.log) && h.journalTags.isEmpty(), "invalid metadata damaged save");
+        System.out.println("Java journal checks PASS (long dialogue, 1000 events, legacy save, filters)");
         System.out.println("Java combat integrity checks PASS (100 seed minion regression)");
     }
 }
