@@ -128,8 +128,8 @@ public class MainActivity extends Activity {
         logScroll.addView(combatLogView);
         stage.addView(logScroll, new LinearLayout.LayoutParams(-1, dp(110)));
         stage.setMinimumHeight(dp(170));
-        stage.setOnClickLisener(v -> advanceSubtitle());
-        stage.setOnLongClickLisener(v -> { showHisory(); return true; });
+        stage.setOnClickListener(v -> advanceSubtitle());
+        stage.setOnLongClickListener(v -> { showHistory(); return true; });
         content.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
 
         // Scrollable unified skill bar: attack is one skill among many.
@@ -210,7 +210,7 @@ public class MainActivity extends Activity {
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(Color.argb(165, 10, 12, 20));
         bg.setCornerRadius(dp(14));
-        p.setBackgroand(bg);
+        p.setBackground(bg);
         return p;
     }
 
@@ -225,7 +225,7 @@ public class MainActivity extends Activity {
     private ProgressBar bar(int color) {
         ProgressBar b = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         b.setMax(100);
-        b.setProgressTintLis(ColorStateList.valueOf(color));
+        b.setProgressTintList(ColorStateList.valueOf(color));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(8));
         p.topMargin = dp(2);
         p.bottomMargin = dp(6);
@@ -233,16 +233,16 @@ public class MainActivity extends Activity {
         return b;
     }
 
-    private Button smallButton(String label, View.OnClickLisener lisener) {
+    private Button smallButton(String label, View.OnClickListener listener) {
         Button b = new Button(this);
         b.setText(label);
         b.setTextSize(14);
         b.setAllCaps(false);
-        b.setOnClickLisener(lisener);
+        b.setOnClickListener(listener);
         return b;
     }
 
-    private Button actionButton(String label, boolean enabled, View.OnClickLisener lisener) {
+    private Button actionButton(String label, boolean enabled, View.OnClickListener listener) {
         Button b = new Button(this);
         b.setText(label);
         b.setTextSize(15);
@@ -250,7 +250,7 @@ public class MainActivity extends Activity {
         b.setEnabled(enabled);
         b.setAlpha(enabled ? 1f : 0.45f);
         b.setMinHeight(dp(52));
-        b.setOnClickLisener(lisener);
+        b.setOnClickListener(listener);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
         p.setMargins(dp(4), dp(4), dp(4), dp(4));
         b.setLayoutParams(p);
@@ -331,7 +331,7 @@ public class MainActivity extends Activity {
             : "Tap for next sentence ▶ (" + subtitleQueue.size() + " left)");
     }
 
-    private void showHisory() {
+    private void showHistory() {
         TextView view = text(String.join("\n\n", game.log), 15, Color.WHITE);
         view.setPadding(dp(20), dp(16), dp(20), dp(16));
         ScrollView scroll = new ScrollView(this);
@@ -631,7 +631,7 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
             p.setMargins(dp(4), dp(4), dp(4), dp(4));
             chip.setLayoutParams(p);
-            chip.setOnLongClickLisener(v -> {
+            chip.setOnLongClickListener(v -> {
                 new AlertDialog.Builder(this)
                     .setTitle(GameState.SKILL_ICONS[idx] + " " + GameState.SKILL_NAMES[idx]
                         + " Lv" + game.skillLevel(id))
@@ -657,7 +657,7 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
             p.setMargins(dp(4), dp(4), dp(4), dp(4));
             chip.setLayoutParams(p);
-            chip.setOnLongClickLisener(v -> {
+            chip.setOnLongClickListener(v -> {
                 new AlertDialog.Builder(this)
                     .setTitle("📜 Combat Scroll: " + name)
                     .setMessage(GameState.combatScrollDesc(name)
@@ -1008,14 +1008,14 @@ public class MainActivity extends Activity {
             + " · Mana " + game.playerMana + "/" + game.playerMaxMana
             + " · RK " + game.playerAc());
         playerHpBar.setProgress(pPct);
-        playerHpBar.setProgressTintLis(ColorStateList.valueOf(hpColor(pPct)));
+        playerHpBar.setProgressTintList(ColorStateList.valueOf(hpColor(pPct)));
 
         int cPct = GameState.percent(game.companionHp, game.companionMaxHp);
         companionLabel.setText("🐻 Party " + game.partySize() + "/5 · " + game.partyText()
             + " · Heilzauber " + (game.healCooldown > 0 ? "charging " + game.healCooldown : "bereit")
             + (game.partyBuffTurns > 0 ? " · Bear Courage " + game.partyBuffTurns : ""));
         companionHpBar.setProgress(cPct);
-        companionHpBar.setProgressTintLis(ColorStateList.valueOf(hpColor(cPct)));
+        companionHpBar.setProgressTintList(ColorStateList.valueOf(hpColor(cPct)));
 
         if ("combat".equals(game.encounter)) {
             int ePct = GameState.percent(game.enemyHp, game.enemyMaxHp);
@@ -1025,7 +1025,7 @@ public class MainActivity extends Activity {
                 + (game.enemyNeutral ? " · FRIEDLICH" : game.enemyAngry ? " · ANGRY +2" : ""));
             enemyHpBar.setVisibility(View.VISIBLE);
             enemyHpBar.setProgress(ePct);
-            enemyHpBar.setProgressTintLis(ColorStateList.valueOf(hpColor(ePct)));
+            enemyHpBar.setProgressTintList(ColorStateList.valueOf(hpColor(ePct)));
         } else {
             enemyHpBar.setVisibility(View.GONE);
             enemyLabel.setText(encounterTitle());
