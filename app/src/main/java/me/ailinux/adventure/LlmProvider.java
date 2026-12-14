@@ -1,0 +1,115 @@
+package me.ailinux.adventure;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+
+/**
+ * Real LLM provider: OpenAI-compatible chat completions.
+ * Default endpoint is NVIDIA NIM (free open-weights prototyping);
+ * endpoint, model and key are configured in the app, never in code.
+ * The state machine stays truth: the model only narrates and talks.
+ */
+public class LlmProvider {
+    public interface Callback {
+        void onReply(String role, String text);
+        void onError(String role, String error);
+    }
+
+    public final String endpoint;
+    public final String model;
+    private final String apiKey;
+
+    public LlmProvider(String endpoint, String model, String apiKey) {
+        this.endpoint = endpoint == null ? "" : endpoint.trim();
+        this.model = model == null ? "" : model.trim();
+        this.apiKey = apiKey == null ? "" : apiKey.trim();
+    }
+
+    public boolean isConfigured() {
+        if (endpoint.isEmpty() || model.isEmpty()) return false;
+        // Local/LAN Ollama needs no key; hosted APIs do.
+        boolean local = endpoint.contains("localhost") || endpoint.contains("127.0.0.1")
+            || endpoint.contains("10.10.") || endpoint.contains("192.168.");
+        return local || !apiKey.isEmpty();
+    }
+
+    public String statusText() {
+        if (isConfigured()) return "LLM: " + model + " @ " + endpoint;
+        return "LLM: nicht konfiguriert (Einstellungen: Endpunkt, Modell, API-Key)";
+    }
+
+    public static String persona(String role) {
+        if ("Goblin".equals(role))
+            return "Du bist ein frecher Goblin in einem Dungeon, Gegner des Spielers. "
+                + "Sprich kurz, gierig und auf Deutsch, maximal 2 Sätze. "
+                + "Du entscheidest keine Würfe oder Schäden, das macht das Spiel.";
+        if ("Skelett".equals(role))
+            return "Du bist ein klapperndes Skelett in einer Krypta, Gegner des Spielers. "
+                + "Sprich kurz, düster und auf Deutsch, maximal 2 Sätze. "
+                + "Du entscheidest keine Würfe oder Schäden, das macht das Spiel.";
+        if ("Spielmeister".equals(role))
+            return "Du bist der Spielmeister eines Dark-Fantasy-Dungeons. Beschreibe die Szene "
+                + "in maximal 3 Sätzen auf Deutsch. Würfe, Schaden und Inventar entscheidet "
+                + "die Zustandsmaschine, du erzählst nur.";
+        return "Du bist Brumo, ein Bär, Begleiter und Qualitätsbeauftragter des Spielers "
+            + "in einem Dungeon. Du liebst Honig, kämpfst an seiner Seite und kannst "
+            + "Heilzauber wirken. Sprich warm, kurz und auf Deutsch, maximal 2 Sätze. "
+            + "Würfe und Schaden entscheidet das Spiel, nicht du.";
+    }
+
+    public void chatAsync(String role, String stateSummary, String userText, Callback cb) {
+        new Thread(() -> {
+            try {
+                String reply = chat(role, stateSummary, userText);
+                cb.onReply(role, reply);
+            } catch (Exception e) {
+                cb.onError(role, String.valueOf(e.getMessage()));
+            }
+        }).start();
+    }
+
+    public String chat(String role, String stateSummary, String userText) throws Exception {
+        JSONObject body = new JSONObject();
+        body.put("model", model);
+        body.put("max_tokens", 180);
+        body.put("temperature", 0.8);
+        JSONArray messages = new JSONArray();
+        messages.put(new JSONObject().put("role", "system")
+            .put("content", persona(role) + "\nAktueller Spielstand: " + stateSummary));
+        messages.put(new JSONObject().put("role", "user").put("content", userText));
+        body.put("messages", messages);
+
+        String base = endpoint.endsWith("/") ? endpoint.substring(0, endpoint.length() - 1) : endpoint;
+        HttpURLConnection conn = (HttpURLConnection) new URL(base + "/chat/completions").openConnection();
+        conn.setRequestMethod("POST");
+        conn.setConnectTimeout(10000);
+        conn.setReadTimeout(60000);
+        conn.setDoOutput(true);
+        conn.setRequestProperty("Content-Type", "application/json");
+        if (!apiKey.isEmpty()) conn.setRequestProperty("Authorization", "Bearer " + apiKey);
+        try (OutputStream os = conn.getOutputStream()) {
+            os.write(body.toString().getBytes(StandardCharsets.UTF_8));
+        }
+        int code = conn.getResponseCode();
+        BufferedReader reader = new BufferedReader(new InputStreamReader(
+            code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream(),
+            StandardCharsets.UTF_8));
+        StringBuilder sb = new StringBuilder();
+        String line;
+        while ((line = reader.readLine()) != null) sb.append(line);
+        if (code < 200 || code >= 300)
+            throw new RuntimeException("HTTP " + code + ": " + sb.substring(0, Math.min(200, sb.length())));
+        JSONObject json = new JSONObject(sb.toString());
+        String content = json.getJSONArray("choices").getJSONObject(0)
+            .getJSONObject("message").getString("content").trim();
+        if (content.isEmpty()) throw new RuntimeException("Leere Modellantwort");
+        return content;
+    }
+}

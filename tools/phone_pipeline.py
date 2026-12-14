@@ -23,6 +23,7 @@ FILES = [
     "app/src/main/java/me/ailinux/adventure/GameState.java",
     "app/src/main/java/me/ailinux/adventure/Provider.java",
     "app/src/main/java/me/ailinux/adventure/FallbackProvider.java",
+    "app/src/main/java/me/ailinux/adventure/LlmProvider.java",
     "core/engine.py", "tests/test_engine.py",
     ".github/workflows/build-apk.yml",
 ]

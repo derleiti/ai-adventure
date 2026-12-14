@@ -1,6 +1,7 @@
 package me.ailinux.adventure;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
@@ -17,6 +18,8 @@ import android.widget.TextView;
 public class MainActivity extends Activity {
     private GameState game;
     private final Provider provider = new FallbackProvider();
+    private LlmProvider llm;
+    private TextView llmStatusView;
     private TextView logView;
     private TextView statusView;
     private TextView playerLabel;
@@ -48,6 +51,10 @@ public class MainActivity extends Activity {
 
         statusView = new TextView(this);
         root.addView(statusView);
+        llmStatusView = new TextView(this);
+        llmStatusView.setTextSize(13);
+        root.addView(llmStatusView);
+        loadLlmConfig();
 
         // Group status: player + companion, actively calculated bars.
         playerLabel = label(root);
@@ -78,6 +85,7 @@ public class MainActivity extends Activity {
         LinearLayout row2 = new LinearLayout(this);
         row2.addView(button("Brumo: Heilzauber", v -> { append(game.companionHealSpell()); afterTurn(); }));
         row2.addView(button("Verteidigen", v -> { append(game.parseCommand("verteidige mich")); afterTurn(); }));
+        row2.addView(button("LLM ⚙", v -> showLlmSettings()));
         root.addView(row2);
 
         EditText input = new EditText(this);
@@ -87,10 +95,14 @@ public class MainActivity extends Activity {
             String text = input.getText().toString().trim();
             if (!text.isEmpty()) {
                 append("Du: " + text);
-                String command = game.parseCommand(text);
-                append(command != null ? command : provider.fastReply("Brumo", text));
                 input.setText("");
-                afterTurn();
+                String command = game.parseCommand(text);
+                if (command != null) {
+                    append(command);
+                    afterTurn();
+                } else {
+                    talkToNpc(text);
+                }
             }
         }));
 
@@ -162,6 +174,96 @@ public class MainActivity extends Activity {
         if (pct > 60) return Color.rgb(46, 160, 67);
         if (pct > 30) return Color.rgb(230, 160, 30);
         return Color.rgb(200, 50, 50);
+    }
+
+    private void loadLlmConfig() {
+        SharedPreferences prefs = getSharedPreferences("ai-adventure", MODE_PRIVATE);
+        llm = new LlmProvider(
+            prefs.getString("llm_endpoint", "https://integrate.api.nvidia.com/v1"),
+            prefs.getString("llm_model", "meta/llama-3.1-8b-instruct"),
+            prefs.getString("llm_key", ""));
+        if (llmStatusView != null) llmStatusView.setText(llm.statusText());
+    }
+
+    private void showLlmSettings() {
+        SharedPreferences prefs = getSharedPreferences("ai-adventure", MODE_PRIVATE);
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(48, 24, 48, 0);
+        EditText endpoint = settingField(form, "Endpunkt (OpenAI-kompatibel)",
+            prefs.getString("llm_endpoint", "https://integrate.api.nvidia.com/v1"));
+        EditText model = settingField(form, "Modell (schnell für Dialog)",
+            prefs.getString("llm_model", "meta/llama-3.1-8b-instruct"));
+        EditText key = settingField(form, "API-Key (bleibt nur auf dem Handy)",
+            prefs.getString("llm_key", ""));
+        new AlertDialog.Builder(this)
+            .setTitle("LLM für Brumo & NPCs")
+            .setMessage("Standard: NVIDIA NIM, kostenloses Open-Weights-Prototyping. "
+                + "Alternativ lokales Ollama im Heimnetz/WireGuard ohne Key.")
+            .setView(form)
+            .setPositiveButton("Speichern", (d, w) -> {
+                prefs.edit()
+                    .putString("llm_endpoint", endpoint.getText().toString().trim())
+                    .putString("llm_model", model.getText().toString().trim())
+                    .putString("llm_key", key.getText().toString().trim())
+                    .apply();
+                loadLlmConfig();
+                append(llm.isConfigured()
+                    ? "Brumo: LLM verbunden. Jetzt kann ich richtig sprechen, Spetzl!"
+                    : "Brumo: Noch kein LLM konfiguriert. Trag Endpunkt, Modell und Key ein.");
+                afterTurn();
+            })
+            .setNegativeButton("Abbrechen", null)
+            .show();
+    }
+
+    private EditText settingField(LinearLayout form, String hint, String value) {
+        TextView label = new TextView(this);
+        label.setText(hint);
+        form.addView(label);
+        EditText field = new EditText(this);
+        field.setText(value);
+        field.setSingleLine(true);
+        form.addView(field);
+        return field;
+    }
+
+    private String stateSummary() {
+        return "Raum " + (game.room + 1) + "/5 " + GameState.ROOM_NAMES[game.room]
+            + ", Spieler HP " + game.playerHp + "/" + game.playerMaxHp
+            + ", Brumo HP " + game.companionHp + "/" + game.companionMaxHp
+            + " Mana " + game.companionMana
+            + ", Gegner " + game.enemyName + " HP " + game.enemyHp + "/" + game.enemyMaxHp
+            + " (" + GameState.condition(game.enemyHp, game.enemyMaxHp) + ")"
+            + ", Inventar " + game.inventory + ", Zug " + game.turn;
+    }
+
+    /** Free speech goes to the NPC the player addresses; commands stay in code. */
+    private void talkToNpc(String text) {
+        String lower = text.toLowerCase();
+        String role = (lower.contains(game.enemyName.toLowerCase())
+            || lower.contains("goblin") || lower.contains("skelett")
+            || lower.contains("feind") || lower.contains("gegner"))
+            ? game.enemyName : "Brumo";
+        if (!llm.isConfigured()) {
+            append(provider.fastReply(role, text));
+            append("Tipp: LLM ⚙ oben rechts einrichten, dann spricht " + role + " wirklich.");
+            afterTurn();
+            return;
+        }
+        append(role + " denkt nach …");
+        afterTurn();
+        llm.chatAsync(role, stateSummary(), text, new LlmProvider.Callback() {
+            @Override public void onReply(String r, String reply) {
+                runOnUiThread(() -> { append(r + ": " + reply); afterTurn(); });
+            }
+            @Override public void onError(String r, String error) {
+                runOnUiThread(() -> {
+                    append(r + ": (LLM-Fehler: " + error + ") Ich bleibe trotzdem an deiner Seite.");
+                    afterTurn();
+                });
+            }
+        });
     }
 
     private void updateStatus() {
