@@ -208,7 +208,7 @@ public class Dungeon {
                 combat++;
             }
         }
-        d.title = pick(data, "title", 80, true, fallback.title);
+        d.title = pick(data, "title", 80, false, fallback.title);
         d.area = pick(data, "area", 64, true, fallback.area);
         d.boss = pick(data, "boss", 64, true, fallback.boss);
         d.quest = pick(data, "quest", 160, true, fallback.quest);

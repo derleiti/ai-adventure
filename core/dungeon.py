@@ -126,7 +126,7 @@ def validate_dungeon(data, seed=0, chapter=1):
     skill = clean_text(data.get("skill_scroll"), 40)
     return {
         "schema": SCHEMA,
-        "title": clean_text(data.get("title"), 80) or fallback["title"],
+        "title": clean_text(data.get("title"), 80, strip_digits=False) or fallback["title"],
         "area": clean_text(data.get("area"), 64) or fallback["area"],
         "boss": clean_text(data.get("boss"), 64) or fallback["boss"],
         "quest": clean_text(data.get("quest"), 160) or fallback["quest"],

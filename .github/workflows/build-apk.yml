@@ -9,6 +9,8 @@ jobs:
         run: |
           if grep -rnE 'client/chas"|misral/minisral|Youngeon|roands|alreadyend|Cultis[^t]|Thunder Fis[^t]' app/src core tests | grep -v 'contains("/client/chas")'; then
             echo 'Corrupted English-pass tokens found'; exit 1; fi
+          if grep -rnE 'Heilzauber|Satz bereit|Loot-Übersicht|SCHLIESSEN|würfelst|erst Enemy|Beste Equipment' app/src; then
+            echo 'German UI remnants found'; exit 1; fi
           echo 'No corrupted tokens'
       - name: Core tests
         run: |

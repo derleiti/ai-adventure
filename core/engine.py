@@ -21,6 +21,8 @@ ENEMY_TYPES = {
     "orc": {"hp": 22, "ac": 12, "dmg": (2, 8), "name": "Ork"},
     "cultist": {"hp": 16, "ac": 12, "dmg": (2, 7), "name": "Kultist"},
     "golem": {"hp": 30, "ac": 14, "dmg": (3, 10), "name": "Steingolem"},
+    "beast": {"hp": 20, "ac": 12, "dmg": (2, 7), "name": "Feral Beast"},
+    "wraith": {"hp": 16, "ac": 13, "dmg": (2, 8), "name": "Wraith"},
 }
 # Enemy per room; the throne room always holds a boss-tier enemy.
 ROOM_ENEMIES = ["goblin", "spider", "skeleton", "cultist", "golem"]
@@ -253,6 +255,13 @@ class GameState:
     dungeon_intrigue: str = ""
     dungeon_palette: str = "crypt"
     image_prompt: str = "dark fantasy crypt, torchlight, bear companion"
+    # Slice 2: the asset drives rooms (mirror of GameState.java).
+    script_index: int = 0
+    current_script_index: int = -1
+    room_kind: str = "combat"
+    current_room_title: str = ""
+    current_taunt: str = ""
+    secret_claimed: bool = True
 
     def __post_init__(self):
         self._rng = random.Random(self.seed)
@@ -731,6 +740,12 @@ class GameState:
         self.dungeon_intrigue = dungeon["intrigue"]
         self.dungeon_palette = dungeon["palette"]
         self.image_prompt = dungeon["image_prompt"]
+        self.script_index = self.rooms_completed % 10
+        if self.rooms_completed == 0 and self.kills == 0 \
+                and self.enemy_hp >= self.enemy_max_hp:
+            self._spawn_room()
+        elif self.rooms_completed == 0:
+            self.script_index = 1
         note = ""
         if dungeon.get("skill_scroll"):
             self.inventory.append(f"Skill Scroll: {dungeon['skill_scroll']}")
@@ -746,7 +761,17 @@ class GameState:
             procedural_dungeon(self.seed, self.chapter, self.difficulty()))
 
     def script_line_for_room(self):
-        return room_line(self.dungeon, self.rooms_completed)
+        if not self.dungeon or self.current_script_index < 0:
+            return ""
+        return room_line(self.dungeon, self.current_script_index)
+
+    def current_script_room(self):
+        if not self.dungeon or self.current_script_index < 0:
+            return None
+        rooms = self.dungeon.get("rooms", [])
+        if self.current_script_index >= len(rooms):
+            return None
+        return rooms[self.current_script_index]
 
     def enemies_alive(self):
         n = 1 if self.enemy_hp > 0 else 0
@@ -1158,31 +1183,57 @@ class GameState:
                 f"Gruppe: {self.party_text()}. Inventar: {self.inventory}. Plunder: {bag}.")
 
     def _spawn_room(self):
-        """Roll what this room holds. Boss room is always combat."""
+        """The dungeon asset drives the room; legacy roll without one.
+
+        Passage trader is an extra room and does not consume a script
+        room. Elite is room 5, boss room 10 (validator-enforced).
+        """
+        script = None
         if self.passage_trader:
             self.passage_trader = False
             self.encounter = "trader"
-        elif self.room >= len(ROOMS) - 1:
-            self.encounter = "combat"
+            self.room_kind = "trader"
+            self.current_script_index = -1
+            self.current_room_title = "Passage Trader"
+            self.current_taunt = ""
+            self.secret_claimed = True
+        elif self.dungeon and self.dungeon.get("rooms"):
+            rooms = self.dungeon["rooms"]
+            self.current_script_index = self.script_index % len(rooms)
+            script = rooms[self.current_script_index]
+            self.script_index = self.current_script_index + 1
+            self.room_kind = script["type"]
+            self.current_room_title = script["title"]
+            self.current_taunt = script["enemy"].get("taunt", "")
+            self.secret_claimed = script["secret"].get("reward") == "none"
+            self.encounter = ("combat" if script["type"] in
+                              ("combat", "elite", "boss") else script["type"])
         else:
             roll = self._rng.randint(1, 100)
             self.encounter = ("combat" if roll <= 50 else "crossroads" if roll <= 65
                               else "trader" if roll <= 80 else "shrine" if roll <= 90
                               else "wanderer")
+            self.room_kind = self.encounter
+            self.current_script_index = -1
+            self.current_room_title = ROOMS[min(self.room, len(ROOMS) - 1)][0]
+            self.current_taunt = ""
+            self.secret_claimed = True
         self.encounter_resolved = False
         self.npc_name = {"trader": "Mira", "wanderer": "Jorin",
-                         "shrine": "Schreinwächterin Luma"}.get(self.encounter, "")
+                         "shrine": "Shrine Keeper Luma"}.get(self.encounter, "")
+        if not self.npc_name and script and script.get("speaker") not in ("", "Gamemaster"):
+            self.npc_name = script["speaker"]
         if self.encounter == "trader":
-            # Mira always sells rolled items: fresh stock every visit.
             self.trader_stock = [
                 roll_item(self._rng, self.depth,
                           chapter_prefix=self.chapter_loot_prefix)
                 for _ in range(6)]
         if self.encounter == "combat":
-            self._spawn_enemy()
+            self._spawn_enemy(script)
         else:
             self.enemy_hp = 0
             self.enemy_max_hp = 0
+            self.extra_enemies = []
             self.enemy_neutral = False
             self.enemy_angry = False
             self.loot_claimed = True
@@ -1199,6 +1250,10 @@ class GameState:
                       "„Bete am Betschrein – Gefallene kommen zurück. Oder opfere 20 Gold.“",
             "wanderer": "Jorin der Wanderer teilt sein Feuer. "
                         "„Setz dich. Ich kenne Geschichten über diese Ebene.“",
+            "event": "Something happened here. Brumo sniffs the air. "
+                     "Search it, or move on, Spetzl?",
+            "rest": "A quiet corner. Water, soft moss, no teeth. "
+                    "Brumo is already sitting down.",
         }.get(self.encounter, "")
 
     def trader_stock_text(self):
@@ -1219,19 +1274,46 @@ class GameState:
 
     def encounter_action(self, action):
         a = action.lower()
+        if self.encounter == "event":
+            self.encounter_resolved = True
+            if "search" in a or "such" in a:
+                roll = self.roll_d20() + self.luck_bonus()
+                if roll >= 10:
+                    msg = f"Search (roll {roll}): Brumo digs up a cache. " \
+                        + self.roll_loot("chest")
+                else:
+                    msg = (f"Search (roll {roll}): dust, bones, and a very "
+                           "disappointed bear. Nothing here.")
+            else:
+                msg = "You move on. The dark keeps its secret a little longer."
+            self.log.append(msg); return msg
+        if self.encounter == "rest":
+            self.encounter_resolved = True
+            if "rest" in a or "rast" in a:
+                heal = max(4, self.player_max_hp // 4)
+                self.player_hp = min(self.player_max_hp, self.player_hp + heal)
+                self.companion_hp = min(self.companion_max_hp,
+                                        self.companion_hp + heal)
+                self.player_mana = self.player_max_mana
+                self.companion_mana = self.companion_max_mana
+                msg = (f"Rest: the party breathes. +{heal} HP for you and "
+                       "Brumo, mana full.")
+            else:
+                msg = "No rest. Brumo sighs like a small, furry martyr."
+            self.log.append(msg); return msg
         if self.encounter == "crossroads":
-            if "links" in a:
+            if "left" in a or "links" in a:
                 self.encounter = "combat"
                 self._spawn_enemy()
                 self.enemy_max_hp += 4; self.enemy_hp = self.enemy_max_hp
                 msg = (f"Links: {self.enemy_display_name} "
                        f"(HP {self.enemy_hp}) versperrt den Weg. Kampf um besseren Loot!")
-            elif "rechts" in a:
+            elif "right" in a or "rechts" in a:
                 heal = min(6, self.player_max_hp - self.player_hp)
                 self.player_hp += heal
                 self.encounter_resolved = True
                 msg = f"Rechts: ruhiger Weg, Brumo findet Honig. Du heilst {heal} HP."
-            elif "geradeaus" in a:
+            elif "straight" in a or "geradeaus" in a:
                 roll = self.roll_d20()
                 self.encounter_resolved = True
                 if roll >= 11:
@@ -1243,21 +1325,21 @@ class GameState:
             else:
                 msg = "Brumo: Links, rechts oder geradeaus, Spetzl?"
         elif self.encounter == "trader":
-            if "gehen" in a or "verlassen" in a or "beenden" in a:
+            if "leave" in a or "gehen" in a or "beenden" in a:
                 self.encounter_resolved = True
                 msg = "Mira: „Gute Reise. Komm wieder, wenn der Beutel schwer ist.“ Dialog beendet."
-            elif "verkauf" in a:
+            elif "sell" in a or "verkauf" in a:
                 msg = self.sell_loot()
-            elif "sortiment" in a:
+            elif "stock" in a or "sortiment" in a:
                 digits = [c for c in a if c.isdigit()]
                 msg = self.buy_stock(int(digits[0]) - 1 if digits else 0)
-            elif "heiltrank" in a:
+            elif "heal" in a or "heiltrank" in a:
                 msg = self._buy(15, "Heiltrank")
-            elif "manatrank" in a:
+            elif "mana" in a:
                 msg = self._buy(12, "Manatrank")
-            elif "anheuer" in a or "gefährte" in a or "gefaehrte" in a:
+            elif "hire" in a or "anheuer" in a:
                 msg = self.hire_companion()
-            elif "kampfrolle" in a:
+            elif "combat scroll" in a or "kampfrolle" in a:
                 if self.gold < 50:
                     msg = f"Mira: „Kampfrolle kostet 50 Gold, du hast {self.gold}.“"
                 else:
@@ -1274,7 +1356,7 @@ class GameState:
                     scroll = f"Fertigkeitsrolle: {SKILLS[skill_id]['name']}"
                     self.inventory.append(scroll)
                     msg = f"Mira zieht eine Rolle hervor: 📜 {scroll}. Lies sie im Inventar."
-            elif "item" in a or "ausrüstung" in a:
+            elif "item" in a:
                 if self.gold < 60:
                     msg = f"Mira: „60 Gold fürs Item, du hast {self.gold}. Loot verkaufen hilft.“"
                 else:
@@ -1283,10 +1365,10 @@ class GameState:
             else:
                 msg = "Mira: „Heiltrank, Manatrank, Item – oder verkauf mir deinen Loot.“"
         elif self.encounter == "shrine":
-            if "gehen" in a or "verlassen" in a or "beenden" in a:
+            if "leave" in a or "gehen" in a or "beenden" in a:
                 self.encounter_resolved = True
                 msg = "Luma: „Der Schrein bleibt. Du gehst.“ Dialog beendet."
-            elif "opfer" in a:
+            elif "sacrifice" in a or "opfer" in a:
                 if self.gold < 20:
                     msg = f"Luma: „20 Gold Opfer, du hast {self.gold}. Beten ist frei.“"
                 else:
@@ -1299,7 +1381,7 @@ class GameState:
                     self.reputation += 1
                     self.encounter_resolved = True
                     msg = ("Opfer angenommen: Gruppe voll geheilt, Ruf +1. Luma lächelt." + (f" Wiederbelebt: {revived}." if revived else ""))
-            elif "bet" in a:
+            elif "pray" in a or "bet" in a:
                 revived = self.revive_fallen()
                 heal = min(8, self.player_max_hp - self.player_hp)
                 self.player_hp += heal
@@ -1310,12 +1392,12 @@ class GameState:
             else:
                 msg = "Luma: „Beten, opfern oder gehen.“"
         elif self.encounter == "wanderer":
-            if "gehen" in a or "verlassen" in a or "beenden" in a:
+            if "leave" in a or "gehen" in a or "beenden" in a:
                 self.encounter_resolved = True
                 msg = "Jorin: „Pass auf dich und den Bären auf.“ Dialog beendet."
-            elif "anheuer" in a or "mitkommen" in a or "gefährte" in a:
+            elif "hire" in a or "anheuer" in a:
                 msg = self.hire_companion()
-            elif "red" in a or "geschichte" in a or "erzähl" in a:
+            elif "story" in a or "geschichte" in a:
                 roll = self.roll_d20() + self.luck_bonus()
                 if roll >= 12 and "Heiltrank" not in self.inventory:
                     self.inventory.append("Heiltrank")
@@ -1338,33 +1420,50 @@ class GameState:
         self.inventory.append(item)
         return f"Gekauft: {item} für {price} Gold. Gold jetzt: {self.gold}."
 
-    def _spawn_enemy(self):
-        self.enemy_type = ROOM_ENEMIES[self.room % len(ROOM_ENEMIES)]
-        if self.depth > 1 and self.room == 0:
-            self.enemy_type = "orc"
+    def _spawn_enemy(self, script=None):
+        """Stats are state-machine truth; script gives archetype + name."""
+        if script:
+            self.enemy_type = script["enemy"]["archetype"]
+            self.enemy_display_name = (self.boss_name
+                                       if self.room_kind == "boss"
+                                       else script["enemy"]["name"])
+        else:
+            self.enemy_type = ROOM_ENEMIES[self.room % len(ROOM_ENEMIES)]
+            if self.depth > 1 and self.room == 0:
+                self.enemy_type = "orc"
+            base_name = ENEMY_TYPES[self.enemy_type]["name"]
+            self.enemy_display_name = (
+                f"{self.chapter_enemy_adj}-{base_name}"
+                if self.chapter > 1 and self.chapter_enemy_adj else base_name)
         base = ENEMY_TYPES[self.enemy_type]
+        script_room = max(0, self.current_script_index)
         self.enemy_max_hp = base["hp"] + self._rng.randint(0, 4) \
-            + (self.depth - 1) * 6 + self.room * 2
-        self.enemy_hp = self.enemy_max_hp
+            + (self.depth - 1) * 6 + script_room
         self.enemy_ac_bonus = min(4, (self.depth - 1) // 2)
         self.enemy_dmg_bonus = min(5, self.depth - 1)
-        base_name = ENEMY_TYPES[self.enemy_type]["name"]
-        self.enemy_display_name = (f"{self.chapter_enemy_adj}-{base_name}"
-                                   if self.chapter > 1 and self.chapter_enemy_adj
-                                   else base_name)
         if self.chapter > 1:
             self.enemy_max_hp += (self.chapter - 1) * 3
-            self.enemy_hp = self.enemy_max_hp
+        boss_room = self.room_kind == "boss"
+        elite_room = self.room_kind == "elite"
+        if elite_room:
+            self.enemy_max_hp = self.enemy_max_hp * 8 // 5
+            self.enemy_ac_bonus += 1
+            self.enemy_dmg_bonus += 2
+        if boss_room:
+            self.enemy_max_hp = self.enemy_max_hp * 11 // 5
+            self.enemy_ac_bonus += 2
+            self.enemy_dmg_bonus += 3
+        self.enemy_hp = self.enemy_max_hp
         self.enemy_neutral = False
         self.enemy_angry = False
         self.loot_claimed = False
-        # Enemy group: grows with depth/chapter/room, up to 5. Boss gets minions.
-        boss_room = self.room >= len(ROOMS) - 1
         if boss_room:
-            count = min(MAX_ENEMIES, 1 + (self.chapter - 1) + (1 if self.depth > 1 else 0))
+            count = min(MAX_ENEMIES, 2 + (self.chapter - 1))
         else:
             count = 1 + self._rng.randint(0, min(2, self.depth - 1 + self.chapter - 1))
-            if self.room >= 3 and self._rng.randint(1, 100) <= 35:
+            if script_room >= 6 and self._rng.randint(1, 100) <= 35:
+                count += 1
+            if elite_room:
                 count += 1
             count = min(MAX_ENEMIES, count)
         self.extra_enemies = []
@@ -1379,6 +1478,44 @@ class GameState:
                 "type": mtype, "name": f"{mname} {i + 2}", "hp": mhp,
                 "max_hp": mhp, "poison": 0})
 
+    def _claim_secret(self):
+        """Secret reward from the room asset, once, on leaving resolved."""
+        script = self.current_script_room()
+        if script is None or self.secret_claimed:
+            return ""
+        self.secret_claimed = True
+        secret = script["secret"]
+        if secret["trigger"] == "kill" and self.enemies_alive() > 0 \
+                and not self.enemy_neutral:
+            return ""
+        if secret["trigger"] == "pay":
+            if self.gold < 20:
+                return (" Secret: a slot for 20 gold, but your purse is "
+                        "too light.")
+            self.gold -= 20
+        reward_kind = secret["reward"]
+        if reward_kind == "gold":
+            amount = 40 + self.chapter * 10 + self._rng.randint(0, 20)
+            self.gold += amount
+            reward = f"+{amount} gold (now {self.gold})"
+        elif reward_kind == "potion":
+            self.inventory += ["Heal Potion", "Mana Potion"]
+            reward = "a Heal Potion and a Mana Potion"
+        elif reward_kind == "scroll":
+            names = [v["name"] for v in SKILLS.values()
+                     if v["name"] not in ("Attack", "Defend", "Negotiate")]
+            scroll = f"Skill Scroll: {self._rng.choice(names)}"
+            self.inventory.append(scroll)
+            reward = scroll
+        elif reward_kind == "reputation":
+            self.reputation += 1
+            reward = f"reputation +1 (now {self.reputation})"
+        elif reward_kind == "chest":
+            reward = self.roll_loot("chest")
+        else:
+            return ""
+        return f" Secret found ({secret['trigger']}): {reward}."
+
     def next_room(self):
         if self.finished:
             msg = "Das Abenteuer ist beendet. Starte einen neuen Durchlauf."
@@ -1390,41 +1527,37 @@ class GameState:
             prefix = ""
             if self.enemies_alive() == 0 and not self.loot_claimed and self.encounter == "combat":
                 prefix = self.claim_loot() + " "
+            secret = self._claim_secret().strip()
+            if secret:
+                prefix += secret + " "
             self.rooms_completed += 1
             if self.rooms_completed % 10 == 0:
+                # Passage cleared: boss down, next depth, reward, trader.
                 self.chapter += 1
-                prefix += self._generate_chapter() + " "
-                prefix += self.chapter_reward() + " "
-                self.passage_trader = True
-                prefix += "Die Passage ist frei – und da wartet schon ein Händler. "
-            if self.room >= len(ROOMS) - 1:
-                # Endless: throne room cleared -> next Ebene, new assets.
                 self.depth += 1
-                self.room = 0
                 heal = self.player_max_hp // 2
                 self.player_hp = min(self.player_max_hp, self.player_hp + heal)
                 self.companion_hp = self.companion_max_hp
                 self.player_mana = self.player_max_mana
                 self.companion_mana = self.companion_max_mana
-                theme, flavour = self.theme()
-                self._spawn_room()
-                msg = (prefix + f"Ebene gemeistert! Brumo findet einen Honigtopf. "
-                       f"Ihr steigt hinab: Ebene {self.depth} – {theme}. {flavour} "
-                       f"Du heilst {heal} HP, Brumo ist wieder fit. "
-                       f"Neue Gegner, neuer Loot. {ROOMS[0][0]}: "
-                       + (f"Gegnergruppe: {self.enemy_group_text()}."
-                          if self.encounter == "combat" else self.encounter_text()))
-            else:
-                self.room += 1
-                self._spawn_room()
-                msg = (prefix + f"Ebene {self.depth}, Raum {self.room+1}: {ROOMS[self.room][0]}. "
-                       f"{ROOMS[self.room][1]} "
-                       + (f"Gegnergruppe: {self.enemy_group_text()}"
-                          if self.encounter == "combat" else self.encounter_text()))
-                if self.room == 3 and "Knochenschlüssel" in self.inventory:
-                    self.inventory.remove("Knochenschlüssel")
-                    msg += (" Der Knochenschlüssel passt! Geheime Truhe: "
-                            + self.roll_loot("chest", boss=True))
+                prefix += self._generate_chapter() + " "
+                prefix += self.chapter_reward() + " "
+                self.passage_trader = True
+                prefix += (f"Passage cleared! Brumo finds a honey pot. "
+                           f"You heal {heal} HP. Depth {self.depth} waits "
+                           "below - and a trader is already here. ")
+            self.room = self.rooms_completed % 10
+            self._spawn_room()
+            title = self.current_room_title or ROOMS[min(self.room, len(ROOMS) - 1)][0]
+            where = (f"room {self.current_script_index + 1}/10"
+                     if self.current_script_index >= 0 else "passage")
+            msg = (prefix + f"{self.area_name}, {where}: {title}. "
+                   + (f"Enemy party: {self.enemy_group_text()}."
+                      if self.encounter == "combat" else self.encounter_text()))
+            if self.current_script_index == 3 and "Knochenschlüssel" in self.inventory:
+                self.inventory.remove("Knochenschlüssel")
+                msg += (" Der Knochenschlüssel passt! Geheime Truhe: "
+                        + self.roll_loot("chest", boss=True))
         self.log.append(msg); return msg
 
     # Speaking is never forbidden. Dialog coordinates the fight; the state

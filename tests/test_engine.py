@@ -18,16 +18,19 @@ def test_save_load():
     h = GameState.load_json(g.save_json())
     assert h.seed == 99 and h.room == g.room and h.inventory == g.inventory
 
-def test_endless_next_ebene_after_throne_room():
+def test_endless_next_depth_after_passage():
+    # Slice 2: one 10-room clock. Boss is room 10, passage opens depth 2
+    # with reward + guaranteed trader, endless - never game over.
     g = GameState(1)
-    for _ in range(5):
+    g.apply_procedural_dungeon()
+    for _ in range(10):
         g.enemy_hp = 0; g.extra_enemies = []
         g.encounter_resolved = True
+        g.loot_claimed = True
         g.next_room()
-    # Endless: throne room cleared opens Ebene 2 with new assets, not game over.
-    assert not g.finished and g.depth == 2 and g.room == 0
-    if g.encounter == "combat":
-        assert g.enemy_hp == g.enemy_max_hp and g.enemy_hp > 14  # scaled enemy
+    assert not g.finished and g.depth == 2 and g.chapter == 2
+    assert g.encounter == "trader" and len(g.trader_stock) == 6
+    assert g.current_script_index == -1  # passage trader is an extra room
 
 def test_provider_fallback_honest():
     p = FallbackProvider()
@@ -174,11 +177,15 @@ def test_loot_save_load_roundtrip():
 
 
 def test_bone_key_opens_treasure_chest():
-    g = GameState(26); g.room = 2; g.enemy_hp = 0
+    g = GameState(26)
+    g.apply_procedural_dungeon()
+    g.script_index = 3  # next spawn is script room 4
+    g.enemy_hp = 0; g.extra_enemies = []
+    g.encounter_resolved = True; g.loot_claimed = True
     g.inventory.append("Knochenschlüssel")
     gold_before = g.gold
     msg = g.next_room()
-    assert g.room == 3 and "Truhe" in msg
+    assert g.current_script_index == 3 and "Truhe" in msg
     assert "Knochenschlüssel" not in g.inventory and g.gold > gold_before
 
 
@@ -213,9 +220,15 @@ def test_unresolved_encounter_blocks_next_room():
 
 
 def test_boss_room_always_combat():
+    # Slice 2: boss only in script room 10, named from the asset.
     for seed in range(20):
-        g = GameState(seed); g.room = 4; g._spawn_room()
-        assert g.encounter == "combat" and g.enemy_type == "golem"
+        g = GameState(seed)
+        g.apply_procedural_dungeon()
+        g.script_index = 9
+        g._spawn_room()
+        assert g.encounter == "combat" and g.room_kind == "boss"
+        assert g.enemy_display_name == g.boss_name
+        assert g.enemies_alive() >= 2  # boss brings minions
 
 
 def test_addressee_npc():
@@ -533,7 +546,7 @@ def test_dungeon_validator_repairs_broken_llm_output():
     assert all(r["type"] in ROOM_TYPES for r in d["rooms"])
     assert d["palette"] in ("crypt", "ember", "frost", "swamp", "void", "honey")
     assert d["skill_scroll"] == ""  # unknown skill rejected
-    assert not any(c.isdigit() for c in d["title"])
+    assert d["title"] == "The Sunken Choir 9"  # titles may carry digits
     room = d["rooms"][0]
     assert room["enemy"]["archetype"] != "dragon"
     assert not any(c.isdigit() for c in room["enemy"]["taunt"])
@@ -582,3 +595,97 @@ def test_apply_dungeon_garbage_falls_back():
     g = GameState(3)
     msg = g.apply_dungeon("not a dungeon")
     assert "Dungeon generated" in msg and len(g.dungeon["rooms"]) == 10
+
+
+def _clear_current_room(g):
+    g.enemy_hp = 0; g.extra_enemies = []
+    g.encounter_resolved = True; g.loot_claimed = True
+
+
+def test_script_drives_encounters_and_names():
+    from dungeon import procedural_dungeon
+    for seed in range(10):
+        g = GameState(seed)
+        g.apply_dungeon(procedural_dungeon(seed, 1))
+        # Room 1 was respawned from the script on apply.
+        assert g.current_script_index == 0
+        assert g.room_kind == g.dungeon["rooms"][0]["type"]
+        assert g.current_room_title == g.dungeon["rooms"][0]["title"]
+        for idx in range(1, 10):
+            _clear_current_room(g)
+            g.next_room()
+            room = g.dungeon["rooms"][idx]
+            assert g.current_script_index == idx
+            assert g.room_kind == room["type"], (seed, idx)
+            assert g.current_room_title == room["title"]
+            if room["type"] in ("combat", "elite", "boss"):
+                assert g.encounter == "combat"
+                assert g.enemy_type == room["enemy"]["archetype"]
+                expected = g.boss_name if idx == 9 else room["enemy"]["name"]
+                assert g.enemy_display_name == expected
+                assert g.current_taunt == room["enemy"]["taunt"]
+            else:
+                assert g.encounter == room["type"]
+
+
+def test_elite_room_five_scales():
+    g = GameState(11)
+    g.apply_procedural_dungeon()
+    g.script_index = 4
+    g._spawn_room()
+    assert g.room_kind == "elite" and g.encounter == "combat"
+    assert g.enemy_dmg_bonus >= 2 and g.enemies_alive() >= 2
+
+
+def test_secret_reward_on_leaving_room():
+    g = GameState(12)
+    g.apply_procedural_dungeon()
+    room = g.dungeon["rooms"][0]
+    room["secret"] = {"hint": "Loose stone.", "trigger": "search",
+                      "reward": "gold"}
+    g.secret_claimed = False
+    gold_before = g.gold
+    _clear_current_room(g)
+    msg = g.next_room()
+    assert "Secret found (search)" in msg and g.gold > gold_before
+    # Once only: leaving the next room does not re-grant room 1's secret.
+    _clear_current_room(g)
+    assert "Secret found (search)" not in g.next_room()
+
+
+def test_event_and_rest_rooms_resolve():
+    g = GameState(13)
+    g.apply_procedural_dungeon()
+    g.encounter = "event"; g.encounter_resolved = False
+    g.encounter_action("search")
+    assert g.encounter_resolved
+    g.encounter = "rest"; g.encounter_resolved = False
+    g.player_hp = 5; g.companion_hp = 5
+    msg = g.encounter_action("rest")
+    assert g.encounter_resolved and g.player_hp > 5 and "Rest" in msg
+
+
+def test_passage_trader_does_not_consume_script_room():
+    g = GameState(14)
+    g.apply_procedural_dungeon()
+    g.rooms_completed = 9
+    g.script_index = 10
+    _clear_current_room(g)
+    g.next_room()  # passage: chapter 2, trader spawns
+    assert g.encounter == "trader" and g.current_script_index == -1
+    g.apply_procedural_dungeon()  # new dungeon for chapter 2
+    g.encounter_action("leave")
+    g.next_room()
+    assert g.current_script_index == 0  # script room 1, not room 2
+
+
+def test_script_state_save_load_roundtrip():
+    g = GameState(15)
+    g.apply_procedural_dungeon()
+    _clear_current_room(g); g.next_room()
+    h = GameState.load_json(g.save_json())
+    assert h.script_index == g.script_index
+    assert h.current_script_index == g.current_script_index
+    assert h.room_kind == g.room_kind
+    assert h.current_room_title == g.current_room_title
+    assert h.secret_claimed == g.secret_claimed

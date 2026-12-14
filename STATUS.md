@@ -54,3 +54,24 @@ combat rooms, enum repair, digit-stripped dialogue, unknown skill
 scrolls rejected. Dungeon is structured state (no flattened script
 strings), secret shown as hint only, full asset persisted in
 save/load. Next: Slice 2 makes the asset drive encounters/enemies.
+
+## 2026-12-14 — Slice 2 (v0.6.0): the asset drives the rooms
+
+Probe play of 0.5.0 on the Pixel verified the LLM dungeon live
+("The Forgotten Hive", boss Queen Vexis the Honeyed, contextual
+English enemy dialogue, LEGENDARY COMBO). Findings: script did not
+yet steer encounters (room 2 was a table Cave Spider), German
+remnants in UI/log, stale subtitle queue.
+
+Slice 2: spawnRoom reads the dungeon asset — encounter type, room
+title, speaker, enemy archetype (stat block) + display name, taunt;
+elite room 5 and boss room 10 scale in the state machine (boss named
+from the asset, minions), one 10-room clock (depth = passage, no
+more 5-room throne cycle), passage trader is an extra room that does
+not consume a script room, secret reward granted once on leaving a
+resolved room (pay costs gold, kill needs the win), event/rest rooms
+playable, palette drives scene colours, next dungeon prefetched from
+room 8 so the passage has no waiting moment. German UI/log cleanup
+(AC instead of RK, English item bases, special display names),
+subtitle queue capped at the latest 3 sentences. Python mirror +
+6 new tests, 62 total. Next: Slice 3 companion fates.

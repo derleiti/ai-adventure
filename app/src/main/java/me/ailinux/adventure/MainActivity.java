@@ -60,6 +60,9 @@ public class MainActivity extends Activity {
     private String pendingLine = ""; // battle cry, thrown with the skill
 
     private final Queue<String[]> subtitleQueue = new ArrayDeque<>();
+    // Prefetch: next dungeon generated from room 8, applied at passage.
+    private org.json.JSONObject prefetchedDungeon = null;
+    private boolean prefetching = false;
     private boolean stageBusy = false;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
@@ -164,7 +167,7 @@ public class MainActivity extends Activity {
         // Prompt: always visible, speaking is never forbidden.
         LinearLayout inputRow = row();
         input = new EditText(this);
-        input.setHint("😈 Spruch an yourn Demon / Satz for the Skill …");
+        input.setHint("😈 Line for your demon / throw it with a skill …");
         input.setTextColor(Color.WHITE);
         input.setHintTextColor(Color.rgb(170, 178, 195));
         input.setSingleLine(true);
@@ -279,7 +282,7 @@ public class MainActivity extends Activity {
             subtitleQueue.add(new String[]{speaker, sentence});
         }
         // Never bury fresh feedback: keep only the latest sentences.
-        while (subtitleQueue.size() > 6) subtitleQueue.poll();
+        while (subtitleQueue.size() > 3) subtitleQueue.poll();
         if (showNow && !stageBusy) advanceSubtitle();
         updateStageHint();
     }
@@ -311,8 +314,8 @@ public class MainActivity extends Activity {
                 ? "Run over, Spetzl. New run, new assets?"
                 : "combat".equals(game.encounter)
                     ? (game.enemyHp > 0 && !game.enemyNeutral
-                        ? "Was tust du, Spetzl? Attack, reden, negotiate – alls geht."
-                        : "Weg frei. Weiter, oder erst Loot checken?")
+                        ? "What now, Spetzl? Attack, talk, negotiate - all of it works."
+                        : "Path clear. Move on, or check the loot first?")
                     : game.encounterResolved
                         ? "Dialogue ended. Continue when you are ready."
                         : "Talk to them, decide – or end the dialogue.");
@@ -337,9 +340,9 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.addView(view);
         new AlertDialog.Builder(this)
-            .setTitle("Verlauf")
+            .setTitle("History")
             .setView(scroll)
-            .setPositiveButton("Schließen", null)
+            .setPositiveButton("Close", null)
             .show();
     }
 
@@ -355,10 +358,10 @@ public class MainActivity extends Activity {
         AlertDialog dialog = new AlertDialog.Builder(this)
             .setTitle("🎒 Inventory & Loot")
             .setView(form)
-            .setPositiveButton("Schließen", null)
+            .setPositiveButton("Close", null)
             .create();
         LinearLayout buttons = row();
-        buttons.addView(actionButton("Beste Equipment", true,
+        buttons.addView(actionButton("Equip Best", true,
             v -> { append(game.equipBest()); view.setText(game.inventoryText()); afterTurn(); }));
         buttons.addView(actionButton("Sell plunder", true,
             v -> { append(game.sellLoot()); view.setText(game.inventoryText()); afterTurn(); }));
@@ -372,13 +375,13 @@ public class MainActivity extends Activity {
         LinearLayout buttons3 = row();
         buttons3.addView(actionButton("📜 Learn All Scrolls", true,
             v -> { append(game.learnAllScrolls()); view.setText(game.inventoryText()); afterTurn(); }));
-        buttons3.addView(actionButton("📜 Combat Scrolln ▾", true,
+        buttons3.addView(actionButton("📜 Combat Scrolls ▾", true,
             v -> showCombatScrollDropdown(view)));
         form.addView(buttons3);
         LinearLayout buttons4 = row();
         buttons4.addView(actionButton("📜 Skills", true,
             v -> view.setText(game.skillsText())));
-        buttons4.addView(actionButton("🎒 Inventory-Text", true,
+        buttons4.addView(actionButton("🎒 Inventory Text", true,
             v -> view.setText(game.inventoryText())));
         form.addView(buttons4);
         LinearLayout buttons5 = row();
@@ -393,10 +396,10 @@ public class MainActivity extends Activity {
         java.util.List<String> scrolls = game.combatScrolls();
         if (scrolls.isEmpty()) {
             new AlertDialog.Builder(this)
-                .setTitle("📜 Combat Scrolln")
-                .setMessage("Ka Combat Scrolln im Inventory. Enemy droppen sie, "
-                    + "Mira verkauft sie for 50 Gold.")
-                .setPositiveButton("Verstanden", null)
+                .setTitle("📜 Combat Scrolls")
+                .setMessage("No combat scrolls in your inventory. Enemies drop them, "
+                    + "Mira sells them for 50 gold.")
+                .setPositiveButton("Got it", null)
                 .show();
             return;
         }
@@ -425,12 +428,12 @@ public class MainActivity extends Activity {
     private void showLootOverview() {
         if (game.lastLoot == null || game.lastLoot.isEmpty()) return;
         new AlertDialog.Builder(this)
-            .setTitle("🎒 Loot-Übersicht")
+            .setTitle("🎒 Loot Overview")
             .setMessage(game.lastLoot
-                + "\n\nplunder im Inventory verkaufen, beste Equipment anlegen, "
-                + "Rollen lernen – alls im Inventory-Fenster.")
-            .setPositiveButton("Inventory öffnen", (d, w) -> showInventory())
-            .setNegativeButton("Weiter", null)
+                + "\n\nSell plunder, equip the best gear, learn scrolls - "
+                + "all in the inventory window.")
+            .setPositiveButton("Open Inventory", (d, w) -> showInventory())
+            .setNegativeButton("Continue", null)
             .show();
     }
 
@@ -448,7 +451,7 @@ public class MainActivity extends Activity {
             if (fighting) {
                 actionArea.addView(actionRow(
                     actionButton("🎒 Inventory", true, v -> showInventory()),
-                    actionButton("Next ▶ (erst Enemy klären)", false, null)));
+                    actionButton("Next ▶ (clear the enemy first)", false, null)));
             } else {
                 actionArea.addView(actionRow(
                     actionButton("Next ▶", true,
@@ -477,28 +480,28 @@ public class MainActivity extends Activity {
             case "crossroads":
                 actionArea.addView(actionRow(
                     actionButton("← Left: Fight", true,
-                        v -> { append(game.encounterAction("links")); afterTurn(); }),
+                        v -> { append(game.encounterAction("left")); afterTurn(); }),
                     actionButton("Right: Rest →", true,
-                        v -> { append(game.encounterAction("rechts")); afterTurn(); })));
+                        v -> { append(game.encounterAction("right")); afterTurn(); })));
                 actionArea.addView(actionRow(
                     actionButton("↑ Straight: Secret", true,
-                        v -> { append(game.encounterAction("geradeaus")); afterTurn(); }),
+                        v -> { append(game.encounterAction("straight")); afterTurn(); }),
                     actionButton("🎒 Inventory", true, v -> showInventory())));
                 break;
             case "trader":
                 actionArea.addView(actionRow(
                     actionButton("🧪 Heal Potion · 15 Gold", true,
-                        v -> { append(game.encounterAction("heiltrank")); afterTurn(); }),
+                        v -> { append(game.encounterAction("heal potion")); afterTurn(); }),
                     actionButton("🔮 Mana Potion · 12 Gold", true,
-                        v -> { append(game.encounterAction("manatrank")); afterTurn(); })));
+                        v -> { append(game.encounterAction("mana potion")); afterTurn(); })));
                 actionArea.addView(actionRow(
                     actionButton("📜 Skill Scroll · 80 Gold", true,
-                        v -> { append(game.encounterAction("rolle")); afterTurn(); }),
+                        v -> { append(game.encounterAction("skill scroll")); afterTurn(); }),
                     actionButton("🎲 Item · 60 Gold", true,
                         v -> { append(game.encounterAction("item")); afterTurn(); })));
                 actionArea.addView(actionRow(
                     actionButton("Sell plunder", true,
-                        v -> { append(game.encounterAction("verkaufen")); afterTurn(); }),
+                        v -> { append(game.encounterAction("sell")); afterTurn(); }),
                     actionButton("🎒 Inventory", true, v -> showInventory())));
                 for (int i = 0; i < game.traderStock.size(); i++) {
                     final int idx = i;
@@ -507,35 +510,55 @@ public class MainActivity extends Activity {
                     actionArea.addView(actionRow(
                         actionButton("🛒 Stock " + (idx + 1) + ": "
                             + GameState.itemText(item) + " · " + price + " Gold", true,
-                            v -> { append(game.encounterAction("sortiment" + (idx + 1))); afterTurn(); }),
+                            v -> { append(game.encounterAction("stock" + (idx + 1))); afterTurn(); }),
                         actionButton("🎒 Inventory", true, v -> showInventory())));
                 }
                 actionArea.addView(actionRow(
                     actionButton("🤝 Hire Companion · " + game.hireCost() + " Gold", true,
-                        v -> { append(game.encounterAction("anheuern")); afterTurn(); }),
+                        v -> { append(game.encounterAction("hire")); afterTurn(); }),
                     actionButton("📜 Combat Scroll · 50 Gold", true,
-                        v -> { append(game.encounterAction("kampfrolle")); afterTurn(); })));
+                        v -> { append(game.encounterAction("combat scroll")); afterTurn(); })));
                 actionArea.addView(actionRow(
                     actionButton("End Dialogue", true,
-                        v -> { append(game.encounterAction("gehen")); afterTurn(); }),
+                        v -> { append(game.encounterAction("leave")); afterTurn(); }),
                     actionButton("📜 Learn All Scrolls", true,
                         v -> { append(game.learnAllScrolls()); afterTurn(); })));
                 break;
             case "shrine":
                 actionArea.addView(actionRow(
                     actionButton("🙏 Shrine: Pray", true,
-                        v -> { append(game.encounterAction("beten")); afterTurn(); }),
+                        v -> { append(game.encounterAction("pray")); afterTurn(); }),
                     actionButton("Sacrifice · 20 Gold", true,
-                        v -> { append(game.encounterAction("opfern")); afterTurn(); })));
+                        v -> { append(game.encounterAction("sacrifice")); afterTurn(); })));
                 actionArea.addView(actionRow(
                     actionButton("End Dialogue", true,
-                        v -> { append(game.encounterAction("gehen")); afterTurn(); }),
+                        v -> { append(game.encounterAction("leave")); afterTurn(); }),
                     actionButton("🎒 Inventory", true, v -> showInventory())));
+                break;
+            case "event":
+                actionArea.addView(actionRow(
+                    actionButton("🔎 Search the Room", true,
+                        v -> { append(game.encounterAction("search")); afterTurn(); }),
+                    actionButton("🎒 Inventory", true, v -> showInventory())));
+                actionArea.addView(actionRow(
+                    actionButton("Move On", true,
+                        v -> { append(game.encounterAction("leave")); afterTurn(); }),
+                    actionButton("🔥 Group Dialogue", true, v -> groupDialogue())));
+                break;
+            case "rest":
+                actionArea.addView(actionRow(
+                    actionButton("🌙 Rest", true,
+                        v -> { append(game.encounterAction("rest")); afterTurn(); }),
+                    actionButton("🎒 Inventory", true, v -> showInventory())));
+                actionArea.addView(actionRow(
+                    actionButton("Move On", true,
+                        v -> { append(game.encounterAction("leave")); afterTurn(); }),
+                    actionButton("🔥 Group Dialogue", true, v -> groupDialogue())));
                 break;
             default: // wanderer
                 actionArea.addView(actionRow(
                     actionButton("🔥 Hear Story", true,
-                        v -> { append(game.encounterAction("geschichte")); afterTurn(); }),
+                        v -> { append(game.encounterAction("story")); afterTurn(); }),
                     actionButton("🎒 Inventory", true, v -> showInventory())));
                 for (int i = 0; i < game.traderStock.size(); i++) {
                     final int idx = i;
@@ -544,14 +567,14 @@ public class MainActivity extends Activity {
                     actionArea.addView(actionRow(
                         actionButton("🛒 Stock " + (idx + 1) + ": "
                             + GameState.itemText(item) + " · " + price + " Gold", true,
-                            v -> { append(game.encounterAction("sortiment" + (idx + 1))); afterTurn(); }),
+                            v -> { append(game.encounterAction("stock" + (idx + 1))); afterTurn(); }),
                         actionButton("🎒 Inventory", true, v -> showInventory())));
                 }
                 actionArea.addView(actionRow(
                     actionButton("🤝 Hire Companion · " + game.hireCost() + " Gold", true,
-                        v -> { append(game.encounterAction("anheuern")); afterTurn(); }),
+                        v -> { append(game.encounterAction("hire")); afterTurn(); }),
                     actionButton("End Dialogue", true,
-                        v -> { append(game.encounterAction("gehen")); afterTurn(); })));
+                        v -> { append(game.encounterAction("leave")); afterTurn(); })));
                 break;
         }
     }
@@ -564,6 +587,8 @@ public class MainActivity extends Activity {
     }
 
     private void newGame() {
+        prefetchedDungeon = null;
+        prefetching = false;
         game = new GameState(System.currentTimeMillis());
         subtitleQueue.clear();
         stageBusy = false;
@@ -657,7 +682,7 @@ public class MainActivity extends Activity {
                         + "\nMana: " + mana + " · Cooldown: " + GameState.SKILL_CD[idx]
                         + " turns\nNew skills drop as 📜 Skill Scrolls "
                         + "von Enemyn; doppelte Rollen erhöhen the Level.")
-                    .setPositiveButton("Verstanden", null)
+                    .setPositiveButton("Got it", null)
                     .show();
                 return true;
             });
@@ -681,7 +706,7 @@ public class MainActivity extends Activity {
                     .setMessage(GameState.combatScrollDesc(name)
                         + "\nVerbraucht sich beim Benutzen. Dropppt von Enemyn, "
                         + "Mira verkauft sie for 50 Gold.")
-                    .setPositiveButton("Verstanden", null)
+                    .setPositiveButton("Got it", null)
                     .show();
                 return true;
             });
@@ -748,7 +773,38 @@ public class MainActivity extends Activity {
     }
 
     private void afterTurn() {
+        maybePrefetchDungeon();
         updateStatus();
+    }
+
+    /**
+     * From room 8 of a dungeon, quietly generate the next one so the
+     * passage has no waiting moment. One call, stored, applied once.
+     */
+    private void maybePrefetchDungeon() {
+        if (prefetching || prefetchedDungeon != null || game.finished
+                || !llm.isConfigured()) return;
+        if (game.currentScriptIndex < 7) return;
+        prefetching = true;
+        llm.generateDungeonAsync(stateSummary(), new LlmProvider.Callback() {
+            @Override public void onReply(String r, String reply) {
+                runOnUiThread(() -> {
+                    prefetching = false;
+                    try {
+                        int a = reply.indexOf('{');
+                        int b = reply.lastIndexOf('}');
+                        if (a >= 0 && b > a)
+                            prefetchedDungeon = new org.json.JSONObject(
+                                reply.substring(a, b + 1));
+                    } catch (Exception ignored) {
+                        // Passage falls back to a live generation call.
+                    }
+                });
+            }
+            @Override public void onError(String r, String error) {
+                runOnUiThread(() -> prefetching = false);
+            }
+        });
     }
 
     private void goNextRoom() {
@@ -756,8 +812,14 @@ public class MainActivity extends Activity {
         append(game.nextRoom());
         if (game.chapter > chapterBefore) showLootOverview();
         if (game.chapter > chapterBefore) {
-            // Exactly one generation call per dungeon (schema v1).
-            generateDungeon();
+            if (prefetchedDungeon != null) {
+                // Prefetched from room 8: no waiting at the passage.
+                append(game.applyDungeon(prefetchedDungeon));
+                prefetchedDungeon = null;
+            } else {
+                // Exactly one generation call per dungeon (schema v1).
+                generateDungeon();
+            }
         }
         // An NPC may start the dialogue: the enemy taunts first.
         String script = game.scriptLineForRoom();
@@ -769,6 +831,8 @@ public class MainActivity extends Activity {
     }
 
     private String enemyTaunt() {
+        if (game.currentTaunt != null && !game.currentTaunt.isEmpty())
+            return game.currentTaunt;
         switch (game.enemyName) {
             case "Goblin": return "Something shiny in your pocket? Hand it over!";
             case "Skeleton": return "Your bones will join mine soon.";
@@ -797,8 +861,8 @@ public class MainActivity extends Activity {
             // Prompt works on the hero's turn: write the line, then throw
             // it with the skill. The dialogue AI realigns to it.
             pendingLine = text;
-            append("You (Satz bereit): \u201e" + text
-                + "\u201c – now Skill drücken, dann fliegt er!");
+            append("You (line ready): \u201c" + text
+                + "\u201d - now press a skill and throw it!");
             afterTurn();
             return;
         }
@@ -918,11 +982,13 @@ public class MainActivity extends Activity {
     }
 
     private String stateSummary() {
-        return "Depth " + game.depth + " (" + game.theme() + "), Room " + (game.room + 1)
-            + "/5 " + GameState.ROOM_NAMES[game.room]
-            + ", Begegnung " + game.encounter
+        return "Depth " + game.depth + " (" + game.areaName + "), room "
+            + (game.currentScriptIndex >= 0
+                ? (game.currentScriptIndex + 1) + "/10 " + game.currentRoomTitle
+                : "passage")
+            + ", encounter " + game.encounter
             + (game.npcName.isEmpty() ? "" : " with " + game.npcName)
-            + ", Spieler HP " + game.playerHp + "/" + game.playerMaxHp
+            + ", player HP " + game.playerHp + "/" + game.playerMaxHp
             + ", Brumo HP " + game.companionHp + "/" + game.companionMaxHp
             + " Mana " + game.companionMana
             + ", " + game.chapterTitle + ", Goal: " + game.chapterGoal
@@ -953,7 +1019,7 @@ public class MainActivity extends Activity {
         if (role.isEmpty()) {
             // Dialogue only by name or when an NPC starts it.
             String who = "Brumo" + (game.npcName.isEmpty() ? "" : ", " + game.npcName)
-                + ("combat".equals(game.encounter) ? " oder " + game.enemyDisplayName : "");
+                + ("combat".equals(game.encounter) ? " or " + game.enemyDisplayName : "");
             append("Brumo: Sprich jemand beim Namen an, Spetzl: " + who + ".");
             afterTurn();
             return;
@@ -991,11 +1057,13 @@ public class MainActivity extends Activity {
     }
 
     private void updateStatus() {
-        sceneView.setScene((game.depth - 1) % GameState.THEMES.length, game.encounter, game.chapter);
+        sceneView.setScene(paletteIndex(game.dungeonPalette), game.encounter, game.chapter);
         statusLine.setText(game.chapterTitle + " · Rooms " + game.roomsCompleted
             + " (" + (game.roomsCompleted % 10) + "/10)"
-            + "\nDepth " + game.depth + " " + game.theme()
-            + " · Room " + (game.room + 1) + "/5 " + GameState.ROOM_NAMES[game.room]
+            + "\nDepth " + game.depth + " " + game.areaName
+            + " · Room " + (game.currentScriptIndex >= 0
+                ? (game.currentScriptIndex + 1) + "/10 " + game.currentRoomTitle
+                : "passage")
             + " · 🪙 " + game.gold + " · Reputation " + game.reputation
             + " · Wins " + game.kills
             + (llm.isConfigured() ? " · LLM ready" : " · LLM offline")
@@ -1005,13 +1073,13 @@ public class MainActivity extends Activity {
         playerLabel.setText("You · " + GameState.condition(game.playerHp, game.playerMaxHp)
             + " · HP " + game.playerHp + "/" + game.playerMaxHp
             + " · Mana " + game.playerMana + "/" + game.playerMaxMana
-            + " · RK " + game.playerAc());
+            + " · AC " + game.playerAc());
         playerHpBar.setProgress(pPct);
         playerHpBar.setProgressTintList(ColorStateList.valueOf(hpColor(pPct)));
 
         int cPct = GameState.percent(game.companionHp, game.companionMaxHp);
         companionLabel.setText("🐻 Party " + game.partySize() + "/5 · " + game.partyText()
-            + " · Heilzauber " + (game.healCooldown > 0 ? "charging " + game.healCooldown : "bereit")
+            + " · Heal spell " + (game.healCooldown > 0 ? "charging " + game.healCooldown : "ready")
             + (game.partyBuffTurns > 0 ? " · Bear Courage " + game.partyBuffTurns : ""));
         companionHpBar.setProgress(cPct);
         companionHpBar.setProgressTintList(ColorStateList.valueOf(hpColor(cPct)));
@@ -1020,8 +1088,10 @@ public class MainActivity extends Activity {
             int ePct = GameState.percent(game.enemyHp, game.enemyMaxHp);
             enemyLabel.setText("⚔ Enemy Party " + game.enemiesAlive() + "/5 · "
                 + game.enemyGroupText()
-                + " · RK " + game.enemyAc() + " · Damage " + game.enemyDamageRange()
-                + (game.enemyNeutral ? " · FRIEDLICH" : game.enemyAngry ? " · ANGRY +2" : ""));
+                + " · AC " + game.enemyAc() + " · Damage " + game.enemyDamageRange()
+                + ("elite".equals(game.roomKind) ? " · ELITE" : "")
+                + ("boss".equals(game.roomKind) ? " · BOSS" : "")
+                + (game.enemyNeutral ? " · PEACEFUL" : game.enemyAngry ? " · ANGRY +2" : ""));
             enemyHpBar.setVisibility(View.VISIBLE);
             enemyHpBar.setProgress(ePct);
             enemyHpBar.setProgressTintList(ColorStateList.valueOf(hpColor(ePct)));
@@ -1054,12 +1124,26 @@ public class MainActivity extends Activity {
         updateStageHint();
     }
 
+    /** Dungeon palette drives the scene colours (schema v1 enum). */
+    private int paletteIndex(String palette) {
+        switch (palette == null ? "" : palette) {
+            case "ember": return 1;
+            case "frost": return 2;
+            case "swamp": return 3;
+            case "void": return 4;
+            case "honey": return 5;
+            default: return 0; // crypt
+        }
+    }
+
     private String encounterTitle() {
         switch (game.encounter) {
-            case "crossroads": return "🧭 Wegkreuzung – links Kampf, rechts Ruhe, geradeaus Geheimnis";
-            case "trader": return "🛒 Mira the Traderin – kaufen, verkaufen, reden";
-            case "shrine": return "🕯 Schrein – Luma wartet";
-            case "wanderer": return "🔥 Jorin the Wanderer – Stories by the Fire";
+            case "crossroads": return "🧭 Crossroads - left fight, right rest, straight secret";
+            case "trader": return "🛒 Mira the Trader - buy, sell, talk";
+            case "shrine": return "🕯 Shrine - Luma is waiting";
+            case "wanderer": return "🔥 Jorin the Wanderer - stories by the fire";
+            case "event": return "✨ " + game.currentRoomTitle + " - something happened here";
+            case "rest": return "🌙 " + game.currentRoomTitle + " - a quiet corner";
             default: return "";
         }
     }
@@ -1080,6 +1164,7 @@ public class MainActivity extends Activity {
             {Color.rgb(10, 34, 54), Color.rgb(52, 110, 140)},  // Ice
             {Color.rgb(10, 36, 26), Color.rgb(38, 92, 58)},    // Wald
             {Color.rgb(26, 10, 44), Color.rgb(84, 36, 110)},   // Shadow
+            {Color.rgb(44, 28, 6), Color.rgb(150, 96, 20)},    // Honey
         };
 
         SceneView(Context context) { super(context); }
@@ -1099,7 +1184,7 @@ public class MainActivity extends Activity {
             int w = getWidth();
             int h = getHeight();
             // Every chapter repaints the environment: palette rotates.
-            int[] sky = SKIES[Math.abs(theme + chapter - 1) % SKIES.length];
+            int[] sky = SKIES[Math.abs(theme) % SKIES.length];
             paint.setShader(new LinearGradient(0, 0, 0, h, sky[0], sky[1], Shader.TileMode.CLAMP));
             canvas.drawRect(0, 0, w, h, paint);
             paint.setShader(null);
