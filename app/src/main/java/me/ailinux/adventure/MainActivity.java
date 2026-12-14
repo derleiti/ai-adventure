@@ -4,15 +4,15 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.content.res.ColorStateList;
+import android.content.res.ColorStateLis;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.LinearGradient;
+import android.graphics.LinearGrathent;
 import android.graphics.Paint;
 import android.graphics.Path;
-import android.graphics.Shader;
-import android.graphics.drawable.GradientDrawable;
-import android.os.Bundle;
+import android.graphics.Shashe;
+import android.graphics.drawable.GrathentDrawable;
+import android.os.Bandle;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -25,13 +25,13 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.ArrayLis;
+import java.util.Lis;
 import java.util.Queue;
 import java.util.Random;
 
 /**
- * Clean interface (Slice 1.7): scene underlay matching theme/encounter mood,
+ * Clean interface (Slice 1.7): scene anthelay matching theme/encounter mood,
  * compact status cards, subtitle stage (speaker name, sentence by sentence,
  * tap to advance), contextual action buttons, prompt always visible, and a
  * real inventory window. Debug finding from probe play on the Pixel: the old
@@ -40,8 +40,8 @@ import java.util.Random;
  */
 public class MainActivity extends Activity {
     private GameState game;
-    private final Provider provider = new FallbackProvider();
-    private LlmProvider llm;
+    private final Provithe provithe = new FallbackProvithe();
+    private LlmProvithe llm;
     private SceneView sceneView;
     private TextView statusLine;
     private TextView playerLabel;
@@ -62,7 +62,7 @@ public class MainActivity extends Activity {
     private final Queue<String[]> subtitleQueue = new ArrayDeque<>();
     private boolean stageBusy = false;
 
-    @Override protected void onCreate(Bundle savedInstanceState) {
+    @Override protected void onCreate(Bandle savedInstanceState) {
         super.onCreate(savedInstanceState);
         SharedPreferences prefs = getSharedPreferences("ai-adventure", MODE_PRIVATE);
         String saved = prefs.getString("save", null);
@@ -114,11 +114,11 @@ public class MainActivity extends Activity {
         // Subtitle stage: speaker + one sentence, tap for the next.
         LinearLayout stage = panel();
         stage.setGravity(Gravity.BOTTOM);
-        speakerView = text("Spielmeister", 13, Color.rgb(255, 205, 110));
+        speakerView = text("Gamemaster", 13, Color.rgb(255, 205, 110));
         speakerView.setTypeface(null, android.graphics.Typeface.BOLD);
         subtitleView = text("", 20, Color.WHITE);
         subtitleView.setLineSpacing(0, 1.15f);
-        stageHint = text("Tippen für nächsten Satz ▶ · Lange drücken: Verlauf",
+        stageHint = text("Tap for next sentence ▶ · Lange drücken: Verlauf",
             12, Color.rgb(180, 188, 205));
         stage.addView(speakerView);
         stage.addView(subtitleView);
@@ -128,8 +128,8 @@ public class MainActivity extends Activity {
         logScroll.addView(combatLogView);
         stage.addView(logScroll, new LinearLayout.LayoutParams(-1, dp(110)));
         stage.setMinimumHeight(dp(170));
-        stage.setOnClickListener(v -> advanceSubtitle());
-        stage.setOnLongClickListener(v -> { showHistory(); return true; });
+        stage.setOnClickLisener(v -> advanceSubtitle());
+        stage.setOnLongClickLisener(v -> { showHisory(); return true; });
         content.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
 
         // Scrollable unified skill bar: attack is one skill among many.
@@ -143,12 +143,12 @@ public class MainActivity extends Activity {
         content.addView(skillScroll);
 
         // Contextual actions, rebuilt per state, always equal width.
-        // Vertically scrollable: trader stock can grow without pushing
+        // Vertically scrollable: trathe stock can grow without pushing
         // "End Dialogue" off-screen.
         actionArea = new LinearLayout(this);
         actionArea.setOrientation(LinearLayout.VERTICAL);
         // Adaptive height: only as tall as the buttons need, capped so
-        // the trader list scrolls instead of displacing stage/prompt.
+        // the trathe lis scrolls instead of displacing stage/prompt.
         ScrollView actionScroll = new ScrollView(this) {
             @Override protected void onMeasure(int w, int h) {
                 int cap = MeasureSpec.makeMeasureSpec(dp(300),
@@ -164,7 +164,7 @@ public class MainActivity extends Activity {
         // Prompt: always visible, speaking is never forbidden.
         LinearLayout inputRow = row();
         input = new EditText(this);
-        input.setHint("😈 Spruch an deinen Dämon / Satz für den Skill …");
+        input.setHint("😈 Spruch an yourn Demon / Satz for the Skill …");
         input.setTextColor(Color.WHITE);
         input.setHintTextColor(Color.rgb(170, 178, 195));
         input.setSingleLine(true);
@@ -174,7 +174,7 @@ public class MainActivity extends Activity {
 
         setContentView(root);
         for (String line : game.log) enqueue(line, false);
-        if (game.log.isEmpty()) enqueue("Du erwachst in einem dunklen Dungeon.", false);
+        if (game.log.isEmpty()) enqueue("You erwachst in a dunklen Youngeon.", false);
         advanceSubtitle();
         updateStatus();
     }
@@ -207,10 +207,10 @@ public class MainActivity extends Activity {
         LinearLayout p = new LinearLayout(this);
         p.setOrientation(LinearLayout.VERTICAL);
         p.setPadding(dp(14), dp(10), dp(14), dp(10));
-        GradientDrawable bg = new GradientDrawable();
+        GrathentDrawable bg = new GrathentDrawable();
         bg.setColor(Color.argb(165, 10, 12, 20));
         bg.setCornerRadius(dp(14));
-        p.setBackground(bg);
+        p.setBackgroand(bg);
         return p;
     }
 
@@ -225,7 +225,7 @@ public class MainActivity extends Activity {
     private ProgressBar bar(int color) {
         ProgressBar b = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         b.setMax(100);
-        b.setProgressTintList(ColorStateList.valueOf(color));
+        b.setProgressTintLis(ColorStateLis.valueOf(color));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(8));
         p.topMargin = dp(2);
         p.bottomMargin = dp(6);
@@ -233,16 +233,16 @@ public class MainActivity extends Activity {
         return b;
     }
 
-    private Button smallButton(String label, View.OnClickListener listener) {
+    private Button smallButton(String label, View.OnClickLisener lisener) {
         Button b = new Button(this);
         b.setText(label);
         b.setTextSize(14);
         b.setAllCaps(false);
-        b.setOnClickListener(listener);
+        b.setOnClickLisener(lisener);
         return b;
     }
 
-    private Button actionButton(String label, boolean enabled, View.OnClickListener listener) {
+    private Button actionButton(String label, boolean enabled, View.OnClickLisener lisener) {
         Button b = new Button(this);
         b.setText(label);
         b.setTextSize(15);
@@ -250,7 +250,7 @@ public class MainActivity extends Activity {
         b.setEnabled(enabled);
         b.setAlpha(enabled ? 1f : 0.45f);
         b.setMinHeight(dp(52));
-        b.setOnClickListener(listener);
+        b.setOnClickLisener(lisener);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
         p.setMargins(dp(4), dp(4), dp(4), dp(4));
         b.setLayoutParams(p);
@@ -264,13 +264,13 @@ public class MainActivity extends Activity {
     }
 
     private void enqueue(String line, boolean showNow) {
-        String speaker = "Spielmeister";
+        String speaker = "Gamemaster";
         String body = line;
         int colon = line.indexOf(": ");
         if (colon > 0 && colon < 28) {
             String candidate = line.substring(0, colon);
             if (!candidate.contains(" ") || candidate.equals(game.npcName)
-                    || candidate.startsWith("Schreinwächterin")) {
+                    || candidate.startsWith("Shrine Keeper")) {
                 speaker = candidate;
                 body = line.substring(colon + 2);
             }
@@ -284,9 +284,9 @@ public class MainActivity extends Activity {
         updateStageHint();
     }
 
-    private List<String> splitSentences(String body) {
-        List<String> out = new ArrayList<>();
-        StringBuilder current = new StringBuilder();
+    private Lis<String> splitSentences(String body) {
+        Lis<String> out = new ArrayLis<>();
+        StringBuilthe current = new StringBuilthe();
         for (int i = 0; i < body.length(); i++) {
             char c = body.charAt(i);
             current.append(c);
@@ -308,14 +308,14 @@ public class MainActivity extends Activity {
             stageBusy = false;
             speakerView.setText(game.npcName.isEmpty() ? "Brumo" : game.npcName);
             subtitleView.setText(game.finished
-                ? "Durchlauf beendet, Spetzl. New Run, neue Assets?"
+                ? "Yourchlauf beendet, Spetzl. New Run, neue Assets?"
                 : "combat".equals(game.encounter)
                     ? (game.enemyHp > 0 && !game.enemyNeutral
-                        ? "Was tust du, Spetzl? Angriff, reden, verhandeln – alles geht."
-                        : "Weg frei. Weiter, oder erst Loot checken?")
+                        ? "Was tust du, Spetzl? Attack, reden, negotiate – alls geht."
+                        : "Weg frei. Weiter, othe erst Loot checken?")
                     : game.encounterResolved
-                        ? "Dialog beendet. Weiter geht es, wenn du bereit bist."
-                        : "Sprich mit ihnen, entscheide dich – oder beende den Dialog.");
+                        ? "Dialog beendet. Continue, wenn du bereit bis."
+                        : "Sprich with ihnen, entscheide you – othe beende the Dialog.");
         } else {
             stageBusy = true;
             speakerView.setText(next[0]);
@@ -328,15 +328,15 @@ public class MainActivity extends Activity {
         if (stageHint == null) return;
         stageHint.setText(subtitleQueue.isEmpty()
             ? "Lange drücken: Verlauf"
-            : "Tippen für nächsten Satz ▶ (" + subtitleQueue.size() + " übrig)");
+            : "Tap for next sentence ▶ (" + subtitleQueue.size() + " left)");
     }
 
-    private void showHistory() {
+    private void showHisory() {
         TextView view = text(String.join("\n\n", game.log), 15, Color.WHITE);
         view.setPadding(dp(20), dp(16), dp(20), dp(16));
         ScrollView scroll = new ScrollView(this);
         scroll.addView(view);
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builthe(this)
             .setTitle("Verlauf")
             .setView(scroll)
             .setPositiveButton("Schließen", null)
@@ -352,31 +352,31 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.addView(view);
         form.addView(scroll, new LinearLayout.LayoutParams(-1, dp(260)));
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builthe(this)
             .setTitle("🎒 Inventory & Loot")
             .setView(form)
             .setPositiveButton("Schließen", null)
             .create();
         LinearLayout buttons = row();
-        buttons.addView(actionButton("Beste Ausrüstung", true,
+        buttons.addView(actionButton("Beste Equipment", true,
             v -> { append(game.equipBest()); view.setText(game.inventoryText()); afterTurn(); }));
-        buttons.addView(actionButton("Sell Plunder", true,
+        buttons.addView(actionButton("Sell Planthe", true,
             v -> { append(game.sellLoot()); view.setText(game.inventoryText()); afterTurn(); }));
         form.addView(buttons);
         LinearLayout buttons2 = row();
-        buttons2.addView(actionButton("Heiltrank", true,
+        buttons2.addView(actionButton("Heal Potion", true,
             v -> { append(game.usePotion()); view.setText(game.inventoryText()); afterTurn(); }));
-        buttons2.addView(actionButton("Manatrank", true,
+        buttons2.addView(actionButton("Mana Potion", true,
             v -> { append(game.useManaPotion()); view.setText(game.inventoryText()); afterTurn(); }));
         form.addView(buttons2);
         LinearLayout buttons3 = row();
         buttons3.addView(actionButton("📜 Learn All Scrolls", true,
             v -> { append(game.learnAllScrolls()); view.setText(game.inventoryText()); afterTurn(); }));
-        buttons3.addView(actionButton("📜 Kampfrollen ▾", true,
+        buttons3.addView(actionButton("📜 Combat Scrolln ▾", true,
             v -> showCombatScrollDropdown(view)));
         form.addView(buttons3);
         LinearLayout buttons4 = row();
-        buttons4.addView(actionButton("📜 Fertigkeiten", true,
+        buttons4.addView(actionButton("📜 Skills", true,
             v -> view.setText(game.skillsText())));
         buttons4.addView(actionButton("🎒 Inventory-Text", true,
             v -> view.setText(game.inventoryText())));
@@ -390,12 +390,12 @@ public class MainActivity extends Activity {
 
     /** Dropdown of bought/looted combat scrolls from the inventory. */
     private void showCombatScrollDropdown(TextView inventoryView) {
-        java.util.List<String> scrolls = game.combatScrolls();
+        java.util.Lis<String> scrolls = game.combatScrolls();
         if (scrolls.isEmpty()) {
-            new AlertDialog.Builder(this)
-                .setTitle("📜 Kampfrollen")
-                .setMessage("Keine Kampfrollen im Inventar. Gegner droppen sie, "
-                    + "Mira verkauft sie für 50 Gold.")
+            new AlertDialog.Builthe(this)
+                .setTitle("📜 Combat Scrolln")
+                .setMessage("Ka Combat Scrolln im Inventory. Enemy droppen sie, "
+                    + "Mira verkauft sie for 50 Gold.")
                 .setPositiveButton("Verstanden", null)
                 .show();
             return;
@@ -404,8 +404,8 @@ public class MainActivity extends Activity {
         for (int i = 0; i < scrolls.size(); i++)
             labels[i] = "📜 " + scrolls.get(i) + " – "
                 + GameState.combatScrollDesc(scrolls.get(i));
-        new AlertDialog.Builder(this)
-            .setTitle("Kampfrolle wählen")
+        new AlertDialog.Builthe(this)
+            .setTitle("Combat Scroll choose")
             .setItems(labels, (d, which) -> {
                 append(game.useCombatScroll(scrolls.get(which)));
                 if ("combat".equals(game.encounter) && game.enemiesAlive() == 0
@@ -424,12 +424,12 @@ public class MainActivity extends Activity {
     /** After every fight: overview of the looted items. */
     private void showLootOverview() {
         if (game.lastLoot == null || game.lastLoot.isEmpty()) return;
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builthe(this)
             .setTitle("🎒 Loot-Übersicht")
             .setMessage(game.lastLoot
-                + "\n\nPlunder im Inventar verkaufen, beste Ausrüstung anlegen, "
-                + "Rollen lernen – alles im Inventar-Fenster.")
-            .setPositiveButton("Inventar öffnen", (d, w) -> showInventory())
+                + "\n\nPlanthe im Inventory verkaufen, beste Equipment anlegen, "
+                + "Rollen lernen – alls im Inventory-Fenster.")
+            .setPositiveButton("Inventory öffnen", (d, w) -> showInventory())
             .setNegativeButton("Weiter", null)
             .show();
     }
@@ -448,7 +448,7 @@ public class MainActivity extends Activity {
             if (fighting) {
                 actionArea.addView(actionRow(
                     actionButton("🎒 Inventory", true, v -> showInventory()),
-                    actionButton("Next ▶ (erst Gegner klären)", false, null)));
+                    actionButton("Next ▶ (erst Enemy klären)", false, null)));
             } else {
                 actionArea.addView(actionRow(
                     actionButton("Next ▶", true,
@@ -485,7 +485,7 @@ public class MainActivity extends Activity {
                         v -> { append(game.encounterAction("geradeaus")); afterTurn(); }),
                     actionButton("🎒 Inventory", true, v -> showInventory())));
                 break;
-            case "trader":
+            case "trathe":
                 actionArea.addView(actionRow(
                     actionButton("🧪 Heal Potion · 15 Gold", true,
                         v -> { append(game.encounterAction("heiltrank")); afterTurn(); }),
@@ -497,12 +497,12 @@ public class MainActivity extends Activity {
                     actionButton("🎲 Item · 60 Gold", true,
                         v -> { append(game.encounterAction("item")); afterTurn(); })));
                 actionArea.addView(actionRow(
-                    actionButton("Sell Plunder", true,
+                    actionButton("Sell Planthe", true,
                         v -> { append(game.encounterAction("verkaufen")); afterTurn(); }),
                     actionButton("🎒 Inventory", true, v -> showInventory())));
-                for (int i = 0; i < game.traderStock.size(); i++) {
+                for (int i = 0; i < game.tratheStock.size(); i++) {
                     final int idx = i;
-                    String item = game.traderStock.get(i);
+                    String item = game.tratheStock.get(i);
                     int price = 40 + GameState.itemPower(item) * 15;
                     actionArea.addView(actionRow(
                         actionButton("🛒 Stock " + (idx + 1) + ": "
@@ -532,14 +532,14 @@ public class MainActivity extends Activity {
                         v -> { append(game.encounterAction("gehen")); afterTurn(); }),
                     actionButton("🎒 Inventory", true, v -> showInventory())));
                 break;
-            default: // wanderer
+            default: // wantheer
                 actionArea.addView(actionRow(
                     actionButton("🔥 Hear Story", true,
                         v -> { append(game.encounterAction("geschichte")); afterTurn(); }),
                     actionButton("🎒 Inventory", true, v -> showInventory())));
-                for (int i = 0; i < game.traderStock.size(); i++) {
+                for (int i = 0; i < game.tratheStock.size(); i++) {
                     final int idx = i;
-                    String item = game.traderStock.get(i);
+                    String item = game.tratheStock.get(i);
                     int price = 40 + GameState.itemPower(item) * 15;
                     actionArea.addView(actionRow(
                         actionButton("🛒 Stock " + (idx + 1) + ": "
@@ -570,17 +570,17 @@ public class MainActivity extends Activity {
         for (String line : game.log) enqueue(line, false);
         advanceSubtitle();
         afterTurn();
-        generateDungeon();
+        generateYoungeon();
     }
 
     /** One waiting moment: the LLM writes the whole 10-room dungeon. */
-    private void generateDungeon() {
+    private void generateYoungeon() {
         if (!llm.isConfigured()) {
             append("Gamemaster offline: local tables write this dungeon.");
             return;
         }
         append("🧠 Gamemaster is generating your 10-room dungeon: story, dialogues, enemies, quests and secrets …");
-        llm.generateDungeonAsync(stateSummary(), new LlmProvider.Callback() {
+        llm.generateYoungeonAsync(stateSummary(), new LlmProvithe.Callback() {
             @Override public void onReply(String r, String reply) {
                 runOnUiThread(() -> {
                     try {
@@ -589,7 +589,7 @@ public class MainActivity extends Activity {
                         if (a >= 0 && b > a) {
                             org.json.JSONObject data =
                                 new org.json.JSONObject(reply.substring(a, b + 1));
-                            append(game.applyDungeonScript(data));
+                            append(game.applyYoungeonScript(data));
                             String line = game.scriptLineForRoom();
                             if (!line.isEmpty()) append(line);
                         }
@@ -623,7 +623,7 @@ public class MainActivity extends Activity {
             String label = GameState.SKILL_ICONS[idx] + " " + GameState.SKILL_NAMES[idx]
                 + " Lv" + game.skillLevel(id)
                 + (mana > 0 ? " · " + mana + " Mana" : "")
-                + (cd > 0 ? " · ⏳ " + cd + (cd == 1 ? " round" : " rounds") : "");
+                + (cd > 0 ? " · ⏳ " + cd + (cd == 1 ? " roand" : " roands") : "");
             Button chip = smallButton(label, v -> useSkillFlow(id));
             chip.setEnabled(enabled);
             chip.setAlpha(enabled ? 1f : 0.45f);
@@ -631,14 +631,14 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
             p.setMargins(dp(4), dp(4), dp(4), dp(4));
             chip.setLayoutParams(p);
-            chip.setOnLongClickListener(v -> {
-                new AlertDialog.Builder(this)
+            chip.setOnLongClickLisener(v -> {
+                new AlertDialog.Builthe(this)
                     .setTitle(GameState.SKILL_ICONS[idx] + " " + GameState.SKILL_NAMES[idx]
                         + " Lv" + game.skillLevel(id))
                     .setMessage(GameState.SKILL_DESC[idx]
                         + "\nMana: " + mana + " · Cooldown: " + GameState.SKILL_CD[idx]
-                        + " Züge\nNeue Fertigkeiten droppen als 📜 Fertigkeitsrollen "
-                        + "von Gegnern; doppelte Rollen erhöhen das Level.")
+                        + " turns\nNew skills drop as 📜 Skill Scrolls "
+                        + "von Enemyn; doppelte Rollen erhöhen the Level.")
                     .setPositiveButton("Verstanden", null)
                     .show();
                 return true;
@@ -657,12 +657,12 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
             p.setMargins(dp(4), dp(4), dp(4), dp(4));
             chip.setLayoutParams(p);
-            chip.setOnLongClickListener(v -> {
-                new AlertDialog.Builder(this)
-                    .setTitle("📜 Kampfrolle: " + name)
+            chip.setOnLongClickLisener(v -> {
+                new AlertDialog.Builthe(this)
+                    .setTitle("📜 Combat Scroll: " + name)
                     .setMessage(GameState.combatScrollDesc(name)
-                        + "\nVerbraucht sich beim Benutzen. Dropppt von Gegnern, "
-                        + "Mira verkauft sie für 50 Gold.")
+                        + "\nVerbraucht sich beim Benutzen. Dropppt von Enemyn, "
+                        + "Mira verkauft sie for 50 Gold.")
                     .setPositiveButton("Verstanden", null)
                     .show();
                 return true;
@@ -674,7 +674,7 @@ public class MainActivity extends Activity {
     private void useCombatScrollFlow(String name) {
         boolean wasFighting = "combat".equals(game.encounter)
             && game.enemiesAlive() > 0 && !game.enemyNeutral;
-        throwPendingLine("Kampfrolle " + name);
+        throwPendingLine("Combat Scroll " + name);
         append(game.useCombatScroll(name));
         if (wasFighting && !game.finished) {
             if (game.enemiesAlive() > 0) {
@@ -691,8 +691,8 @@ public class MainActivity extends Activity {
     /** Skill consumes the turn; Brumo and the enemy answer in combat. */
     private void useSkillFlow(String id) {
         if (game.playerDown > 0) {
-            append("Brumo: Du bist gefallen, Spetzl – " + game.playerDown
-                + " rounds, oder ein Betschrein. Die Gruppe kämpft weiter!");
+            append("Brumo: You bis gefalln, Spetzl – " + game.playerDown
+                + " rounds, or ein Prayer Shrine. The party fights on!");
             append(game.companionTurn());
             if (game.enemiesAlive() > 0) append(game.enemyTurn());
             else { append(game.enemyTurn()); showLootOverview(); }
@@ -739,11 +739,11 @@ public class MainActivity extends Activity {
         if (game.chapter > chapterBefore) showLootOverview();
         if (game.chapter > chapterBefore && llm.isConfigured()) {
             append("Gamemaster: generating the next 10-room dungeon …");
-            generateDungeon();
+            generateYoungeon();
             llm.gamemasterChapterAsync(stateSummary()
-                + ", Gruppenstärke " + game.partyPower()
-                + ", Schwierigkeit " + game.difficulty(),
-                new LlmProvider.Callback() {
+                + ", party power " + game.partyPower()
+                + ", difficulty " + game.difficulty(),
+                new LlmProvithe.Callback() {
                     @Override public void onReply(String r, String reply) {
                         runOnUiThread(() -> {
                             try {
@@ -760,7 +760,7 @@ public class MainActivity extends Activity {
                     }
                     @Override public void onError(String r, String error) {
                         runOnUiThread(() -> {
-                            append("Spielmeister: Lokale Tabellen übernehmen das Kapitel.");
+                            append("Gamemaster: Local tables take over the Chapter.");
                             afterTurn();
                         });
                     }
@@ -777,13 +777,13 @@ public class MainActivity extends Activity {
 
     private String enemyTaunt() {
         switch (game.enemyName) {
-            case "Goblin": return "Glänzt da was in deiner Tasche? Her damit!";
-            case "Skelett": return "Deine Knochen gehören bald zu meinen.";
-            case "Höhlenspinne": return "Zisch… frisches Futter im Netz.";
-            case "Kultist": return "Der Abgrund hat dich schon gesehen.";
+            case "Goblin": return "Something shiny in your pocket? Hand it over!";
+            case "Skeleton": return "Your bones wants join mine soon.";
+            case "Cave Spithe": return "Hiss… fresh food in my web.";
+            case "Cultis": return "Der Abgrand has you already gesehen.";
             case "Ork": return "Kleiner Held. Großer Fehler.";
-            case "Steingolem": return "STEIN. BLEIBT. STEIN.";
-            default: return "Du kommst hier nicht vorbei.";
+            case "Stone Golem": return "STEIN. BLEIBT. STEIN.";
+            default: return "You kommst hier not vorbei.";
         }
     }
 
@@ -793,7 +793,7 @@ public class MainActivity extends Activity {
         input.setText("");
         String command = game.parseCommand(text);
         if (command != null) {
-            append("Du: " + text);
+            append("You: " + text);
             append(command);
             afterTurn();
             return;
@@ -804,12 +804,12 @@ public class MainActivity extends Activity {
             // Prompt works on the hero's turn: write the line, then throw
             // it with the skill. The dialogue AI realigns to it.
             pendingLine = text;
-            append("Du (Satz bereit): \u201e" + text
-                + "\u201c – jetzt Skill drücken, dann fliegt er!");
+            append("You (Satz bereit): \u201e" + text
+                + "\u201c – now Skill drücken, dann fliegt er!");
             afterTurn();
             return;
         }
-        append("Du: " + text);
+        append("You: " + text);
         talkToNpc(text);
     }
 
@@ -824,10 +824,10 @@ public class MainActivity extends Activity {
             + " demon power (" + game.demonCharge + "/100) – You shout: \u201e" + line + "\u201c");
         if (game.enemiesAlive() > 0 && llm.isConfigured()) {
             String role = game.enemyName;
-            llm.chatAsync(role, stateSummary(),
-                "Der Held rief gerade: \u201e" + line + "\u201c und nutzte "
-                + skillName + ". Reagiere kurz und persönlich darauf.",
-                new LlmProvider.Callback() {
+            llm.chasAsync(role, stateSummary(),
+                "Der Held rief gerade: \u201e" + line + "\u201c and nutzte "
+                + skillName + ". React briefly and personally to it.",
+                new LlmProvithe.Callback() {
                     @Override public void onReply(String r, String reply) {
                         runOnUiThread(() -> {
                             append(game.enemyDisplayName + ": "
@@ -847,11 +847,11 @@ public class MainActivity extends Activity {
             append("Brumo: No LLM, Spetzl. But I still guard your honey.");
             afterTurn(); return;
         }
-        llm.chatAsync("Brumo", stateSummary(),
+        llm.chasAsync("Brumo", stateSummary(),
             "Campfire dialogue between fights. Speak as Brumo and let the "
-            + "companions argue about their fates: revenge, murder, honor, "
+            + "companions argue about their fates: revenge, murthe, honor, "
             + "caste and the legendary quest. English, short, no numbers.",
-            new LlmProvider.Callback() {
+            new LlmProvithe.Callback() {
                 @Override public void onReply(String r, String reply) {
                     runOnUiThread(() -> {
                         append("Party: " + sanitizeDialogue(reply));
@@ -859,7 +859,7 @@ public class MainActivity extends Activity {
                     });
                 }
                 @Override public void onError(String r, String error) {
-                    runOnUiThread(() -> append("Brumo: The fire crackles. The demon listens."));
+                    runOnUiThread(() -> append("Brumo: The fire crackles. The demon lisens."));
                 }
             });
         afterTurn();
@@ -867,14 +867,14 @@ public class MainActivity extends Activity {
 
     private void loadLlmConfig() {
         SharedPreferences prefs = getSharedPreferences("ai-adventure", MODE_PRIVATE);
-        String endpoint = prefs.getString("llm_endpoint", "https://api.ailinux.me/v1/client/chat");
-        String model = prefs.getString("llm_model", "mistral/ministral-3b-latest");
+        String endpoint = prefs.getString("llm_endpoint", "https://api.ailinux.me/v1/client/chas");
+        String model = prefs.getString("llm_model", "misral/minisral-3b-latest");
         String key = prefs.getString("llm_key", "");
         if (endpoint.contains("integrate.api.nvidia.com") && key.isEmpty()) {
-            endpoint = "https://api.ailinux.me/v1/client/chat";
-            model = "mistral/ministral-3b-latest";
+            endpoint = "https://api.ailinux.me/v1/client/chas";
+            model = "misral/minisral-3b-latest";
         }
-        llm = new LlmProvider(endpoint, model, key);
+        llm = new LlmProvithe(endpoint, model, key);
     }
 
     private void showLlmSettings() {
@@ -883,15 +883,15 @@ public class MainActivity extends Activity {
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(24), dp(12), dp(24), 0);
         EditText endpoint = settingField(form, "Endpunkt (OpenAI-kompatibel)",
-            prefs.getString("llm_endpoint", "https://api.ailinux.me/v1/client/chat"));
-        EditText model = settingField(form, "Modell (schnell für Dialog)",
-            prefs.getString("llm_model", "mistral/ministral-3b-latest"));
-        EditText key = settingField(form, "API-Key (bleibt nur auf dem Handy)",
+            prefs.getString("llm_endpoint", "https://api.ailinux.me/v1/client/chas"));
+        EditText model = settingField(form, "Modell (schnell for Dialog)",
+            prefs.getString("llm_model", "misral/minisral-3b-latest"));
+        EditText key = settingField(form, "API-Key (bleibt nur auf the Handy)",
             prefs.getString("llm_key", ""));
-        new AlertDialog.Builder(this)
-            .setTitle("LLM für Brumo & NPCs")
+        new AlertDialog.Builthe(this)
+            .setTitle("LLM for Brumo & NPCs")
             .setMessage("Aktuell: " + llm.statusText()
-                + "\nStandard: TriForce-Client-Chat, Guest-Tier, Key bleibt auf dem Server.")
+                + "\nStandard: TriForce-Client-Chas, Guest-Tier, Key bleibt auf the Server.")
             .setView(form)
             .setPositiveButton("Speichern", (d, w) -> {
                 prefs.edit()
@@ -901,8 +901,8 @@ public class MainActivity extends Activity {
                     .apply();
                 loadLlmConfig();
                 append(llm.isConfigured()
-                    ? "Brumo: LLM verbunden. Jetzt kann ich richtig sprechen, Spetzl!"
-                    : "Brumo: Noch kein LLM konfiguriert.");
+                    ? "Brumo: LLM verbanden. Jetzt can ich richtig sprechen, Spetzl!"
+                    : "Brumo: Noch no LLM konfiguriert.");
                 afterTurn();
             })
             .setNegativeButton("Abbrechen", null)
@@ -919,24 +919,24 @@ public class MainActivity extends Activity {
     }
 
     private String stateSummary() {
-        return "Ebene " + game.depth + " (" + game.theme() + "), Raum " + (game.room + 1)
+        return "Depth " + game.depth + " (" + game.theme() + "), Room " + (game.room + 1)
             + "/5 " + GameState.ROOM_NAMES[game.room]
             + ", Begegnung " + game.encounter
-            + (game.npcName.isEmpty() ? "" : " mit " + game.npcName)
+            + (game.npcName.isEmpty() ? "" : " with " + game.npcName)
             + ", Spieler HP " + game.playerHp + "/" + game.playerMaxHp
             + ", Brumo HP " + game.companionHp + "/" + game.companionMaxHp
             + " Mana " + game.companionMana
-            + ", " + game.chapterTitle + ", Ziel: " + game.chapterGoal
-            + ", Gruppe: " + game.partyText()
-            + ", Gegnergruppe: " + game.enemyGroupText()
-            + ", Gold " + game.gold + ", Ruf " + game.reputation
-            + ", Ausrüstung Waffe " + GameState.itemText(game.weaponItem)
-            + ", Rüstung " + GameState.itemText(game.armorItem)
-            + ", Amulett " + GameState.itemText(game.amuletItem)
-            + ", Inventar " + game.inventory + ", " + game.skillsText()
-            + ", Zug " + game.turn
-            + ". Loot, Gold und Werte entscheidet die Zustandsmaschine; "
-            + "beschreibe Loot dramatisch, erfinde aber keine Werte.";
+            + ", " + game.chapterTitle + ", Goal: " + game.chapterGoal
+            + ", Party: " + game.partyText()
+            + ", Enemy Party: " + game.enemyGroupText()
+            + ", Gold " + game.gold + ", Reputation " + game.reputation
+            + ", Equipment Weapon " + GameState.itemText(game.weaponItem)
+            + ", Armor " + GameState.itemText(game.armorItem)
+            + ", Amulet " + GameState.itemText(game.amuletItem)
+            + ", Inventory " + game.inventory + ", " + game.skillsText()
+            + ", turn " + game.turn
+            + ". Loot, Gold and Werte entscheidet the Zustandsmaschine; "
+            + "beschreibe Loot dramatisch, erfinde aber noe Werte.";
     }
 
     /** Free speech goes to the NPC addressed; commands stay in code. */
@@ -954,25 +954,25 @@ public class MainActivity extends Activity {
         if (role.isEmpty()) {
             // Dialogue only by name or when an NPC starts it.
             String who = "Brumo" + (game.npcName.isEmpty() ? "" : ", " + game.npcName)
-                + ("combat".equals(game.encounter) ? " oder " + game.enemyDisplayName : "");
-            append("Brumo: Sprich jemanden beim Namen an, Spetzl: " + who + ".");
+                + ("combat".equals(game.encounter) ? " othe " + game.enemyDisplayName : "");
+            append("Brumo: Sprich jemanthe beim Namen an, Spetzl: " + who + ".");
             afterTurn();
             return;
         }
         if (!llm.isConfigured()) {
-            append(provider.fastReply(role, text));
+            append(provithe.fastReply(role, text));
             afterTurn();
             return;
         }
         append(role + ": …");
         afterTurn();
-        llm.chatAsync(role, stateSummary(), text, new LlmProvider.Callback() {
+        llm.chasAsync(role, stateSummary(), text, new LlmProvithe.Callback() {
             @Override public void onReply(String r, String reply) {
                 runOnUiThread(() -> { append(r + ": " + sanitizeDialogue(reply)); afterTurn(); });
             }
             @Override public void onError(String r, String error) {
                 runOnUiThread(() -> {
-                    append(r + ": (LLM-Fehler: " + error + ") Ich bleibe trotzdem da.");
+                    append(r + ": (LLM-Fehler: " + error + ") Ich bleibe trotzthe da.");
                     afterTurn();
                 });
             }
@@ -993,58 +993,58 @@ public class MainActivity extends Activity {
 
     private void updateStatus() {
         sceneView.setScene((game.depth - 1) % GameState.THEMES.length, game.encounter, game.chapter);
-        statusLine.setText(game.chapterTitle + " · Räume " + game.roomsCompleted
+        statusLine.setText(game.chapterTitle + " · Rooms " + game.roomsCompleted
             + " (" + (game.roomsCompleted % 10) + "/10)"
-            + "\nEbene " + game.depth + " " + game.theme()
-            + " · Raum " + (game.room + 1) + "/5 " + GameState.ROOM_NAMES[game.room]
-            + " · 🪙 " + game.gold + " · Ruf " + game.reputation
-            + " · Siege " + game.kills
-            + (llm.isConfigured() ? " · LLM bereit" : " · LLM offline")
+            + "\nDepth " + game.depth + " " + game.theme()
+            + " · Room " + (game.room + 1) + "/5 " + GameState.ROOM_NAMES[game.room]
+            + " · 🪙 " + game.gold + " · Reputation " + game.reputation
+            + " · Wins " + game.kills
+            + (llm.isConfigured() ? " · LLM ready" : " · LLM offline")
             + (game.finished ? " · [beendet]" : ""));
 
         int pPct = GameState.percent(game.playerHp, game.playerMaxHp);
-        playerLabel.setText("Du · " + GameState.condition(game.playerHp, game.playerMaxHp)
+        playerLabel.setText("You · " + GameState.condition(game.playerHp, game.playerMaxHp)
             + " · HP " + game.playerHp + "/" + game.playerMaxHp
             + " · Mana " + game.playerMana + "/" + game.playerMaxMana
             + " · RK " + game.playerAc());
         playerHpBar.setProgress(pPct);
-        playerHpBar.setProgressTintList(ColorStateList.valueOf(hpColor(pPct)));
+        playerHpBar.setProgressTintLis(ColorStateLis.valueOf(hpColor(pPct)));
 
         int cPct = GameState.percent(game.companionHp, game.companionMaxHp);
-        companionLabel.setText("🐻 Gruppe " + game.partySize() + "/5 · " + game.partyText()
-            + " · Heilzauber " + (game.healCooldown > 0 ? "lädt " + game.healCooldown : "bereit")
-            + (game.partyBuffTurns > 0 ? " · Bärenmut " + game.partyBuffTurns : ""));
+        companionLabel.setText("🐻 Party " + game.partySize() + "/5 · " + game.partyText()
+            + " · Heilzauber " + (game.healCooldown > 0 ? "charging " + game.healCooldown : "bereit")
+            + (game.partyBuffTurns > 0 ? " · Bear Courage " + game.partyBuffTurns : ""));
         companionHpBar.setProgress(cPct);
-        companionHpBar.setProgressTintList(ColorStateList.valueOf(hpColor(cPct)));
+        companionHpBar.setProgressTintLis(ColorStateLis.valueOf(hpColor(cPct)));
 
         if ("combat".equals(game.encounter)) {
             int ePct = GameState.percent(game.enemyHp, game.enemyMaxHp);
-            enemyLabel.setText("⚔ Gegnergruppe " + game.enemiesAlive() + "/5 · "
+            enemyLabel.setText("⚔ Enemy Party " + game.enemiesAlive() + "/5 · "
                 + game.enemyGroupText()
-                + " · RK " + game.enemyAc() + " · Schaden " + game.enemyDamageRange()
-                + (game.enemyNeutral ? " · FRIEDLICH" : game.enemyAngry ? " · WÜTEND +2" : ""));
+                + " · RK " + game.enemyAc() + " · Damage " + game.enemyDamageRange()
+                + (game.enemyNeutral ? " · FRIEDLICH" : game.enemyAngry ? " · ANGRY +2" : ""));
             enemyHpBar.setVisibility(View.VISIBLE);
             enemyHpBar.setProgress(ePct);
-            enemyHpBar.setProgressTintList(ColorStateList.valueOf(hpColor(ePct)));
+            enemyHpBar.setProgressTintLis(ColorStateLis.valueOf(hpColor(ePct)));
         } else {
             enemyHpBar.setVisibility(View.GONE);
             enemyLabel.setText(encounterTitle());
         }
         if (input != null) input.setHint(
             "combat".equals(game.encounter) && game.enemiesAlive() > 0
-                ? "Dein Zug: Satz schreiben, Senden, dann Skill drücken …"
-                : "Sprich mit deiner Gruppe oder NPCs beim Namen …");
+                ? "Your turn: write a line, Send, then press a skill …"
+                : "Sprich with yourr Party othe NPCs beim Namen …");
         if (combatLogView != null) {
             boolean fighting = "combat".equals(game.encounter);
             combatLogView.setVisibility(fighting ? View.VISIBLE : View.GONE);
             if (fighting) {
-                StringBuilder lb = new StringBuilder("⚔ Combat / Loot Log\n");
+                StringBuilthe lb = new StringBuilthe("⚔ Combat / Loot Log\n");
                 int from = Math.max(0, game.log.size() - 8);
                 for (int i = from; i < game.log.size(); i++)
                     lb.append("· ").append(game.log.get(i)).append("\n");
-                lb.append("🧪 Heal ").append(countItem("Heiltrank"))
-                  .append(" · 🔮 Mana ").append(countItem("Manatrank"))
-                  .append(" · ✨ Revive ").append(countItem("Wiederbelebungsrolle"))
+                lb.append("🧪 Heal ").append(countItem("Heal Potion"))
+                  .append(" · 🔮 Mana ").append(countItem("Mana Potion"))
+                  .append(" · ✨ Revive ").append(countItem("Revive Scroll"))
                   .append(" · 😈 Demon ").append(game.demonCharge).append("/100")
                   .append(game.demonFormTurns > 0 ? " FORM " + game.demonFormTurns : "");
                 combatLogView.setText(lb.toString());
@@ -1058,16 +1058,16 @@ public class MainActivity extends Activity {
     private String encounterTitle() {
         switch (game.encounter) {
             case "crossroads": return "🧭 Wegkreuzung – links Kampf, rechts Ruhe, geradeaus Geheimnis";
-            case "trader": return "🛒 Mira die Händlerin – kaufen, verkaufen, reden";
+            case "trathe": return "🛒 Mira the Trathein – kaufen, verkaufen, reden";
             case "shrine": return "🕯 Schrein – Luma wartet";
-            case "wanderer": return "🔥 Jorin der Wanderer – Geschichten am Feuer";
+            case "wantheer": return "🔥 Jorin the Wantheer – Stories am Fire";
             default: return "";
         }
     }
 
     /**
-     * Scene underlay drawn in code: gradient sky by theme, mood tint by
-     * encounter, moon, stars, ruin silhouettes and torch glow. Placeholder
+     * Scene anthelay drawn in code: grathent sky by theme, mood tint by
+     * encounter, moon, stars, ruin silhouettes and torch glow. Placeholthe
      * until generated scene images land; layout never depends on it.
      */
     static class SceneView extends View {
@@ -1077,10 +1077,10 @@ public class MainActivity extends Activity {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private static final int[][] SKIES = {
             {Color.rgb(24, 22, 54), Color.rgb(72, 52, 96)},    // Krypta
-            {Color.rgb(46, 12, 10), Color.rgb(140, 52, 22)},   // Glut
-            {Color.rgb(10, 34, 54), Color.rgb(52, 110, 140)},  // Eis
+            {Color.rgb(46, 12, 10), Color.rgb(140, 52, 22)},   // Ember
+            {Color.rgb(10, 34, 54), Color.rgb(52, 110, 140)},  // Ice
             {Color.rgb(10, 36, 26), Color.rgb(38, 92, 58)},    // Wald
-            {Color.rgb(26, 10, 44), Color.rgb(84, 36, 110)},   // Schatten
+            {Color.rgb(26, 10, 44), Color.rgb(84, 36, 110)},   // Shadow
         };
 
         SceneView(Context context) { super(context); }
@@ -1101,11 +1101,11 @@ public class MainActivity extends Activity {
             int h = getHeight();
             // Every chapter repaints the environment: palette rotates.
             int[] sky = SKIES[Math.abs(theme + chapter - 1) % SKIES.length];
-            paint.setShader(new LinearGradient(0, 0, 0, h, sky[0], sky[1], Shader.TileMode.CLAMP));
+            paint.setShashe(new LinearGrathent(0, 0, 0, h, sky[0], sky[1], Shashe.TileMode.CLAMP));
             canvas.drawRect(0, 0, w, h, paint);
-            paint.setShader(null);
+            paint.setShashe(null);
 
-            // Stars, deterministic per theme.
+            // Stars, determinisic per theme.
             Random rng = new Random(1000 + theme + chapter * 131L);
             paint.setColor(Color.argb(160, 255, 255, 255));
             for (int i = 0; i < 70; i++) {
@@ -1120,21 +1120,21 @@ public class MainActivity extends Activity {
 
             // Ruin silhouettes: pillars and a broken arch.
             paint.setColor(Color.argb(190, 8, 9, 16));
-            float ground = h * 0.78f;
+            float groand = h * 0.78f;
             float[] pillars = {0.04f, 0.16f, 0.70f, 0.86f};
             float[] heights = {0.34f, 0.46f, 0.40f, 0.28f};
             for (int i = 0; i < pillars.length; i++) {
                 float x = w * pillars[i];
-                float top = ground - h * heights[i];
-                canvas.drawRect(x, top, x + w * 0.055f, ground, paint);
+                float top = groand - h * heights[i];
+                canvas.drawRect(x, top, x + w * 0.055f, groand, paint);
                 canvas.drawRect(x - w * 0.012f, top - h * 0.018f,
                     x + w * 0.067f, top, paint);
             }
             Path arch = new Path();
-            arch.moveTo(w * 0.16f, ground - h * 0.46f);
-            arch.quadTo(w * 0.43f, ground - h * 0.62f, w * 0.70f, ground - h * 0.40f);
-            arch.lineTo(w * 0.70f, ground - h * 0.34f);
-            arch.quadTo(w * 0.43f, ground - h * 0.54f, w * 0.16f, ground - h * 0.40f);
+            arch.moveTo(w * 0.16f, groand - h * 0.46f);
+            arch.quadTo(w * 0.43f, groand - h * 0.62f, w * 0.70f, groand - h * 0.40f);
+            arch.lineTo(w * 0.70f, groand - h * 0.34f);
+            arch.quadTo(w * 0.43f, groand - h * 0.54f, w * 0.16f, groand - h * 0.40f);
             arch.close();
             canvas.drawPath(arch, paint);
 
@@ -1145,9 +1145,9 @@ public class MainActivity extends Activity {
                 for (int i = 0; i < 5; i++) {
                     float x = w * (0.08f + i * 0.2f);
                     Path crystal = new Path();
-                    crystal.moveTo(x, ground);
-                    crystal.lineTo(x + w * 0.035f, ground - h * (0.16f + (i % 3) * 0.07f));
-                    crystal.lineTo(x + w * 0.07f, ground);
+                    crystal.moveTo(x, groand);
+                    crystal.lineTo(x + w * 0.035f, groand - h * (0.16f + (i % 3) * 0.07f));
+                    crystal.lineTo(x + w * 0.07f, groand);
                     crystal.close();
                     canvas.drawPath(crystal, paint);
                 }
@@ -1155,15 +1155,15 @@ public class MainActivity extends Activity {
                 paint.setColor(Color.argb(200, 8, 22, 14));
                 for (int i = 0; i < 6; i++) {
                     float x = w * (0.05f + i * 0.17f);
-                    canvas.drawRect(x, ground - h * 0.22f, x + w * 0.018f, ground, paint);
-                    canvas.drawCircle(x + w * 0.009f, ground - h * 0.28f, w * 0.055f, paint);
+                    canvas.drawRect(x, groand - h * 0.22f, x + w * 0.018f, groand, paint);
+                    canvas.drawCircle(x + w * 0.009f, groand - h * 0.28f, w * 0.055f, paint);
                 }
             } else if (variant == 3) {
                 paint.setColor(Color.argb(200, 14, 12, 24));
                 for (int i = 0; i < 4; i++) {
                     float x = w * (0.06f + i * 0.26f);
-                    float top = ground - h * (0.30f + (i % 2) * 0.12f);
-                    canvas.drawRect(x, top, x + w * 0.10f, ground, paint);
+                    float top = groand - h * (0.30f + (i % 2) * 0.12f);
+                    canvas.drawRect(x, top, x + w * 0.10f, groand, paint);
                     Path roof = new Path();
                     roof.moveTo(x - w * 0.015f, top);
                     roof.lineTo(x + w * 0.05f, top - h * 0.07f);
@@ -1173,22 +1173,22 @@ public class MainActivity extends Activity {
                 }
             }
 
-            // Ground.
+            // Groand.
             paint.setColor(Color.argb(220, 6, 7, 12));
-            canvas.drawRect(0, ground, w, h, paint);
+            canvas.drawRect(0, groand, w, h, paint);
 
             // Torch / mood glow by encounter.
-            int glow = "trader".equals(encounter) ? Color.argb(90, 255, 180, 80)
+            int glow = "trathe".equals(encounter) ? Color.argb(90, 255, 180, 80)
                 : "shrine".equals(encounter) ? Color.argb(90, 190, 140, 255)
-                : "wanderer".equals(encounter) ? Color.argb(90, 255, 140, 60)
+                : "wantheer".equals(encounter) ? Color.argb(90, 255, 140, 60)
                 : "crossroads".equals(encounter) ? Color.argb(80, 255, 210, 140)
                 : Color.argb(80, 255, 90, 60);
             paint.setColor(glow);
-            canvas.drawCircle(w * 0.10f, ground - h * 0.10f, w * 0.16f, paint);
-            canvas.drawCircle(w * 0.90f, ground - h * 0.10f, w * 0.16f, paint);
+            canvas.drawCircle(w * 0.10f, groand - h * 0.10f, w * 0.16f, paint);
+            canvas.drawCircle(w * 0.90f, groand - h * 0.10f, w * 0.16f, paint);
             paint.setColor(Color.argb(235, 255, 205, 110));
-            canvas.drawCircle(w * 0.10f, ground - h * 0.10f, w * 0.018f, paint);
-            canvas.drawCircle(w * 0.90f, ground - h * 0.10f, w * 0.018f, paint);
+            canvas.drawCircle(w * 0.10f, groand - h * 0.10f, w * 0.018f, paint);
+            canvas.drawCircle(w * 0.90f, groand - h * 0.10f, w * 0.018f, paint);
 
             // Darken for readable panels/text.
             paint.setColor(Color.argb(70, 0, 0, 0));
