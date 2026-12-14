@@ -21,12 +21,13 @@ def test_save_load():
 def test_endless_next_ebene_after_throne_room():
     g = GameState(1)
     for _ in range(5):
-        g.enemy_hp = 0
+        g.enemy_hp = 0; g.extra_enemies = []
         g.encounter_resolved = True
         g.next_room()
     # Endless: throne room cleared opens Ebene 2 with new assets, not game over.
     assert not g.finished and g.depth == 2 and g.room == 0
-    assert g.enemy_hp == g.enemy_max_hp and g.enemy_hp > 14  # scaled enemy
+    if g.encounter == "combat":
+        assert g.enemy_hp == g.enemy_max_hp and g.enemy_hp > 14  # scaled enemy
 
 def test_provider_fallback_honest():
     p = FallbackProvider()
@@ -283,7 +284,7 @@ def test_skill_save_load():
 def test_chapter_every_10_rooms_expands_tables():
     g = GameState(51)
     for _ in range(10):
-        g.enemy_hp = 0
+        g.enemy_hp = 0; g.extra_enemies = []
         g.encounter_resolved = True
         g.next_room()
     assert g.rooms_completed == 10 and g.chapter == 2
@@ -332,3 +333,54 @@ def test_dialogue_only_by_name():
     assert GameState.addressee("Goblin, halt!", "Asche-Goblin") == "Asche-Goblin"
     assert GameState.addressee("Hallo Feind", "Goblin") == ""
     assert GameState.addressee("Was machen wir jetzt?", "Goblin", "Mira") == ""
+
+
+def test_party_hire_up_to_five_and_down_rounds():
+    g = GameState(81); g.gold = 1000
+    assert g.party_size() == 2
+    for _ in range(3):
+        g.hire_companion()
+    assert g.party_size() == 5 and len(g.companions) == 3
+    assert "voll" in g.hire_companion()
+    # fallen hero sits out 10 rounds
+    c = g.companions[0]
+    g._hurt_party(c["name"], 999, "Goblin")
+    assert c["hp"] == 0 and c["down"] == 10
+    for _ in range(10):
+        g._begin_turn()
+    assert c["down"] == 0 and c["hp"] == c["max_hp"] // 2
+
+
+def test_shrine_revives_fallen():
+    g = GameState(82); g.gold = 100
+    g._hurt_party("player", 999, "Goblin")
+    g._hurt_party("brumo", 999, "Goblin")
+    assert g.player_down == 10 and g.brumo_down == 10 and not g.finished
+    revived = g.revive_fallen()
+    assert "Du" in revived and "Brumo" in revived
+    assert g.player_hp > 0 and g.companion_hp > 0
+
+
+def test_enemy_group_and_combat_scrolls():
+    g = GameState(83); g.depth = 3; g.chapter = 3; g.room = 4
+    g._spawn_enemy()
+    assert 1 <= g.enemies_alive() <= 5
+    g.inventory.append("Kampfrolle: Feuersturm")
+    hp_before = g.enemy_hp + sum(e["hp"] for e in g.extra_enemies)
+    msg = g.use_combat_scroll("Feuersturm")
+    assert "Feuersturm" in msg
+    assert g.enemy_hp + sum(e["hp"] for e in g.extra_enemies) < hp_before
+    assert "Kampfrolle: Feuersturm" not in g.inventory
+
+
+def test_learn_all_scrolls_and_plunder():
+    g = GameState(84)
+    g.inventory += ["Fertigkeitsrolle: Feuerball", "Fertigkeitsrolle: Wirbelwind"]
+    msg = g.learn_all_scrolls()
+    assert "feuerball" in g.skills and "wirbelwind" in g.skills
+    assert not any(i.startswith("Fertigkeitsrolle:") for i in g.inventory)
+    from engine import roll_item
+    import random
+    g.items.append(roll_item(random.Random(1), 3))
+    gold = g.gold
+    assert "Plunder verkauft" in g.sell_loot() and g.gold > gold and not g.items

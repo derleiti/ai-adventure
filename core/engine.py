@@ -150,6 +150,27 @@ def item_text(item):
     return f"{item['name']} [{item['rarity']}, {stat}{special}]"
 
 
+# Party: start with hero + Brumo, hire companions up to 5 heroes total.
+COMPANION_POOL = [
+    {"name": "Fenn", "class": "Waldläufer", "hp": 22, "mana": 6, "dmg": (3, 9)},
+    {"name": "Sella", "class": "Klerikerin", "hp": 20, "mana": 10, "dmg": (2, 6)},
+    {"name": "Rok", "class": "Krieger", "hp": 34, "mana": 4, "dmg": (4, 11)},
+    {"name": "Nyx", "class": "Schattenmagierin", "hp": 18, "mana": 12, "dmg": (3, 10)},
+    {"name": "Tam", "class": "Barde", "hp": 21, "mana": 8, "dmg": (2, 7)},
+]
+MAX_PARTY = 5        # hero + Brumo + up to 3 hired companions
+MAX_ENEMIES = 5
+DOWN_ROUNDS = 10     # fallen heroes sit out 10 rounds or shrine revive
+
+# Combat scrolls: consumables, bought or looted, buff/damage/DoT, single+multi.
+COMBAT_SCROLLS = {
+    "Feuersturm": "Schaden an allen Gegnern.",
+    "Blitzschlag": "Schwerer Schaden an einem Gegner.",
+    "Giftwolke": "Gift über mehrere Runden an allen Gegnern.",
+    "Bärenmut": "Gruppe macht mehrere Runden mehr Schaden.",
+    "Heiliger Segen": "Heilt die ganze Gruppe.",
+}
+
 @dataclass
 class GameState:
     seed: int
@@ -206,6 +227,12 @@ class GameState:
     chapter_enemy_adj: str = ""
     chapter_loot_prefix: str = ""
     enemy_display_name: str = "Goblin"
+    companions: list = field(default_factory=list)      # hired, beyond Brumo
+    extra_enemies: list = field(default_factory=list)   # enemy group beyond primary
+    player_down: int = 0
+    brumo_down: int = 0
+    party_buff_turns: int = 0
+    last_loot: str = ""
 
     def __post_init__(self):
         self._rng = random.Random(self.seed)
@@ -308,6 +335,21 @@ class GameState:
         self.heal_cooldown = max(0, self.heal_cooldown - 1)
         for skill_id in list(self.skill_cooldowns):
             self.skill_cooldowns[skill_id] = max(0, self.skill_cooldowns[skill_id] - 1)
+        if self.party_buff_turns > 0:
+            self.party_buff_turns -= 1
+        if self.player_down > 0:
+            self.player_down -= 1
+            if self.player_down == 0 and self.player_hp <= 0:
+                self.player_hp = self.player_max_hp // 2
+        if self.brumo_down > 0:
+            self.brumo_down -= 1
+            if self.brumo_down == 0 and self.companion_hp <= 0:
+                self.companion_hp = self.companion_max_hp // 2
+        for c in self.companions:
+            if c.get("down", 0) > 0:
+                c["down"] -= 1
+                if c["down"] == 0 and c["hp"] <= 0:
+                    c["hp"] = c["max_hp"] // 2
         regen = 2 if self.has_special("Manafluss") else 1
         self.player_mana = min(self.player_max_mana, self.player_mana + regen)
         self.companion_mana = min(self.companion_max_mana, self.companion_mana + regen)
@@ -348,6 +390,16 @@ class GameState:
                 self.log.append(msg); return msg
         msg = "Brumo: Keine Fertigkeitsrolle im Inventar. Gegner droppen sie, Spetzl."
         self.log.append(msg); return msg
+
+    def learn_all_scrolls(self):
+        """Consume every skill scroll in the inventory and learn them all."""
+        msgs = []
+        while any(i.startswith("Fertigkeitsrolle:") for i in self.inventory):
+            msgs.append(self.learn_scroll())
+        if not msgs:
+            msg = "Brumo: Keine Fertigkeitsrollen im Inventar, Spetzl."
+            self.log.append(msg); return msg
+        return " ".join(msgs)
 
     def _skill_hit(self, skill_id, ac_mod, dmg_lo, dmg_hi):
         roll = self.roll_d20()
@@ -509,52 +561,286 @@ class GameState:
             msg += " Vampir heilt dich um 1 HP."
         self.log.append(msg); return msg
 
+    # --- party & enemy groups ---
+    def party_size(self):
+        return 2 + len(self.companions)  # hero + Brumo + hired
+
+    def hire_cost(self):
+        return 80 + 40 * len(self.companions)
+
+    def hire_companion(self):
+        if self.party_size() >= MAX_PARTY:
+            msg = f"Brumo: Gruppe voll ({MAX_PARTY} Helden), Spetzl."
+            self.log.append(msg); return msg
+        cost = self.hire_cost()
+        if self.gold < cost:
+            msg = f"Anheuern kostet {cost} Gold, du hast {self.gold}."
+            self.log.append(msg); return msg
+        hired = {c["name"] for c in self.companions}
+        cand = next((c for c in COMPANION_POOL if c["name"] not in hired), None)
+        if cand is None:
+            msg = "Brumo: Niemand mehr anzuheuern."
+            self.log.append(msg); return msg
+        self.gold -= cost
+        self.companions.append({
+            "name": cand["name"], "class": cand["class"],
+            "hp": cand["hp"], "max_hp": cand["hp"],
+            "mana": cand["mana"], "max_mana": cand["mana"],
+            "dmg_lo": cand["dmg"][0], "dmg_hi": cand["dmg"][1], "down": 0})
+        msg = (f"🎉 {cand['name']} die/der {cand['class']} schließt sich an "
+               f"für {cost} Gold! Gruppe jetzt {self.party_size()}/{MAX_PARTY}.")
+        self.log.append(msg); return msg
+
+    def revive_fallen(self):
+        """Prayer shrine: lost heroes come back immediately."""
+        revived = []
+        if self.player_hp <= 0 or self.player_down > 0:
+            self.player_hp = self.player_max_hp // 2; self.player_down = 0
+            revived.append("Du")
+        if self.companion_hp <= 0 or self.brumo_down > 0:
+            self.companion_hp = self.companion_max_hp // 2; self.brumo_down = 0
+            revived.append("Brumo")
+        for c in self.companions:
+            if c["hp"] <= 0 or c.get("down", 0) > 0:
+                c["hp"] = c["max_hp"] // 2; c["down"] = 0
+                revived.append(c["name"])
+        return revived
+
+    def enemies_alive(self):
+        n = 1 if self.enemy_hp > 0 else 0
+        return n + sum(1 for e in self.extra_enemies if e["hp"] > 0)
+
+    def enemy_group_text(self):
+        parts = [f"{self.enemy_display_name} HP {self.enemy_hp}/{self.enemy_max_hp}"]
+        parts += [f"{e['name']} HP {e['hp']}/{e['max_hp']}"
+                  for e in self.extra_enemies if e["hp"] > 0]
+        return " · ".join(parts)
+
+    def party_text(self):
+        parts = [f"Du HP {self.player_hp}/{self.player_max_hp}"
+                 + (f" (gefallen, noch {self.player_down} Runden)" if self.player_down else ""),
+                 f"Brumo HP {self.companion_hp}/{self.companion_max_hp}"
+                 + (f" (gefallen, noch {self.brumo_down} Runden)" if self.brumo_down else "")]
+        for c in self.companions:
+            parts.append(f"{c['name']} ({c['class']}) HP {c['hp']}/{c['max_hp']}"
+                         + (f" (gefallen, noch {c['down']} Runden)" if c.get("down") else ""))
+        return " · ".join(parts)
+
+    def _promote_enemy(self):
+        """Primary dead but group alive: next enemy steps forward."""
+        if self.enemy_hp > 0:
+            return ""
+        alive = [e for e in self.extra_enemies if e["hp"] > 0]
+        if not alive:
+            return ""
+        nxt = alive[0]
+        self.extra_enemies.remove(nxt)
+        self.enemy_type = nxt["type"]
+        self.enemy_display_name = nxt["name"]
+        self.enemy_hp = nxt["hp"]; self.enemy_max_hp = nxt["max_hp"]
+        self.enemy_poison_turns = nxt.get("poison", 0)
+        return f" {nxt['name']} tritt vor! Noch {self.enemies_alive()} Gegner."
+
+    def use_combat_scroll(self, name):
+        item = f"Kampfrolle: {name}"
+        if item not in self.inventory:
+            msg = f"Brumo: Keine Kampfrolle {name} im Inventar."
+            self.log.append(msg); return msg
+        self.inventory.remove(item)
+        depth = self.depth
+        if name == "Feuersturm":
+            dmg = self._rng.randint(6, 12) + depth
+            self.enemy_hp = max(0, self.enemy_hp - dmg)
+            for e in self.extra_enemies:
+                e["hp"] = max(0, e["hp"] - dmg)
+            msg = f"📜🔥 Feuersturm: {dmg} Schaden an allen Gegnern! {self.enemy_group_text()}"
+        elif name == "Blitzschlag":
+            dmg = self._rng.randint(12, 22) + depth
+            self.enemy_hp = max(0, self.enemy_hp - dmg)
+            msg = f"📜⚡ Blitzschlag: {dmg} Schaden an {self.enemy_display_name} (HP {self.enemy_hp})."
+        elif name == "Giftwolke":
+            self.enemy_poison_turns = max(self.enemy_poison_turns, 3)
+            for e in self.extra_enemies:
+                e["poison"] = max(e.get("poison", 0), 3)
+            msg = "📜☠ Giftwolke: alle Gegner vergiftet für 3 Runden."
+        elif name == "Bärenmut":
+            self.party_buff_turns = 3
+            msg = "📜🐻 Bärenmut: Gruppe macht 3 Runden lang mehr Schaden."
+        elif name == "Heiliger Segen":
+            heal = 10 + depth * 2
+            if self.player_hp > 0:
+                self.player_hp = min(self.player_max_hp, self.player_hp + heal)
+            if self.companion_hp > 0:
+                self.companion_hp = min(self.companion_max_hp, self.companion_hp + heal)
+            for c in self.companions:
+                if c["hp"] > 0:
+                    c["hp"] = min(c["max_hp"], c["hp"] + heal)
+            msg = f"📜✨ Heiliger Segen: Gruppe heilt {heal} HP."
+        else:
+            msg = f"Brumo: Kampfrolle {name} ist unleserlich."
+        msg += self._promote_enemy()
+        self.log.append(msg); return msg
+
+    def combat_scrolls(self):
+        return [i.split(": ", 1)[1] for i in self.inventory
+                if i.startswith("Kampfrolle:")]
+
+
     def companion_turn(self):
+        """Automatic party turn: every companion acts individually."""
         if self.finished:
             msg = "Das Abenteuer ist beendet."
-        elif self.companion_hp <= 0 or self.enemy_hp <= 0:
-            msg = "Brumo hält Wache."
-        else:
-            roll, dmg = self._attack(self.enemy_ac() - 1, (2, 7))
+            self.log.append(msg); return msg
+        if self.enemies_alive() == 0:
+            msg = "Die Gruppe hält Wache."
+            self.log.append(msg); return msg
+        buff = 3 if self.party_buff_turns > 0 else 0
+        lines = []
+        # Brumo: heal if hero critical, else attack.
+        if self.companion_hp > 0 and self.brumo_down == 0:
+            if self.player_hp > 0 and self.player_hp <= self.player_max_hp // 3 \
+                    and self.companion_mana >= 3 and self.heal_cooldown == 0:
+                lines.append(self.companion_heal_spell())
+            else:
+                roll, dmg = self._attack(self.enemy_ac() - 1, (2 + buff, 7 + buff))
+                self.enemy_hp = max(0, self.enemy_hp - dmg)
+                lines.append(f"Brumo würfelt {roll}" + (
+                    f", stürmt vor und trifft für {dmg}. Gegner HP: {self.enemy_hp}"
+                    if dmg else " und stolpert über seine Tatzen."))
+        elif self.brumo_down > 0:
+            lines.append(f"Brumo ist gefallen (noch {self.brumo_down} Runden).")
+        # Hired companions, each with own class behaviour.
+        for c in self.companions:
+            if c["hp"] <= 0 or c.get("down", 0) > 0:
+                lines.append(f"{c['name']} ist gefallen (noch {c.get('down', 0)} Runden).")
+                continue
+            if self.enemies_alive() == 0:
+                break
+            if c["class"] == "Klerikerin" and c["mana"] >= 3:
+                wounded = [x for x in self.companions if 0 < x["hp"] <= x["max_hp"] // 2]
+                if self.player_hp > 0 and self.player_hp <= self.player_max_hp // 2:
+                    c["mana"] -= 3
+                    heal = self._rng.randint(6, 11)
+                    self.player_hp = min(self.player_max_hp, self.player_hp + heal)
+                    lines.append(f"Sella wirkt Heiliges Licht auf dich (+{heal} HP).")
+                    continue
+                if wounded:
+                    c["mana"] -= 3
+                    heal = self._rng.randint(6, 11)
+                    wounded[0]["hp"] = min(wounded[0]["max_hp"], wounded[0]["hp"] + heal)
+                    lines.append(f"Sella heilt {wounded[0]['name']} (+{heal} HP).")
+                    continue
+            if c["class"] == "Barde" and self.party_buff_turns == 0 and c["mana"] >= 2:
+                c["mana"] -= 2
+                self.party_buff_turns = 2
+                lines.append(f"{c['name']} spielt ein Kampflied: Gruppe macht mehr Schaden!")
+                continue
+            ac_mod = -2 if c["class"] in ("Waldläufer", "Schattenmagierin") else 0
+            roll, dmg = self._attack(self.enemy_ac() + ac_mod,
+                                     (c["dmg_lo"] + buff, c["dmg_hi"] + buff))
+            if dmg and c["class"] == "Waldläufer" and roll >= 18:
+                dmg += 4
+                lines.append(f"{c['name']} landet einen gezielten Schuss für {dmg}!")
+            elif dmg:
+                verb = {"Krieger": "schlägt zu", "Schattenmagierin": "wirkt Schattenblitz",
+                        "Waldläufer": "schießt", "Barde": "sticht zu",
+                        "Klerikerin": "schlägt mit dem Streitkolben"}.get(c["class"], "greift an")
+                lines.append(f"{c['name']} {verb} für {dmg}.")
+            else:
+                lines.append(f"{c['name']} verfehlt.")
             self.enemy_hp = max(0, self.enemy_hp - dmg)
-            msg = f"Brumo würfelt {roll}" + (
-                f", stürmt vor und trifft für {dmg}. Gegner HP: {self.enemy_hp}"
-                if dmg else " und stolpert über seine Tatzen.")
+            lines.append(self._promote_enemy().strip()) if self.enemy_hp <= 0 else None
+        lines = [l for l in lines if l]
+        msg = " ".join(lines) if lines else "Die Gruppe hält Wache."
         self.log.append(msg); return msg
 
     def enemy_turn(self):
         if self.finished:
             msg = "Das Abenteuer ist beendet."
-        elif self.enemy_hp <= 0:
+            self.log.append(msg); return msg
+        if self.enemies_alive() == 0:
             msg = self.claim_loot()
-        elif self.enemy_stunned:
-            self.enemy_stunned = False
-            msg = f"{ENEMY_TYPES[self.enemy_type]['name']} ist betäubt und setzt aus."
-            msg += self._status_tick()
-        else:
-            base = ENEMY_TYPES[self.enemy_type]["dmg"]
+            self.log.append(msg); return msg
+        lines = []
+        # Primary enemy (stun/slow/angry apply to it).
+        attackers = []
+        if self.enemy_hp > 0:
+            if self.enemy_stunned:
+                self.enemy_stunned = False
+                lines.append(f"{self.enemy_display_name} ist betäubt und setzt aus.")
+            else:
+                attackers.append((self.enemy_display_name, self.enemy_type, True))
+        for e in self.extra_enemies:
+            if e["hp"] > 0:
+                attackers.append((e["name"], e["type"], False))
+        for name, etype, is_primary in attackers:
+            if self._party_all_down():
+                break
+            base = ENEMY_TYPES[etype]["dmg"]
             dmg_range = (base[0] + self.enemy_dmg_bonus, base[1] + self.enemy_dmg_bonus)
             atk_bonus = min(6, self.depth - 1)
-            roll, dmg = self._attack(self.player_ac() - atk_bonus, dmg_range)
-            if dmg and self.enemy_angry: dmg += 2
-            if dmg and self.enemy_slowed:
-                dmg = max(1, dmg - 3)
-                self.enemy_slowed = False
-            if dmg and self.guarding:
-                dmg = max(1, dmg // 2)
-                self.guarding = False
-            self.player_hp = max(0, self.player_hp - dmg)
-            msg = f"{ENEMY_TYPES[self.enemy_type]['name']} würfelt {roll} (gegen deine RK {self.player_ac()})" + (
-                f" und trifft dich für {dmg}. Deine HP: {self.player_hp}" if dmg else " und verfehlt dich.")
-            if dmg and self.has_special("Dornen") and self.enemy_hp > 0:
+            target = self._random_party_target()
+            if target is None:
+                break
+            ac = self.player_ac() if target == "player" else 11
+            roll, dmg = self._attack(ac - atk_bonus, dmg_range)
+            if dmg and is_primary and self.enemy_angry:
+                dmg += 2
+            if dmg and is_primary and self.enemy_slowed:
+                dmg = max(1, dmg - 3); self.enemy_slowed = False
+            if dmg and target == "player" and self.guarding:
+                dmg = max(1, dmg // 2); self.guarding = False
+            if not dmg:
+                lines.append(f"{name} würfelt {roll} und verfehlt.")
+                continue
+            lines.append(self._hurt_party(target, dmg, name))
+            if dmg and target == "player" and self.has_special("Dornen") and is_primary \
+                    and self.enemy_hp > 0:
                 self.enemy_hp = max(0, self.enemy_hp - 2)
-                msg += f" Dornen werfen 2 Schaden zurück. Gegner HP: {self.enemy_hp}."
-            if self.player_hp <= 0:
-                self.finished = True
-                msg += (" Du fällst. Brumo zieht dich heraus. Durchlauf beendet – "
-                        "neuer Durchlauf, neue Assets, neues Glück.")
-            msg += self._status_tick()
+                lines.append(f"Dornen werfen 2 Schaden zurück. Gegner HP: {self.enemy_hp}.")
+        msg = " ".join(lines)
+        msg += self._status_tick()
+        if self._party_all_down():
+            self.finished = True
+            msg += (" Die ganze Gruppe ist gefallen. Durchlauf beendet – "
+                    "neuer Durchlauf, neue Assets, neues Glück.")
         self.log.append(msg); return msg
+
+    def _party_all_down(self):
+        return (self.player_hp <= 0 and self.companion_hp <= 0
+                and all(c["hp"] <= 0 for c in self.companions))
+
+    def _random_party_target(self):
+        targets = []
+        if self.player_hp > 0: targets.append("player")
+        if self.companion_hp > 0: targets.append("brumo")
+        targets += [c["name"] for c in self.companions if c["hp"] > 0]
+        return self._rng.choice(targets) if targets else None
+
+    def _hurt_party(self, target, dmg, attacker):
+        """Fallen heroes sit out 10 rounds; shrine revives instantly."""
+        if target == "player":
+            self.player_hp = max(0, self.player_hp - dmg)
+            line = f"{attacker} trifft dich für {dmg}. Deine HP: {self.player_hp}."
+            if self.player_hp <= 0 and self.player_down == 0:
+                self.player_down = DOWN_ROUNDS
+                line += (f" Du fällst! {DOWN_ROUNDS} Runden aussetzen – "
+                         "oder ein Betschrein belebt dich wieder.")
+            return line
+        if target == "brumo":
+            self.companion_hp = max(0, self.companion_hp - dmg)
+            line = f"{attacker} trifft Brumo für {dmg}. Brumo HP: {self.companion_hp}."
+            if self.companion_hp <= 0 and self.brumo_down == 0:
+                self.brumo_down = DOWN_ROUNDS
+                line += f" Brumo fällt! {DOWN_ROUNDS} Runden aussetzen oder Betschrein."
+            return line
+        c = next(x for x in self.companions if x["name"] == target)
+        c["hp"] = max(0, c["hp"] - dmg)
+        line = f"{attacker} trifft {target} für {dmg}. {target} HP: {c['hp']}."
+        if c["hp"] <= 0 and c.get("down", 0) == 0:
+            c["down"] = DOWN_ROUNDS
+            line += f" {target} fällt! {DOWN_ROUNDS} Runden aussetzen oder Betschrein."
+        return line
 
     def _status_tick(self):
         notes = ""
@@ -563,6 +849,13 @@ class GameState:
             poison = 3 + self.depth
             self.enemy_hp = max(0, self.enemy_hp - poison)
             notes += f" Gift wirkt: -{poison} HP beim Gegner (HP {self.enemy_hp})."
+        for e in self.extra_enemies:
+            if e.get("poison", 0) > 0 and e["hp"] > 0:
+                e["poison"] -= 1
+                poison = 3 + self.depth
+                e["hp"] = max(0, e["hp"] - poison)
+                notes += f" Gift wirkt bei {e['name']}: -{poison} HP (HP {e['hp']})."
+        notes += self._promote_enemy()
         if self.stone_skin_turns > 0:
             self.stone_skin_turns -= 1
         if self.flame_blade_turns > 0:
@@ -587,8 +880,8 @@ class GameState:
         if current is None or item["power"] > current["power"]:
             old = self._equip(item)
             note = f" Direkt ausgerüstet statt {old['name']}." if old else " Direkt ausgerüstet."
-            if old and old["power"] > 0:
-                self.items.append(old)
+            if old:
+                self.items.append(old)  # replaced gear becomes plunder
             return f"{item_text(item)}.{note}"
         self.items.append(item)
         return f"{item_text(item)} (im Loot-Beutel, Wert {item['value']} Gold)."
@@ -617,7 +910,13 @@ class GameState:
             self.inventory.append(scroll)
             known = " (Level steigt beim Lesen)" if skill_id in self.skills else " (neue Fertigkeit!)"
             parts.append(f"📜 {scroll}{known}")
-        return "Loot: " + " · ".join(parts)
+        if self._rng.randint(1, 100) <= 25:
+            scroll = self._rng.choice(list(COMBAT_SCROLLS))
+            self.inventory.append(f"Kampfrolle: {scroll}")
+            parts.append(f"📜 Kampfrolle: {scroll} ({COMBAT_SCROLLS[scroll]})")
+        loot = "Loot: " + " · ".join(parts)
+        self.last_loot = loot
+        return loot
 
     def claim_loot(self):
         if self.loot_claimed:
@@ -625,7 +924,8 @@ class GameState:
         self.loot_claimed = True
         self.kills += 1
         boss = self.room >= len(ROOMS) - 1
-        msg = f"Gegner besiegt! {self.roll_loot('kill', boss=boss)}"
+        msg = f"Gegnergruppe besiegt! {self.roll_loot('kill', boss=boss)}"
+        self.last_loot = msg
         if self.has_special("Honigsegen"):
             heal = min(4, self.player_max_hp - self.player_hp)
             if heal > 0:
@@ -644,8 +944,8 @@ class GameState:
             if current is None or best["power"] > current["power"]:
                 self.items.remove(best)
                 old = self._equip(best)
-                if old and old["power"] > 0:
-                    self.items.append(old)
+                if old:
+                    self.items.append(old)  # worse gear becomes plunder
                 equipped.append(item_text(best))
         msg = ("Ausgerüstet: " + "; ".join(equipped)) if equipped else \
             "Brumo: Nichts Besseres im Loot-Beutel, Spetzl."
@@ -653,13 +953,13 @@ class GameState:
 
     def sell_loot(self):
         if not self.items:
-            msg = "Brumo: Loot-Beutel leer. Erst Gegner looten, dann verkaufen."
+            msg = "Brumo: Kein Plunder da. Erst Gegner looten, dann verkaufen."
         else:
             total = sum(i["value"] for i in self.items)
             count = len(self.items)
             self.items = []
             self.gold += total
-            msg = (f"Brumo feilscht wie ein Profi: {count} Item(s) verkauft für "
+            msg = (f"Plunder verkauft: {count} Item(s) für "
                    f"{total} Gold. Gold jetzt: {self.gold}.")
         self.log.append(msg); return msg
 
@@ -672,7 +972,7 @@ class GameState:
                 f"(nächstes Kapitel in {10 - self.rooms_completed % 10}). "
                 + self.skills_text() + f" Ebene {self.depth}, Gold {self.gold}, Ruf {self.reputation}, "
                 f"Siege {self.kills}. Ausrüstung: {eq}. "
-                f"Inventar: {self.inventory}. Loot-Beutel: {bag}.")
+                f"Gruppe: {self.party_text()}. Inventar: {self.inventory}. Plunder: {bag}.")
 
     def _spawn_room(self):
         """Roll what this room holds. Boss room is always combat."""
@@ -703,7 +1003,7 @@ class GameState:
                       "„Heiltrank 15, Manatrank 12, ein ausgewürfeltes Item 60 Gold. "
                       "Oder verkauf mir deinen Loot, Held.“",
             "shrine": "Ein alter Schrein. Schreinwächterin Luma nickt dir zu. "
-                      "„Bete, opfere 20 Gold – oder zieh weiter.“",
+                      "„Bete am Betschrein – Gefallene kommen zurück. Oder opfere 20 Gold.“",
             "wanderer": "Jorin der Wanderer teilt sein Feuer. "
                         "„Setz dich. Ich kenne Geschichten über diese Ebene.“",
         }.get(self.encounter, "")
@@ -743,6 +1043,16 @@ class GameState:
                 msg = self._buy(15, "Heiltrank")
             elif "manatrank" in a:
                 msg = self._buy(12, "Manatrank")
+            elif "anheuer" in a or "gefährte" in a or "gefaehrte" in a:
+                msg = self.hire_companion()
+            elif "kampfrolle" in a:
+                if self.gold < 50:
+                    msg = f"Mira: „Kampfrolle kostet 50 Gold, du hast {self.gold}.“"
+                else:
+                    self.gold -= 50
+                    scroll = self._rng.choice(list(COMBAT_SCROLLS))
+                    self.inventory.append(f"Kampfrolle: {scroll}")
+                    msg = f"Mira verkauft: 📜 Kampfrolle: {scroll} ({COMBAT_SCROLLS[scroll]})"
             elif "rolle" in a or "fertigkeit" in a or "skill" in a:
                 if self.gold < 80:
                     msg = f"Mira: „Fertigkeitsrolle kostet 80 Gold, du hast {self.gold}.“"
@@ -769,24 +1079,30 @@ class GameState:
                     msg = f"Luma: „20 Gold Opfer, du hast {self.gold}. Beten ist frei.“"
                 else:
                     self.gold -= 20
+                    revived = self.revive_fallen()
                     self.player_hp = self.player_max_hp
                     self.companion_hp = self.companion_max_hp
+                    for c in self.companions:
+                        c["hp"] = c["max_hp"]
                     self.reputation += 1
                     self.encounter_resolved = True
-                    msg = "Opfer angenommen: Gruppe voll geheilt, Ruf +1. Luma lächelt."
+                    msg = ("Opfer angenommen: Gruppe voll geheilt, Ruf +1. Luma lächelt." + (f" Wiederbelebt: {revived}." if revived else ""))
             elif "bet" in a:
+                revived = self.revive_fallen()
                 heal = min(8, self.player_max_hp - self.player_hp)
                 self.player_hp += heal
                 self.player_mana = self.player_max_mana
                 self.companion_mana = self.companion_max_mana
                 self.encounter_resolved = True
-                msg = f"Gebet: +{heal} HP, Mana für dich und Brumo voll."
+                msg = (f"Betschrein: +{heal} HP, Mana voll." + (f" Verlorene Helden wiederbelebt: {revived}!" if revived else ""))
             else:
                 msg = "Luma: „Beten, opfern oder gehen.“"
         elif self.encounter == "wanderer":
             if "gehen" in a or "verlassen" in a or "beenden" in a:
                 self.encounter_resolved = True
                 msg = "Jorin: „Pass auf dich und den Bären auf.“ Dialog beendet."
+            elif "anheuer" in a or "mitkommen" in a or "gefährte" in a:
+                msg = self.hire_companion()
             elif "red" in a or "geschichte" in a or "erzähl" in a:
                 roll = self.roll_d20() + self.luck_bonus()
                 if roll >= 12 and "Heiltrank" not in self.inventory:
@@ -830,17 +1146,37 @@ class GameState:
         self.enemy_neutral = False
         self.enemy_angry = False
         self.loot_claimed = False
+        # Enemy group: grows with depth/chapter/room, up to 5. Boss gets minions.
+        boss_room = self.room >= len(ROOMS) - 1
+        if boss_room:
+            count = min(MAX_ENEMIES, 1 + (self.chapter - 1) + (1 if self.depth > 1 else 0))
+        else:
+            count = 1 + self._rng.randint(0, min(2, self.depth - 1 + self.chapter - 1))
+            if self.room >= 3 and self._rng.randint(1, 100) <= 35:
+                count += 1
+            count = min(MAX_ENEMIES, count)
+        self.extra_enemies = []
+        minion_types = ["goblin", "skeleton", "spider", "cultist"]
+        for i in range(count - 1):
+            mtype = self._rng.choice(minion_types)
+            mbase = ENEMY_TYPES[mtype]
+            mhp = mbase["hp"] + (self.depth - 1) * 4 + (self.chapter - 1) * 3
+            mname = (f"{self.chapter_enemy_adj}-{mbase['name']}"
+                     if self.chapter > 1 and self.chapter_enemy_adj else mbase["name"])
+            self.extra_enemies.append({
+                "type": mtype, "name": f"{mname} {i + 2}", "hp": mhp,
+                "max_hp": mhp, "poison": 0})
 
     def next_room(self):
         if self.finished:
             msg = "Das Abenteuer ist beendet. Starte einen neuen Durchlauf."
-        elif self.encounter == "combat" and self.enemy_hp > 0 and not self.enemy_neutral:
+        elif self.encounter == "combat" and self.enemies_alive() > 0 and not self.enemy_neutral:
             msg = "Der Gegner lebt noch. Erst kämpfen oder verhandeln, dann weiter."
         elif self.encounter != "combat" and not self.encounter_resolved:
             msg = "Brumo: Erst hier entscheiden oder den Dialog beenden, dann weiter."
         else:
             prefix = ""
-            if self.enemy_hp <= 0 and not self.loot_claimed:
+            if self.enemies_alive() == 0 and not self.loot_claimed and self.encounter == "combat":
                 prefix = self.claim_loot() + " "
             self.rooms_completed += 1
             if self.rooms_completed % 10 == 0:
@@ -862,14 +1198,14 @@ class GameState:
                        f"Ihr steigt hinab: Ebene {self.depth} – {theme}. {flavour} "
                        f"Du heilst {heal} HP, Brumo ist wieder fit. "
                        f"Neue Gegner, neuer Loot. {ROOMS[0][0]}: "
-                       + (f"Gegner {self.enemy_display_name} HP {self.enemy_hp}."
+                       + (f"Gegnergruppe: {self.enemy_group_text()}."
                           if self.encounter == "combat" else self.encounter_text()))
             else:
                 self.room += 1
                 self._spawn_room()
                 msg = (prefix + f"Ebene {self.depth}, Raum {self.room+1}: {ROOMS[self.room][0]}. "
                        f"{ROOMS[self.room][1]} "
-                       + (f"Gegner: {self.enemy_display_name} HP {self.enemy_hp}"
+                       + (f"Gegnergruppe: {self.enemy_group_text()}"
                           if self.encounter == "combat" else self.encounter_text()))
                 if self.room == 3 and "Knochenschlüssel" in self.inventory:
                     self.inventory.remove("Knochenschlüssel")
@@ -927,6 +1263,15 @@ class GameState:
             msg = ("Brumo: Schadenszahlen aus dem Dialog zählen nicht, Spetzl. "
                    "Nur Fertigkeiten wie Angriff machen Schaden am Gegner.")
             self.log.append(msg); return msg
+        if "kampfrolle" in t:
+            for name in COMBAT_SCROLLS:
+                if name.lower() in t:
+                    return self.use_combat_scroll(name)
+            scrolls = self.combat_scrolls()
+            return ("Brumo: Kampfrollen im Inventar: " + str(scrolls)
+                    if scrolls else "Brumo: Keine Kampfrollen. Gegner und Mira haben welche.")
+        if "alle" in t and "rolle" in t:
+            return self.learn_all_scrolls()
         if "rolle" in t and any(w in t for w in ("lern", "les", "öffne", "benutz")):
             return self.learn_scroll()
         if any(w in t for w in ("fertigkeiten", "skills", "fähigkeiten")):

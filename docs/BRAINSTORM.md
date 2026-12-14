@@ -115,3 +115,12 @@ umfangreiches Fähigkeitensystem statt immer nur rostiges Schwert.
   Kapitel-Belohnung (Truhe + garantierte Fertigkeitsrolle) und ein neues
   Interface-Bild: Palette und Silhouetten (Bogen/Kristalle/Bäume/Türme)
   der Umgebung wechseln sichtbar. Fortschritt x/10 steht oben im Interface.
+- **Slice 2.0 Gruppen & Inventar:** Start nur Held + Brumo, Gefährten
+  anheuern (Mira/Jorin) bis 5 Helden, Gegnergruppen bis 5. Gefallene
+  setzen 10 Runden aus, Betschrein belebt Verlorene sofort wieder.
+  Nach jedem Kampf Loot-Übersicht; Plunder verkaufen, beste Ausrüstung
+  anlegen (Abgelegtes wird Plunder), alle Fertigkeitsrollen auf einmal
+  lernen. Heil-/Manatrank nur im Inventar, nicht in der Skill-Leiste.
+  Kampfrollen (Feuersturm, Blitzschlag, Giftwolke, Bärenmut, Heiliger
+  Segen) als Dropdown im Inventar und als Chips nach den Skills;
+  Gefährten handeln im Automatik-Modus individuell nach Klasse.

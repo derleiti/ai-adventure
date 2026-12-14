@@ -126,7 +126,7 @@ public class MainActivity extends Activity {
         content.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
 
         // Scrollable unified skill bar: attack is one skill among many.
-        TextView skillLabel = text("Fertigkeiten · wischen zum Scrollen · lange drücken: Beschreibung",
+        TextView skillLabel = text("Fertigkeiten, dann Kampfrollen · wischen · lange drücken: Beschreibung",
             12, Color.rgb(220, 225, 235));
         content.addView(skillLabel);
         HorizontalScrollView skillScroll = new HorizontalScrollView(this);
@@ -335,9 +335,9 @@ public class MainActivity extends Activity {
             .setPositiveButton("Schließen", null)
             .create();
         LinearLayout buttons = row();
-        buttons.addView(actionButton("Ausrüsten", true,
+        buttons.addView(actionButton("Beste Ausrüstung", true,
             v -> { append(game.equipBest()); view.setText(game.inventoryText()); afterTurn(); }));
-        buttons.addView(actionButton("Loot verkaufen", true,
+        buttons.addView(actionButton("Plunder verkaufen", true,
             v -> { append(game.sellLoot()); view.setText(game.inventoryText()); afterTurn(); }));
         form.addView(buttons);
         LinearLayout buttons2 = row();
@@ -347,12 +347,61 @@ public class MainActivity extends Activity {
             v -> { append(game.useManaPotion()); view.setText(game.inventoryText()); afterTurn(); }));
         form.addView(buttons2);
         LinearLayout buttons3 = row();
-        buttons3.addView(actionButton("📜 Rolle lernen", true,
-            v -> { append(game.learnScroll()); view.setText(game.inventoryText()); afterTurn(); }));
-        buttons3.addView(actionButton("📜 Fertigkeiten", true,
-            v -> view.setText(game.skillsText())));
+        buttons3.addView(actionButton("📜 Alle Rollen lernen", true,
+            v -> { append(game.learnAllScrolls()); view.setText(game.inventoryText()); afterTurn(); }));
+        buttons3.addView(actionButton("📜 Kampfrollen ▾", true,
+            v -> showCombatScrollDropdown(view)));
         form.addView(buttons3);
+        LinearLayout buttons4 = row();
+        buttons4.addView(actionButton("📜 Fertigkeiten", true,
+            v -> view.setText(game.skillsText())));
+        buttons4.addView(actionButton("🎒 Inventar-Text", true,
+            v -> view.setText(game.inventoryText())));
+        form.addView(buttons4);
         dialog.show();
+    }
+
+    /** Dropdown of bought/looted combat scrolls from the inventory. */
+    private void showCombatScrollDropdown(TextView inventoryView) {
+        java.util.List<String> scrolls = game.combatScrolls();
+        if (scrolls.isEmpty()) {
+            append("Brumo: Keine Kampfrollen im Inventar. Gegner droppen sie, "
+                + "Mira verkauft sie für 50 Gold.");
+            afterTurn();
+            return;
+        }
+        String[] labels = new String[scrolls.size()];
+        for (int i = 0; i < scrolls.size(); i++)
+            labels[i] = "📜 " + scrolls.get(i) + " – "
+                + GameState.combatScrollDesc(scrolls.get(i));
+        new AlertDialog.Builder(this)
+            .setTitle("Kampfrolle wählen")
+            .setItems(labels, (d, which) -> {
+                append(game.useCombatScroll(scrolls.get(which)));
+                if ("combat".equals(game.encounter) && game.enemiesAlive() == 0
+                        && !game.lootClaimed) {
+                    append(game.enemyTurn());
+                    showLootOverview();
+                }
+                if (inventoryView != null)
+                    inventoryView.setText(game.inventoryText());
+                afterTurn();
+            })
+            .setNegativeButton("Abbrechen", null)
+            .show();
+    }
+
+    /** After every fight: overview of the looted items. */
+    private void showLootOverview() {
+        if (game.lastLoot == null || game.lastLoot.isEmpty()) return;
+        new AlertDialog.Builder(this)
+            .setTitle("🎒 Loot-Übersicht")
+            .setMessage(game.lastLoot
+                + "\n\nPlunder im Inventar verkaufen, beste Ausrüstung anlegen, "
+                + "Rollen lernen – alles im Inventar-Fenster.")
+            .setPositiveButton("Inventar öffnen", (d, w) -> showInventory())
+            .setNegativeButton("Weiter", null)
+            .show();
     }
 
     // --- contextual actions ---
@@ -365,7 +414,7 @@ public class MainActivity extends Activity {
             return;
         }
         if ("combat".equals(game.encounter)) {
-            boolean fighting = game.enemyHp > 0 && !game.enemyNeutral;
+            boolean fighting = game.enemiesAlive() > 0 && !game.enemyNeutral;
             if (fighting) {
                 actionArea.addView(actionRow(
                     actionButton("🎒 Inventar", true, v -> showInventory()),
@@ -376,8 +425,7 @@ public class MainActivity extends Activity {
                         v -> goNextRoom()),
                     actionButton("🎒 Inventar", true, v -> showInventory())));
                 actionArea.addView(actionRow(
-                    actionButton("🧪 Heiltrank", true,
-                        v -> { append(game.usePotion()); afterTurn(); }),
+                    actionButton("🎒 Tränke im Inventar", true, v -> showInventory()),
                     actionButton("Neuer Durchlauf", true, v -> newGame())));
             }
             return;
@@ -413,18 +461,23 @@ public class MainActivity extends Activity {
                     actionButton("🎲 Item · 60 Gold", true,
                         v -> { append(game.encounterAction("item")); afterTurn(); })));
                 actionArea.addView(actionRow(
-                    actionButton("Loot verkaufen", true,
+                    actionButton("Plunder verkaufen", true,
                         v -> { append(game.encounterAction("verkaufen")); afterTurn(); }),
                     actionButton("🎒 Inventar", true, v -> showInventory())));
                 actionArea.addView(actionRow(
+                    actionButton("🤝 Gefährte anheuern · " + game.hireCost() + " Gold", true,
+                        v -> { append(game.encounterAction("anheuern")); afterTurn(); }),
+                    actionButton("📜 Kampfrolle · 50 Gold", true,
+                        v -> { append(game.encounterAction("kampfrolle")); afterTurn(); })));
+                actionArea.addView(actionRow(
                     actionButton("Dialog beenden", true,
                         v -> { append(game.encounterAction("gehen")); afterTurn(); }),
-                    actionButton("📜 Rolle lernen", true,
-                        v -> { append(game.learnScroll()); afterTurn(); })));
+                    actionButton("📜 Alle Rollen lernen", true,
+                        v -> { append(game.learnAllScrolls()); afterTurn(); })));
                 break;
             case "shrine":
                 actionArea.addView(actionRow(
-                    actionButton("🙏 Beten", true,
+                    actionButton("🙏 Betschrein: beten", true,
                         v -> { append(game.encounterAction("beten")); afterTurn(); }),
                     actionButton("Opfern · 20 Gold", true,
                         v -> { append(game.encounterAction("opfern")); afterTurn(); })));
@@ -439,10 +492,10 @@ public class MainActivity extends Activity {
                         v -> { append(game.encounterAction("geschichte")); afterTurn(); }),
                     actionButton("🎒 Inventar", true, v -> showInventory())));
                 actionArea.addView(actionRow(
+                    actionButton("🤝 Gefährte anheuern · " + game.hireCost() + " Gold", true,
+                        v -> { append(game.encounterAction("anheuern")); afterTurn(); }),
                     actionButton("Dialog beenden", true,
-                        v -> { append(game.encounterAction("gehen")); afterTurn(); }),
-                    actionButton("🧪 Heiltrank", true,
-                        v -> { append(game.usePotion()); afterTurn(); })));
+                        v -> { append(game.encounterAction("gehen")); afterTurn(); })));
                 break;
         }
     }
@@ -467,6 +520,8 @@ public class MainActivity extends Activity {
         if (skillBar == null) return;
         skillBar.removeAllViews();
         for (String id : game.skills) {
+            // Potions live in the inventory only, not in the skill bar.
+            if (id.equals("heiltrank") || id.equals("manatrank")) continue;
             int idx = GameState.skillIndex(id);
             int cd = game.skillCooldown(id);
             int mana = GameState.SKILL_MANA[idx];
@@ -500,21 +555,71 @@ public class MainActivity extends Activity {
             });
             skillBar.addView(chip);
         }
+        // After the skills: combat scrolls as consumable chips.
+        java.util.Map<String, Integer> scrollCounts = new java.util.LinkedHashMap<>();
+        for (String name : game.combatScrolls())
+            scrollCounts.put(name, scrollCounts.getOrDefault(name, 0) + 1);
+        for (java.util.Map.Entry<String, Integer> e : scrollCounts.entrySet()) {
+            String name = e.getKey();
+            Button chip = smallButton("📜 " + name + " ×" + e.getValue(),
+                v -> useCombatScrollFlow(name));
+            chip.setMinHeight(dp(52));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
+            p.setMargins(dp(4), dp(4), dp(4), dp(4));
+            chip.setLayoutParams(p);
+            chip.setOnLongClickListener(v -> {
+                new AlertDialog.Builder(this)
+                    .setTitle("📜 Kampfrolle: " + name)
+                    .setMessage(GameState.combatScrollDesc(name)
+                        + "\nVerbraucht sich beim Benutzen. Dropppt von Gegnern, "
+                        + "Mira verkauft sie für 50 Gold.")
+                    .setPositiveButton("Verstanden", null)
+                    .show();
+                return true;
+            });
+            skillBar.addView(chip);
+        }
+    }
+
+    private void useCombatScrollFlow(String name) {
+        boolean wasFighting = "combat".equals(game.encounter)
+            && game.enemiesAlive() > 0 && !game.enemyNeutral;
+        append(game.useCombatScroll(name));
+        if (wasFighting && !game.finished) {
+            if (game.enemiesAlive() > 0) {
+                append(game.companionTurn());
+                append(game.enemyTurn());
+            } else {
+                append(game.enemyTurn());
+                showLootOverview();
+            }
+        }
+        afterTurn();
     }
 
     /** Skill consumes the turn; Brumo and the enemy answer in combat. */
     private void useSkillFlow(String id) {
+        if (game.playerDown > 0) {
+            append("Brumo: Du bist gefallen, Spetzl – noch " + game.playerDown
+                + " Runden, oder ein Betschrein. Die Gruppe kämpft weiter!");
+            append(game.companionTurn());
+            if (game.enemiesAlive() > 0) append(game.enemyTurn());
+            else { append(game.enemyTurn()); showLootOverview(); }
+            afterTurn();
+            return;
+        }
         boolean wasFighting = "combat".equals(game.encounter)
-            && game.enemyHp > 0 && !game.enemyNeutral;
+            && game.enemiesAlive() > 0 && !game.enemyNeutral;
         append(game.useSkill(id));
-        boolean freeAction = id.equals("heiltrank") || id.equals("manatrank")
-            || id.equals("brumo_heil");
+        if (game.enemyHp <= 0) append(game.promoteEnemy());
+        boolean freeAction = id.equals("brumo_heil");
         if (wasFighting && !freeAction && !game.finished) {
-            if (game.enemyHp > 0 && !game.enemyNeutral) {
+            if (game.enemiesAlive() > 0 && !game.enemyNeutral) {
                 append(game.companionTurn());
                 append(game.enemyTurn());
-            } else if (game.enemyHp <= 0) {
-                append(game.enemyTurn()); // claims loot incl. skill scrolls
+            } else if (game.enemiesAlive() == 0) {
+                append(game.enemyTurn()); // claims loot incl. scrolls
+                showLootOverview();
             }
         }
         afterTurn();
@@ -539,7 +644,7 @@ public class MainActivity extends Activity {
     private void goNextRoom() {
         append(game.nextRoom());
         // An NPC may start the dialogue: the enemy taunts first.
-        if ("combat".equals(game.encounter) && game.enemyHp > 0 && !game.enemyNeutral) {
+        if ("combat".equals(game.encounter) && game.enemiesAlive() > 0 && !game.enemyNeutral) {
             append(game.enemyDisplayName + ": " + enemyTaunt());
         }
         afterTurn();
@@ -633,7 +738,8 @@ public class MainActivity extends Activity {
             + ", Brumo HP " + game.companionHp + "/" + game.companionMaxHp
             + " Mana " + game.companionMana
             + ", " + game.chapterTitle + ", Ziel: " + game.chapterGoal
-            + ", Gegner " + game.enemyDisplayName + " HP " + game.enemyHp + "/" + game.enemyMaxHp
+            + ", Gruppe: " + game.partyText()
+            + ", Gegnergruppe: " + game.enemyGroupText()
             + ", Gold " + game.gold + ", Ruf " + game.reputation
             + ", Ausrüstung Waffe " + GameState.itemText(game.weaponItem)
             + ", Rüstung " + GameState.itemText(game.armorItem)
@@ -701,18 +807,16 @@ public class MainActivity extends Activity {
         playerHpBar.setProgressTintList(ColorStateList.valueOf(hpColor(pPct)));
 
         int cPct = GameState.percent(game.companionHp, game.companionMaxHp);
-        companionLabel.setText("🐻 Brumo · " + GameState.condition(game.companionHp, game.companionMaxHp)
-            + " · HP " + game.companionHp + "/" + game.companionMaxHp
-            + " · Mana " + game.companionMana + "/" + game.companionMaxMana
-            + " · Heilzauber " + (game.healCooldown > 0 ? "lädt " + game.healCooldown : "bereit"));
+        companionLabel.setText("🐻 Gruppe " + game.partySize() + "/5 · " + game.partyText()
+            + " · Heilzauber " + (game.healCooldown > 0 ? "lädt " + game.healCooldown : "bereit")
+            + (game.partyBuffTurns > 0 ? " · Bärenmut " + game.partyBuffTurns : ""));
         companionHpBar.setProgress(cPct);
         companionHpBar.setProgressTintList(ColorStateList.valueOf(hpColor(cPct)));
 
         if ("combat".equals(game.encounter)) {
             int ePct = GameState.percent(game.enemyHp, game.enemyMaxHp);
-            enemyLabel.setText("⚔ " + game.enemyDisplayName + " · "
-                + GameState.condition(game.enemyHp, game.enemyMaxHp)
-                + " · HP " + game.enemyHp + "/" + game.enemyMaxHp
+            enemyLabel.setText("⚔ Gegnergruppe " + game.enemiesAlive() + "/5 · "
+                + game.enemyGroupText()
                 + " · RK " + game.enemyAc() + " · Schaden " + game.enemyDamageRange()
                 + (game.enemyNeutral ? " · FRIEDLICH" : game.enemyAngry ? " · WÜTEND +2" : ""));
             enemyHpBar.setVisibility(View.VISIBLE);
