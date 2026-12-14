@@ -443,7 +443,8 @@ class GameState:
             if skill_id == "heiltrank": usable = "Heiltrank" in self.inventory
             if skill_id == "manatrank": usable = "Manatrank" in self.inventory
             if skill_id == "brumo_heil":
-                usable = self.companion_mana >= 3 and self.heal_cooldown == 0
+                usable = (self.companion_mana >= 3 and self.heal_cooldown == 0
+                          and self.heal_target() is not None)
             if usable:
                 self.skill_cooldowns[skill_id] = sk["cd"]
         if skill_id == "angriff":
@@ -1267,9 +1268,22 @@ class GameState:
 
     # Speaking is never forbidden. Dialog coordinates the fight; the state
     # machine decides what a request actually does, the LLM only narrates.
+    def heal_target(self):
+        """Lowest-HP living party member, or None when everyone is full."""
+        candidates = []
+        if self.player_down == 0 and self.player_hp < self.player_max_hp:
+            candidates.append((self.player_hp / self.player_max_hp, "du"))
+        if self.brumo_down == 0 and self.companion_hp < self.companion_max_hp:
+            candidates.append((self.companion_hp / self.companion_max_hp, "Brumo"))
+        for c in self.companions:
+            if c["down"] == 0 and c["hp"] < c["max_hp"]:
+                candidates.append((c["hp"] / c["max_hp"], c["name"]))
+        return min(candidates)[1] if candidates else None
+
     def companion_heal_spell(self):
-        if self.player_hp >= self.player_max_hp:
-            msg = "Brumo: Du bist unverletzt, Spetzl. Ich spare mein Mana."
+        target = self.heal_target()
+        if target is None:
+            msg = "Brumo: Alle unverletzt, Spetzl. Ich spare Mana und Zauber."
         elif self.heal_cooldown > 0:
             msg = f"Brumo: Heilzauber lädt noch ({self.heal_cooldown} Züge). Halte durch!"
         elif self.companion_mana < 3:
@@ -1279,10 +1293,21 @@ class GameState:
             self.companion_mana -= 3
             self.heal_cooldown = 3
             heal = self._rng.randint(6, 10)
-            self.player_hp = min(self.player_max_hp, self.player_hp + heal)
-            msg = (f"Brumo wirkt Heilzauber (+{heal} HP, Mana {self.companion_mana}/"
-                   f"{self.companion_max_mana}). Deine HP: {self.player_hp}/{self.player_max_hp}. "
-                   "Kein Heiltrank geopfert.")
+            if target == "du":
+                self.player_hp = min(self.player_max_hp, self.player_hp + heal)
+                hp = f"{self.player_hp}/{self.player_max_hp}"
+            elif target == "Brumo":
+                self.companion_hp = min(self.companion_max_hp,
+                                        self.companion_hp + heal)
+                hp = f"{self.companion_hp}/{self.companion_max_hp}"
+            else:
+                c = next(c for c in self.companions if c["name"] == target)
+                c["hp"] = min(c["max_hp"], c["hp"] + heal)
+                hp = f"{c['hp']}/{c['max_hp']}"
+            msg = (f"Brumo: Ich heile dich, {target}! "
+                   f"Brumo wirkt Heilzauber auf {target} (+{heal} HP, "
+                   f"Mana {self.companion_mana}/{self.companion_max_mana}). "
+                   f"{target} HP: {hp}. Kein Heiltrank geopfert.")
         self.log.append(msg); return msg
 
     def use_potion(self):

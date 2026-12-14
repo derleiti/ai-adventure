@@ -402,3 +402,19 @@ def test_difficulty_and_gamemaster_chapter():
     # unknown skill from the LLM is rejected by the state machine
     g.apply_gamemaster_chapter({"skill": "Todesstrahl des Verderbens"})
     assert not any("Todesstrahl" in i for i in g.inventory)
+
+
+def test_brumo_heal_targets_lowest_hp():
+    g = GameState(73)
+    g.player_hp = g.player_max_hp  # hero full, Brumo hurt (Markus bug)
+    g.companion_hp = 5
+    msg = g.use_skill("brumo_heil")
+    assert g.companion_hp > 5 and "Brumo" in msg
+    # everyone full: nothing consumed, no cooldown
+    g2 = GameState(74)
+    g2.player_hp = g2.player_max_hp
+    g2.companion_hp = g2.companion_max_hp
+    mana = g2.companion_mana
+    g2.use_skill("brumo_heil")
+    assert g2.companion_mana == mana
+    assert g2.skill_cooldowns.get("brumo_heil", 0) == 0

@@ -488,7 +488,7 @@ public class GameState {
             boolean usable = true;
             if (id.equals("heiltrank")) usable = inventory.contains("Heiltrank");
             if (id.equals("manatrank")) usable = inventory.contains("Manatrank");
-            if (id.equals("brumo_heil")) usable = companionMana >= 3 && healCooldown == 0;
+            if (id.equals("brumo_heil")) usable = companionMana >= 3 && healCooldown == 0 && !healTarget().isEmpty();
             if (usable) skillCooldowns.put(id, SKILL_CD[idx]);
         }
         if (id.equals("angriff")) return playerAttack();
@@ -1478,9 +1478,35 @@ public class GameState {
 
     // Speaking is never forbidden. Dialog coordinates the fight; the state
     // machine decides what a request actually does, the LLM only narrates.
+    /** Lowest-HP living party member, or "" when everyone is full. */
+    public String healTarget() {
+        String best = "";
+        double bestFrac = 1.0;
+        if (playerDown == 0 && playerHp < playerMaxHp) {
+            bestFrac = (double) playerHp / playerMaxHp;
+            best = "du";
+        }
+        if (brumoDown == 0 && companionHp < companionMaxHp
+                && (double) companionHp / companionMaxHp < bestFrac) {
+            bestFrac = (double) companionHp / companionMaxHp;
+            best = "Brumo";
+        }
+        for (String c : companions) {
+            String[] f = c.split("\\|", -1);
+            int hp = Integer.parseInt(f[2]), max = Integer.parseInt(f[3]);
+            int down = Integer.parseInt(f[7]);
+            if (down == 0 && hp < max && (double) hp / max < bestFrac) {
+                bestFrac = (double) hp / max;
+                best = f[0];
+            }
+        }
+        return best;
+    }
+
     public String companionHealSpell() {
-        if (playerHp >= playerMaxHp)
-            return "Brumo: Du bist unverletzt, Spetzl. Ich spare mein Mana.";
+        String target = healTarget();
+        if (target.isEmpty())
+            return "Brumo: Alle unverletzt, Spetzl. Ich spare Mana und Zauber.";
         if (healCooldown > 0)
             return "Brumo: Heilzauber lädt noch (" + healCooldown + " Züge). Halte durch!";
         if (companionMana < 3)
@@ -1489,9 +1515,29 @@ public class GameState {
         companionMana -= 3;
         healCooldown = 3;
         int heal = rng.nextInt(5) + 6;
-        playerHp = Math.min(playerMaxHp, playerHp + heal);
-        return "Brumo wirkt Heilzauber (+" + heal + " HP, Mana " + companionMana + "/"
-            + companionMaxMana + "). Deine HP: " + playerHp + "/" + playerMaxHp
+        String hp;
+        if (target.equals("du")) {
+            playerHp = Math.min(playerMaxHp, playerHp + heal);
+            hp = playerHp + "/" + playerMaxHp;
+        } else if (target.equals("Brumo")) {
+            companionHp = Math.min(companionMaxHp, companionHp + heal);
+            hp = companionHp + "/" + companionMaxHp;
+        } else {
+            hp = "";
+            for (int i = 0; i < companions.size(); i++) {
+                String[] f = companions.get(i).split("\\|", -1);
+                if (f[0].equals(target)) {
+                    int max = Integer.parseInt(f[3]);
+                    int now = Math.min(max, Integer.parseInt(f[2]) + heal);
+                    f[2] = String.valueOf(now);
+                    companions.set(i, String.join("|", f));
+                    hp = now + "/" + max;
+                }
+            }
+        }
+        return "Brumo: Ich heile dich, " + target + "! Brumo wirkt Heilzauber auf "
+            + target + " (+" + heal + " HP, Mana " + companionMana + "/"
+            + companionMaxMana + "). " + target + " HP: " + hp
             + ". Kein Heiltrank geopfert.";
     }
 
