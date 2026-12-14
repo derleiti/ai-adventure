@@ -38,6 +38,9 @@ public class GameState {
     public boolean finished = false;
     public int healCooldown = 0;
     public boolean guarding = false;
+    public boolean enemyNeutral = false;
+    public boolean enemyAngry = false;
+    public int reputation = 0;
     public String enemyName = "Goblin";
     public final List<String> inventory = new ArrayList<>();
     public final List<String> log = new ArrayList<>();
@@ -86,6 +89,12 @@ public class GameState {
 
     public String playerAttack() {
         if (finished) return "Das Abenteuer ist beendet.";
+        if (enemyNeutral) {
+            enemyNeutral = false;
+            enemyAngry = true;
+            reputation -= 1;
+            log.add("Du brichst den Frieden. Der Gegner ist wütend! Ruf -1.");
+        }
         if (enemyHp <= 0) return "Der Gegner ist schon besiegt. Weiter geht es mit dem nächsten Raum.";
         turn++;
         healCooldown = Math.max(0, healCooldown - 1);
@@ -124,6 +133,7 @@ public class GameState {
         int roll = rollD20();
         if (roll >= 11) {
             int dmg = rng.nextInt("Skelett".equals(enemyName) ? 8 : 6) + 1;
+            if (enemyAngry) dmg += 2;
             if (guarding) { dmg = Math.max(1, dmg / 2); guarding = false; }
             playerHp = Math.max(0, playerHp - dmg);
             if (playerHp <= 0) {
@@ -139,12 +149,15 @@ public class GameState {
 
     public String nextRoom() {
         if (finished) return "Das Abenteuer ist beendet.";
-        if (enemyHp > 0) return "Der Gegner lebt noch. Erst kämpfen, dann weiter.";
+        if (enemyHp > 0 && !enemyNeutral)
+            return "Der Gegner lebt noch. Erst kämpfen oder verhandeln, dann weiter.";
         if (room >= ROOM_NAMES.length - 1) {
             finished = true;
             return "Du hast den Dungeon gemeistert. Brumo findet einen Honigtopf. Sieg!";
         }
         room++;
+        enemyNeutral = false;
+        enemyAngry = false;
         enemyName = (room % 2 == 1) ? "Skelett" : "Goblin";
         enemyMaxHp = ("Skelett".equals(enemyName) ? 18 : 14) + rng.nextInt(5);
         enemyHp = enemyMaxHp;
@@ -181,6 +194,9 @@ public class GameState {
             guarding = true;
             return "Brumo stellt sich vor dich. Nächster Gegnertreffer: halber Schaden.";
         }
+        if (t.contains("verhandel") || t.contains("frieden") || t.contains("verschon")
+                || t.contains("aufgeben") || t.contains("gnade"))
+            return negotiate();
         if (t.contains("greif an") || t.contains("angriff") || t.contains("attack")
                 || t.contains("hau drauf"))
             return companionTurn();
@@ -196,6 +212,34 @@ public class GameState {
                 + " Mana, " + enemyName + " " + enemyHp + "/" + enemyMaxHp
                 + " HP (" + condition(enemyHp, enemyMaxHp) + ").";
         return null;
+    }
+
+    /** Talking has consequences: a real Charisma roll in the state machine. */
+    public String negotiate() {
+        if (enemyHp <= 0) return "Brumo: Der ist schon besiegt, Spetzl. Verhandeln ist vorbei.";
+        if (enemyNeutral) return "Der Gegner nickt friedlich. Der Weg ist frei.";
+        int roll = rollD20() + 2;
+        int dc = enemyHp > enemyMaxHp / 2 ? 13 : 10;
+        if (roll >= dc) {
+            enemyNeutral = true;
+            reputation += 1;
+            String loot = "Skelett".equals(enemyName) ? "Knochenschlüssel" : "Goblin-Goldbeutel";
+            if (!inventory.contains(loot)) inventory.add(loot);
+            return "Verhandlung: Du würfelst " + roll + " gegen SG " + dc + ". " + enemyName
+                + " senkt die Waffe, überlässt dir " + loot
+                + " und lässt euch ziehen. Ruf +1 (jetzt " + reputation + ").";
+        }
+        enemyAngry = true;
+        return "Verhandlung: Du würfelst " + roll + " gegen SG " + dc + ". " + enemyName
+            + " lacht nur und wird wütend (+2 Schaden). Reden hat Folgen, Spetzl.";
+    }
+
+    public static String addressee(String text, String enemyName) {
+        String t = text.toLowerCase().trim();
+        if (t.startsWith("brumo")) return "Brumo";
+        if (t.contains(enemyName.toLowerCase()) || t.contains("feind") || t.contains("gegner"))
+            return enemyName;
+        return "Brumo";
     }
 
     public String usePotion() {
@@ -219,6 +263,9 @@ public class GameState {
             o.put("companionMana", companionMana);
             o.put("healCooldown", healCooldown);
             o.put("guarding", guarding);
+            o.put("enemyNeutral", enemyNeutral);
+            o.put("enemyAngry", enemyAngry);
+            o.put("reputation", reputation);
             o.put("enemyName", enemyName);
             o.put("finished", finished);
             o.put("inventory", new JSONArray(inventory));
@@ -243,6 +290,9 @@ public class GameState {
             g.companionMana = o.optInt("companionMana", 6);
             g.healCooldown = o.optInt("healCooldown", 0);
             g.guarding = o.optBoolean("guarding", false);
+            g.enemyNeutral = o.optBoolean("enemyNeutral", false);
+            g.enemyAngry = o.optBoolean("enemyAngry", false);
+            g.reputation = o.optInt("reputation", 0);
             g.enemyName = o.optString("enemyName", "Goblin");
             g.finished = o.optBoolean("finished", false);
             g.inventory.clear();

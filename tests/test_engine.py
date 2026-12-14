@@ -86,3 +86,27 @@ def test_guard_halves_next_hit_and_free_speech():
     assert g.parse_command("erzähl mir einen Witz") is None
     msg = g.parse_command("Brumo, verteidige mich!")
     assert g.guarding and "halber Schaden" in msg
+
+
+def test_negotiation_success_has_consequences():
+    for seed in range(50):
+        g = GameState(seed); g.enemy_hp = 3
+        msg = g.parse_command("Ich will verhandeln, Frieden!")
+        if g.enemy_neutral:
+            assert g.reputation == 1 and len(g.inventory) > 1
+            assert "Ruf +1" in msg
+            g.next_room(); assert g.room == 1
+            return
+    raise AssertionError("no successful negotiation in 50 seeds")
+
+def test_negotiation_failure_angers_enemy():
+    for seed in range(50):
+        g = GameState(seed)
+        g.parse_command("verhandeln")
+        if g.enemy_angry:
+            return
+    raise AssertionError("no failed negotiation in 50 seeds")
+
+def test_addressee_brumo_wins_over_enemy_mention():
+    assert GameState.addressee("Brumo, das Skelett wackelt schon", "Skelett") == "Brumo"
+    assert GameState.addressee("Skelett, hör auf!", "Skelett") == "Skelett"

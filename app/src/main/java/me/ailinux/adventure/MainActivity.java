@@ -85,6 +85,7 @@ public class MainActivity extends Activity {
         LinearLayout row2 = new LinearLayout(this);
         row2.addView(button("Brumo: Heilzauber", v -> { append(game.companionHealSpell()); afterTurn(); }));
         row2.addView(button("Verteidigen", v -> { append(game.parseCommand("verteidige mich")); afterTurn(); }));
+        row2.addView(button("Verhandeln", v -> { append(game.negotiate()); afterTurn(); }));
         row2.addView(button("LLM ⚙", v -> showLlmSettings()));
         root.addView(row2);
 
@@ -245,11 +246,7 @@ public class MainActivity extends Activity {
 
     /** Free speech goes to the NPC the player addresses; commands stay in code. */
     private void talkToNpc(String text) {
-        String lower = text.toLowerCase();
-        String role = (lower.contains(game.enemyName.toLowerCase())
-            || lower.contains("goblin") || lower.contains("skelett")
-            || lower.contains("feind") || lower.contains("gegner"))
-            ? game.enemyName : "Brumo";
+        String role = GameState.addressee(text, game.enemyName);
         if (!llm.isConfigured()) {
             append(provider.fastReply(role, text));
             append("Tipp: LLM ⚙ oben rechts einrichten, dann spricht " + role + " wirklich.");
@@ -274,6 +271,7 @@ public class MainActivity extends Activity {
     private void updateStatus() {
         statusView.setText("Raum " + (game.room + 1) + "/5 " + GameState.ROOM_NAMES[game.room]
             + " · Zug " + game.turn + "\n" + game.initiativeText()
+            + " · Ruf " + game.reputation
             + "\nInventar: " + game.inventory
             + (game.finished ? "  [Abenteuer beendet]" : ""));
 
@@ -300,7 +298,8 @@ public class MainActivity extends Activity {
             + GameState.condition(game.enemyHp, game.enemyMaxHp)
             + " · HP " + game.enemyHp + "/" + game.enemyMaxHp
             + " · RK " + game.enemyAc()
-            + " · Schaden " + game.enemyDamageRange());
+            + " · Schaden " + game.enemyDamageRange()
+            + (game.enemyNeutral ? " · FRIEDLICH" : game.enemyAngry ? " · WÜTEND +2" : ""));
         enemyHpBar.setProgress(ePct);
         enemyHpBar.setProgressTintList(ColorStateList.valueOf(hpColor(ePct)));
     }

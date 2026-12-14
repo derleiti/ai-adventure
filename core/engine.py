@@ -36,6 +36,9 @@ class GameState:
     finished: bool = False
     heal_cooldown: int = 0
     guarding: bool = False
+    enemy_neutral: bool = False
+    enemy_angry: bool = False
+    reputation: int = 0
 
     def __post_init__(self):
         self._rng = random.Random(self.seed)
@@ -94,6 +97,11 @@ class GameState:
 
     def player_attack(self):
         if self.finished: return "Das Abenteuer ist beendet."
+        if self.enemy_neutral:
+            self.enemy_neutral = False
+            self.enemy_angry = True
+            self.reputation -= 1
+            self.log.append("Du brichst den Frieden. Der Gegner ist wütend! Ruf -1.")
         self.turn += 1
         self.heal_cooldown = max(0, self.heal_cooldown - 1)
         self.player_mana = min(self.player_max_mana, self.player_mana + 1)
@@ -124,6 +132,7 @@ class GameState:
             if "Goldmünzen" not in self.inventory: self.inventory.append("Goldmünzen")
         else:
             roll, dmg = self._attack("enemy", 11, ENEMY_TYPES[self.enemy_type]["dmg"])
+            if dmg and self.enemy_angry: dmg += 2
             if dmg and self.guarding:
                 dmg = max(1, dmg // 2)
                 self.guarding = False
@@ -135,13 +144,15 @@ class GameState:
     def next_room(self):
         if self.finished:
             msg = "Das Abenteuer ist beendet."
-        elif self.enemy_hp > 0:
-            msg = "Der Gegner lebt noch. Erst kämpfen, dann weiter."
+        elif self.enemy_hp > 0 and not self.enemy_neutral:
+            msg = "Der Gegner lebt noch. Erst kämpfen oder verhandeln, dann weiter."
         elif self.room >= len(ROOMS) - 1:
             self.finished = True
             msg = "Du hast den Dungeon gemeistert. Brumo findet einen Honigtopf. Sieg!"
         else:
             self.room += 1
+            self.enemy_neutral = False
+            self.enemy_angry = False
             self.enemy_type = "skeleton" if self.room % 2 else "goblin"
             self.enemy_max_hp = ENEMY_TYPES[self.enemy_type]["hp"] + self._rng.randint(0, 4)
             self.enemy_hp = self.enemy_max_hp
@@ -176,6 +187,8 @@ class GameState:
             self.guarding = True
             msg = "Brumo stellt sich vor dich. Nächster Gegnertreffer: halber Schaden."
             self.log.append(msg); return msg
+        if any(w in t for w in ("verhandel", "frieden", "verschon", "aufgeben", "gnade")):
+            return self.negotiate()
         if any(w in t for w in ("greif an", "angriff", "attack", "hau drauf")):
             return self.companion_turn()
         if "trank" in t or "potion" in t:
@@ -192,6 +205,38 @@ class GameState:
                    f"{st['enemy']['hp']}/{st['enemy']['max_hp']} HP ({st['enemy']['condition']}).")
             self.log.append(msg); return msg
         return None  # free speech: provider/LLM narrates, no state change
+
+    def negotiate(self):
+        # Talking has consequences: a real Charisma roll in the state machine.
+        if self.enemy_hp <= 0:
+            msg = "Brumo: Der ist schon besiegt, Spetzl. Verhandeln ist vorbei."
+        elif self.enemy_neutral:
+            msg = "Der Gegner nickt friedlich. Der Weg ist frei."
+        else:
+            roll = self.roll_d20() + 2
+            dc = 13 if self.enemy_hp > self.enemy_max_hp // 2 else 10
+            name = ENEMY_TYPES[self.enemy_type]["name"]
+            if roll >= dc:
+                self.enemy_neutral = True
+                self.reputation += 1
+                loot = "Knochenschlüssel" if self.enemy_type == "skeleton" else "Goblin-Goldbeutel"
+                if loot not in self.inventory: self.inventory.append(loot)
+                msg = (f"Verhandlung: Du würfelst {roll} gegen SG {dc}. {name} senkt die Waffe, "
+                       f"überlässt dir {loot} und lässt euch ziehen. Ruf +1 (jetzt {self.reputation}).")
+            else:
+                self.enemy_angry = True
+                msg = (f"Verhandlung: Du würfelst {roll} gegen SG {dc}. {name} lacht nur "
+                       "und wird wütend (+2 Schaden). Reden hat Folgen, Spetzl.")
+        self.log.append(msg); return msg
+
+    @staticmethod
+    def addressee(text, enemy_name):
+        t = text.lower().strip()
+        if t.startswith("brumo"):
+            return "Brumo"
+        if enemy_name.lower() in t or "feind" in t or "gegner" in t:
+            return enemy_name
+        return "Brumo"
 
     def save_json(self):
         data = asdict(self); return json.dumps(data, ensure_ascii=False)
