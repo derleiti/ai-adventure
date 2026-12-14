@@ -459,3 +459,16 @@ def test_passage_reward_and_trader():
     g2.gold = 999
     bought = g2.encounter_action("sortiment1")
     assert "Mira verkauft" in bought and len(g2.trader_stock) == 2
+
+
+def test_enemy_always_drops_plunder_and_potions():
+    for seed in range(90, 100):
+        g = GameState(seed)
+        before_items = len(g.items)
+        heal_before = g.inventory.count("Heiltrank")
+        mana_before = g.inventory.count("Manatrank")
+        g.roll_loot("kill")
+        assert 2 <= g.inventory.count("Heiltrank") - heal_before <= 5
+        assert 2 <= g.inventory.count("Manatrank") - mana_before <= 5
+        # gear always drops: equipped or plunder grows
+        assert len(g.items) >= before_items

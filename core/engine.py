@@ -948,14 +948,23 @@ class GameState:
             gold = self._rng.randint(8, 20) * self.depth
         self.gold += gold
         parts = [f"+{gold} Gold (jetzt {self.gold})"]
-        potion_chance = 35 if source == "kill" else 20
-        if self._rng.randint(1, 100) <= potion_chance:
-            self.inventory.append("Heiltrank")
-            parts.append("+1 Heiltrank")
-        if self._rng.randint(1, 100) <= 15:
-            self.inventory.append("Manatrank")
-            parts.append("+1 Manatrank")
-        item_chance = 100 if boss or source == "chest" else 65 if source == "kill" else 50
+        if source == "kill":
+            # Enemies always drop supplies: 2-5 heal and 2-5 mana potions.
+            heal_potions = self._rng.randint(2, 5) + (3 if boss else 0)
+            mana_potions = self._rng.randint(2, 5) + (3 if boss else 0)
+            self.inventory += ["Heiltrank"] * heal_potions
+            self.inventory += ["Manatrank"] * mana_potions
+            parts.append(f"+{heal_potions} Heiltränke")
+            parts.append(f"+{mana_potions} Manatränke")
+        else:
+            if self._rng.randint(1, 100) <= 20:
+                self.inventory.append("Heiltrank")
+                parts.append("+1 Heiltrank")
+            if self._rng.randint(1, 100) <= 15:
+                self.inventory.append("Manatrank")
+                parts.append("+1 Manatrank")
+        # Enemies always drop gear/plunder.
+        item_chance = 100 if boss or source in ("chest", "kill") else 50
         if self._rng.randint(1, 100) <= item_chance:
             parts.append(self._add_item(roll_item(self._rng, self.depth, boss=boss, chapter_prefix=self.chapter_loot_prefix)))
         scroll_chance = 100 if boss else 50 if source == "chest" else 30 if source == "kill" else 15

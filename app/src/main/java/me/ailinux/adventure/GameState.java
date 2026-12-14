@@ -1115,17 +1115,27 @@ public class GameState {
             : (rng.nextInt(11) + 5) * depth + (boss ? 25 * depth : 0);
         gold += gained;
         StringBuilder sb = new StringBuilder("Loot: +" + gained + " Gold (jetzt " + gold + ")");
-        int potionChance = "kill".equals(source) ? 35 : 20;
-        if (rng.nextInt(100) + 1 <= potionChance) {
-            inventory.add("Heiltrank");
-            sb.append(" · +1 Heiltrank");
+        if ("kill".equals(source)) {
+            // Enemies always drop supplies: 2-5 heal and 2-5 mana potions.
+            int healPotions = 2 + rng.nextInt(4) + (boss ? 3 : 0);
+            int manaPotions = 2 + rng.nextInt(4) + (boss ? 3 : 0);
+            for (int i = 0; i < healPotions; i++) inventory.add("Heiltrank");
+            for (int i = 0; i < manaPotions; i++) inventory.add("Manatrank");
+            sb.append(" · +").append(healPotions).append(" Heiltränke");
+            sb.append(" · +").append(manaPotions).append(" Manatränke");
+        } else {
+            if (rng.nextInt(100) + 1 <= 20) {
+                inventory.add("Heiltrank");
+                sb.append(" · +1 Heiltrank");
+            }
+            if (rng.nextInt(100) + 1 <= 15) {
+                inventory.add("Manatrank");
+                sb.append(" · +1 Manatrank");
+            }
         }
-        if (rng.nextInt(100) + 1 <= 15) {
-            inventory.add("Manatrank");
-            sb.append(" · +1 Manatrank");
-        }
-        int itemChance = (boss || "chest".equals(source)) ? 100
-            : "kill".equals(source) ? 65 : 50;
+        // Enemies always drop gear/plunder.
+        int itemChance = (boss || "chest".equals(source)
+            || "kill".equals(source)) ? 100 : 50;
         if (rng.nextInt(100) + 1 <= itemChance) {
             sb.append(" · ").append(addItem(rollItem(boss)));
         }
