@@ -420,6 +420,16 @@ class GameState:
             return roll, ac, dmg
         return roll, ac, 0
 
+    def prompt_combo_score(self, line):
+        words = [w.strip(".,!?").lower() for w in line.split() if w.strip()]
+        unique = len(set(words))
+        violent = sum(1 for w in words if w in (
+            "kill","murder","blood","death","demon","rage","burn","tear",
+            "töte","mord","blut","tod","dämon","wut","brenn","reiß"))
+        score = min(35, 5 + unique * 2 + violent * 4 + (5 if len(line) > 40 else 0))
+        tier = "LEGENDARY" if score >= 30 else "BRUTAL" if score >= 22 else "WILD" if score >= 15 else "WHISPER"
+        return score, tier
+
     def charge_demon(self, amount):
         self.demon_charge = min(100, self.demon_charge + amount)
         return self.demon_charge

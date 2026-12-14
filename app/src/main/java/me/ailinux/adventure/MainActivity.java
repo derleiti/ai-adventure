@@ -465,6 +465,12 @@ public class MainActivity extends Activity {
                 actionButton("Next ▶", true,
                     v -> goNextRoom()),
                 actionButton("🎒 Inventory", true, v -> showInventory())));
+            actionArea.addView(actionRow(
+                actionButton("🔥 Group Dialogue", true, v -> groupDialogue()),
+                actionButton("🗺 Quest: " + game.questText, true,
+                    v -> append("Quest: " + game.questText + " · Boss: "
+                        + game.bossName + " · Area: " + game.areaName
+                        + " · Party fate: " + game.partyQuest))));
             return;
         }
         switch (game.encounter) {
@@ -775,8 +781,10 @@ public class MainActivity extends Activity {
         if (pendingLine.isEmpty()) return;
         String line = pendingLine;
         pendingLine = "";
-        game.chargeDemon(15);
-        append("😈 Dämonenkraft " + game.demonCharge + "/100 – Du rufst: \u201e" + line + "\u201c");
+        int combo = game.promptComboScore(line);
+        game.chargeDemon(combo);
+        append("😈 " + GameState.comboTier(combo) + " COMBO +" + combo
+            + " demon power (" + game.demonCharge + "/100) – You shout: \u201e" + line + "\u201c");
         if (game.enemiesAlive() > 0 && llm.isConfigured()) {
             String role = game.enemyName;
             llm.chatAsync(role, stateSummary(),
@@ -793,6 +801,31 @@ public class MainActivity extends Activity {
                     @Override public void onError(String r, String error) { }
                 });
         }
+    }
+
+    /** Campfire dialogue between fights: the party talks, fates collide. */
+    private void groupDialogue() {
+        append("🔥 Campfire: the hero party talks between fights.");
+        if (!llm.isConfigured()) {
+            append("Brumo: No LLM, Spetzl. But I still guard your honey.");
+            afterTurn(); return;
+        }
+        llm.chatAsync("Brumo", stateSummary(),
+            "Campfire dialogue between fights. Speak as Brumo and let the "
+            + "companions argue about their fates: revenge, murder, honor, "
+            + "caste and the legendary quest. English, short, no numbers.",
+            new LlmProvider.Callback() {
+                @Override public void onReply(String r, String reply) {
+                    runOnUiThread(() -> {
+                        append("Party: " + sanitizeDialogue(reply));
+                        afterTurn();
+                    });
+                }
+                @Override public void onError(String r, String error) {
+                    runOnUiThread(() -> append("Brumo: The fire crackles. The demon listens."));
+                }
+            });
+        afterTurn();
     }
 
     private void loadLlmConfig() {

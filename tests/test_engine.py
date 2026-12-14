@@ -497,3 +497,12 @@ def test_revive_scroll_revives_fallen_in_order():
     assert "Brumo steht wieder auf" in msg
     assert g.companion_hp == g.companion_max_hp // 2
     assert "Wiederbelebungsrolle" not in g.inventory
+
+
+def test_prompt_combo_originality():
+    g = GameState(3)
+    short, tier1 = g.prompt_combo_score("die")
+    long, tier2 = g.prompt_combo_score(
+        "Demon of my blood, tear their rage apart and burn every murder shadow")
+    assert long > short
+    assert tier2 in ("BRUTAL", "LEGENDARY")

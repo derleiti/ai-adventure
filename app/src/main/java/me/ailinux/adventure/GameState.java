@@ -178,7 +178,13 @@ public class GameState {
     public int flameBladeTurns = 0;
     public int roomsCompleted = 0;
     public int chapter = 1;
-    public String chapterTitle = "Kapitel 1: Das Erwachen";
+    public String chapterTitle = "Chapter 1: The Awakening";
+    public String areaName = "Forgotten Crypt";
+    public String bossName = "The Hollow Warden";
+    public String questText = "Find the Honey Crown";
+    public String imagePrompt = "dark fantasy crypt, torchlight, bear companion";
+    public String monsterNames = "goblins and skeletons";
+    public String partyQuest = "Survive together";
     public String chapterGoal = "Finde: Honigkrone beim vergessenen Thron.";
     public String chapterEnemyAdj = "";
     public String chapterLootPrefix = "";
@@ -468,6 +474,20 @@ public class GameState {
     }
 
     /** Unified entry: every action is a skill with mana/cooldown/level. */
+    public int promptComboScore(String line) {
+        java.util.Set<String> unique = new java.util.HashSet<>();
+        int violent = 0;
+        for (String w : line.toLowerCase().split("\\s+")) {
+            String clean = w.replaceAll("[.,!?]", "");
+            if (!clean.isEmpty()) unique.add(clean);
+            if (clean.matches("kill|murder|blood|death|demon|rage|burn|tear|töte|mord|blut|tod|dämon|wut|brenn|reiß")) violent++;
+        }
+        return Math.min(35, 5 + unique.size() * 2 + violent * 4 + (line.length() > 40 ? 5 : 0));
+    }
+    public static String comboTier(int score) {
+        return score >= 30 ? "LEGENDARY" : score >= 22 ? "BRUTAL" : score >= 15 ? "WILD" : "WHISPER";
+    }
+
     public int chargeDemon(int amount) {
         demonCharge = Math.min(100, demonCharge + amount);
         return demonCharge;
@@ -707,6 +727,15 @@ public class GameState {
         String title = clean.apply("title"), goal = clean.apply("goal");
         String adj = clean.apply("enemy_adj"), loot = clean.apply("loot_prefix");
         String combo = clean.apply("combo"), skill = clean.apply("skill");
+        String area = clean.apply("area"), boss = clean.apply("boss");
+        String quest = clean.apply("quest"), image = clean.apply("image_prompt");
+        String monsters = clean.apply("monster_names"), party = clean.apply("party_quest");
+        if (!area.isEmpty()) areaName = area;
+        if (!boss.isEmpty()) bossName = boss;
+        if (!quest.isEmpty()) questText = quest;
+        if (!image.isEmpty()) imagePrompt = image;
+        if (!monsters.isEmpty()) monsterNames = monsters;
+        if (!party.isEmpty()) partyQuest = party;
         if (!title.isEmpty()) chapterTitle = title;
         if (!goal.isEmpty()) chapterGoal = goal;
         if (!adj.isEmpty() && adj.length() <= 24) chapterEnemyAdj = adj;
@@ -718,7 +747,9 @@ public class GameState {
                 note = " Spielmeister-Rolle: " + skill + ".";
             }
         }
-        return "Spielmeister-Kapitel: " + chapterTitle + ". Ziel: " + chapterGoal + "."
+        return "Gamemaster chapter: " + chapterTitle + " · Area: " + areaName
+            + " · Boss: " + bossName + " · Quest: " + questText
+            + " · Party quest: " + partyQuest + " · Monsters: " + monsterNames + "."
             + (combo.isEmpty() ? "" : " Gegner-Kombination: " + combo + ".") + note;
     }
 

@@ -192,18 +192,21 @@ public class LlmProvider {
         new Thread(() -> {
             String[] models = {"ollama/nemotron-3-ultra:cloud",
                 "mistral/mistral-medium-latest", model};
-            String prompt = "Erfinde das nächste 10-Räume-Kapitel eines "
-                + "Dark-Fantasy-Dungeons. Antworte NUR mit JSON, keine Zahlen: "
-                + "{\"title\":\"Kapiteltitel\",\"goal\":\"Zielartefakt und Ort\","
-                + "\"enemy_adj\":\"Ein Wort als Gegner-Beiwort\","
-                + "\"loot_prefix\":\"Loot-Präfix mit Bindestrich\","
-                + "\"combo\":\"Gegner-Kombination in einem Satz\","
-                + "\"skill\":\"Genau einer von: Wirbelwind, Feuerball, Eislanze, "
+            String prompt = "You are the gamemaster. Invent the next 10-room chapter "
+                + "of a dark fantasy dungeon: area, boss, monsters, loot, quests, "
+                + "party fate and scene image. Answer ONLY JSON, no numbers: "
+                + "{\"title\":\"chapter title\",\"goal\":\"artifact and place\","
+                + "\"area\":\"area name\",\"boss\":\"named boss\","
+                + "\"quest\":\"legendary quest\",\"party_quest\":\"hero party fate quest\","
+                + "\"monster_names\":\"monster names\",\"image_prompt\":\"scene image prompt\","
+                + "\"enemy_adj\":\"one enemy adjective\","
+                + "\"loot_prefix\":\"loot prefix with hyphen\","
+                + "\"combo\":\"enemy combination in one sentence\","
+                + "\"skill\":\"exactly one of: Wirbelwind, Feuerball, Eislanze, "
                 + "Schattenschritt, Blutrausch, Donnerfaust, Giftpfeil, Honigregen, "
                 + "Schildwall, Steinhaut, Flammenklinge, Bärensegen\"} "
-                + "Passe die Stimmung an die Gruppenstärke an: schwache Gruppe "
-                + "bekommt keine Elite, starke Gruppe darf gefordert werden. "
-                + "Spielstand: " + stateSummary;
+                + "Match mood to party strength: weak party gets no elite squad, "
+                + "strong party may be challenged. Game state: " + stateSummary;
             Exception last = null;
             for (String m : models) {
                 try {
