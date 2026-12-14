@@ -135,3 +135,10 @@ umfangreiches Fähigkeitensystem statt immer nur rostiges Schwert.
   Fertigkeitsrolle; Validierung und Werte bleiben Zustandsmaschine.
   Schwierigkeit folgt der Gruppenstärke: untergeartete Gruppe bekommt
   keinen Elite-Trupp, starke Gruppe wird gefordert.
+- **Slice 2.5 Passagen-Belohnung & Händler:** Nach je 10 geclearten
+  Räumen reiche garantierte Belohnung: dreistellig Gold, Heil- und
+  Manatränke im zweistelligen Bereich, konkurrierende Ausrüstung
+  (zwei Waffen, Rüstung, Amulett), Kampf- und Fertigkeitsrollen.
+  Danach landet man garantiert bei Mira, die immer ein gewürfeltes
+  Sortiment aus drei Items verkauft. Auto-RPG mit Survival-Elementen,
+  textbasiert.

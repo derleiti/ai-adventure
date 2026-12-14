@@ -185,6 +185,8 @@ public class GameState {
     // Party: hero + Brumo + hired companions, max 5 heroes. Encoded strings.
     public final List<String> companions = new ArrayList<>();
     public final List<String> extraEnemies = new ArrayList<>();
+    public final List<String> traderStock = new ArrayList<>();
+    public boolean passageTrader = false;
     public int playerDown = 0;
     public int brumoDown = 0;
     public int partyBuffTurns = 0;
@@ -1147,6 +1149,63 @@ public class GameState {
         return lastLoot;
     }
 
+    /** Cleared 10-room passage: rich guaranteed dungeon reward. */
+    public String chapterReward() {
+        int gained = 150 + rng.nextInt(151) + chapter * 50;
+        gold += gained;
+        int healPotions = 10 + rng.nextInt(6);
+        int manaPotions = 10 + rng.nextInt(6);
+        for (int i = 0; i < healPotions; i++) inventory.add("Heiltrank");
+        for (int i = 0; i < manaPotions; i++) inventory.add("Manatrank");
+        StringBuilder sb = new StringBuilder("Passagen-Belohnung: +" + gained
+            + " Gold (jetzt " + gold + ") · +" + healPotions + " Heiltränke · +"
+            + manaPotions + " Manatränke");
+        String[] slots = {"weapon", "weapon", "armor", "amulet"};
+        for (String slot : slots) {
+            String[] f = rollItem(true).split("\\|", -1);
+            f[1] = slot;
+            sb.append(" · ").append(addItem(String.join("|", f)));
+        }
+        for (int i = 0; i < 3; i++) {
+            String scroll = COMBAT_SCROLLS[rng.nextInt(COMBAT_SCROLLS.length)];
+            inventory.add("Kampfrolle: " + scroll);
+            sb.append(" · 📜 Kampfrolle: ").append(scroll);
+        }
+        for (int i = 0; i < 2; i++) {
+            String skillId = SKILL_IDS[6 + rng.nextInt(SKILL_IDS.length - 6)];
+            String scroll = "Fertigkeitsrolle: " + SKILL_NAMES[skillIndex(skillId)];
+            inventory.add(scroll);
+            sb.append(" · 📜 ").append(scroll);
+        }
+        lastLoot = sb.toString();
+        return lastLoot;
+    }
+
+    public String traderStockText() {
+        if (traderStock.isEmpty()) return "leer";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < traderStock.size(); i++) {
+            if (i > 0) sb.append("; ");
+            sb.append(i + 1).append(". ").append(itemText(traderStock.get(i)))
+              .append(" für ").append(40 + itemPower(traderStock.get(i)) * 15)
+              .append(" Gold");
+        }
+        return sb.toString();
+    }
+
+    public String buyStock(int index) {
+        if (index < 0 || index >= traderStock.size())
+            return "Mira: \u201eDas Stück ist weg, Held.\u201c";
+        String item = traderStock.get(index);
+        int price = 40 + itemPower(item) * 15;
+        if (gold < price)
+            return "Mira: \u201e" + price + " Gold, du hast " + gold
+                + ". Plunder verkaufen hilft.\u201c";
+        gold -= price;
+        traderStock.remove(index);
+        return "Mira verkauft für " + price + " Gold: " + addItem(item);
+    }
+
     public String claimLoot() {
         if (lootClaimed) return "Der Gegner ist besiegt. Der Loot ist schon eingesammelt.";
         lootClaimed = true;
@@ -1218,7 +1277,10 @@ public class GameState {
     }
 
     private void spawnRoom() {
-        if (room >= ROOM_NAMES.length - 1) {
+        if (passageTrader) {
+            passageTrader = false;
+            encounter = "trader";
+        } else if (room >= ROOM_NAMES.length - 1) {
             encounter = "combat";
         } else {
             int roll = rng.nextInt(100) + 1;
@@ -1229,6 +1291,10 @@ public class GameState {
         npcName = "trader".equals(encounter) ? "Mira"
             : "wanderer".equals(encounter) ? "Jorin"
             : "shrine".equals(encounter) ? "Schreinwächterin Luma" : "";
+        if ("trader".equals(encounter)) {
+            traderStock.clear();
+            for (int i = 0; i < 3; i++) traderStock.add(rollItem(false));
+        }
         if ("combat".equals(encounter)) {
             spawnEnemy();
         } else {
@@ -1301,6 +1367,11 @@ public class GameState {
             if (a.contains("verkauf")) return sellLoot();
             if (a.contains("heiltrank")) return buy(15, "Heiltrank");
             if (a.contains("manatrank")) return buy(12, "Manatrank");
+            if (a.contains("sortiment")) {
+                int idx = 0;
+                for (char c : a.toCharArray()) if (Character.isDigit(c)) idx = c - '1';
+                return buyStock(idx);
+            }
             if (a.contains("anheuer") || a.contains("gefährte")) return hireCompanion();
             if (a.contains("kampfrolle")) {
                 if (gold < 50) return "Mira: \u201eKampfrolle kostet 50 Gold, du hast "
@@ -1442,7 +1513,9 @@ public class GameState {
         if (roomsCompleted % 10 == 0) {
             chapter++;
             prefix += generateChapter() + " ";
-            prefix += "Kapitel-Belohnung: " + rollLoot("chest", true) + " ";
+            prefix += chapterReward() + " ";
+            passageTrader = true;
+            prefix += "Die Passage ist frei – und da wartet schon ein Händler. ";
         }
         if (room >= ROOM_NAMES.length - 1) {
             // Endless: throne room cleared -> next Ebene, new assets.
@@ -1787,6 +1860,8 @@ public class GameState {
             o.put("brumoDown", brumoDown);
             o.put("partyBuffTurns", partyBuffTurns);
             o.put("lastLoot", lastLoot);
+            o.put("traderStock", new JSONArray(traderStock));
+            o.put("passageTrader", passageTrader);
             o.put("inventory", new JSONArray(inventory));
             o.put("items", new JSONArray(items));
             o.put("log", new JSONArray(log));
@@ -1870,6 +1945,10 @@ public class GameState {
             g.brumoDown = o.optInt("brumoDown", 0);
             g.partyBuffTurns = o.optInt("partyBuffTurns", 0);
             g.lastLoot = o.optString("lastLoot", "");
+            JSONArray stock = o.optJSONArray("traderStock");
+            if (stock != null) for (int i = 0; i < stock.length(); i++)
+                g.traderStock.add(stock.optString(i));
+            g.passageTrader = o.optBoolean("passageTrader", false);
             g.inventory.clear();
             JSONArray inv = o.optJSONArray("inventory");
             if (inv != null) for (int i = 0; i < inv.length(); i++) g.inventory.add(inv.optString(i));

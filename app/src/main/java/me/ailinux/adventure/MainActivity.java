@@ -470,6 +470,16 @@ public class MainActivity extends Activity {
                     actionButton("Plunder verkaufen", true,
                         v -> { append(game.encounterAction("verkaufen")); afterTurn(); }),
                     actionButton("🎒 Inventar", true, v -> showInventory())));
+                for (int i = 0; i < game.traderStock.size(); i++) {
+                    final int idx = i;
+                    String item = game.traderStock.get(i);
+                    int price = 40 + GameState.itemPower(item) * 15;
+                    actionArea.addView(actionRow(
+                        actionButton("🛒 Sortiment " + (idx + 1) + ": "
+                            + GameState.itemText(item) + " · " + price + " Gold", true,
+                            v -> { append(game.encounterAction("sortiment" + (idx + 1))); afterTurn(); }),
+                        actionButton("🎒 Inventar", true, v -> showInventory())));
+                }
                 actionArea.addView(actionRow(
                     actionButton("🤝 Gefährte anheuern · " + game.hireCost() + " Gold", true,
                         v -> { append(game.encounterAction("anheuern")); afterTurn(); }),
@@ -497,6 +507,16 @@ public class MainActivity extends Activity {
                     actionButton("🔥 Geschichte hören", true,
                         v -> { append(game.encounterAction("geschichte")); afterTurn(); }),
                     actionButton("🎒 Inventar", true, v -> showInventory())));
+                for (int i = 0; i < game.traderStock.size(); i++) {
+                    final int idx = i;
+                    String item = game.traderStock.get(i);
+                    int price = 40 + GameState.itemPower(item) * 15;
+                    actionArea.addView(actionRow(
+                        actionButton("🛒 Sortiment " + (idx + 1) + ": "
+                            + GameState.itemText(item) + " · " + price + " Gold", true,
+                            v -> { append(game.encounterAction("sortiment" + (idx + 1))); afterTurn(); }),
+                        actionButton("🎒 Inventar", true, v -> showInventory())));
+                }
                 actionArea.addView(actionRow(
                     actionButton("🤝 Gefährte anheuern · " + game.hireCost() + " Gold", true,
                         v -> { append(game.encounterAction("anheuern")); afterTurn(); }),
@@ -652,6 +672,7 @@ public class MainActivity extends Activity {
     private void goNextRoom() {
         int chapterBefore = game.chapter;
         append(game.nextRoom());
+        if (game.chapter > chapterBefore) showLootOverview();
         if (game.chapter > chapterBefore && llm.isConfigured()) {
             append("Spielmeister: Das große Modell würfelt das neue Kapitel aus …");
             llm.gamemasterChapterAsync(stateSummary()

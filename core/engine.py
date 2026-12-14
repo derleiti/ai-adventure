@@ -233,6 +233,8 @@ class GameState:
     brumo_down: int = 0
     party_buff_turns: int = 0
     last_loot: str = ""
+    trader_stock: list = field(default_factory=list)
+    passage_trader: bool = False  # after a cleared 10-room passage
 
     def __post_init__(self):
         self._rng = random.Random(self.seed)
@@ -971,6 +973,35 @@ class GameState:
         self.last_loot = loot
         return loot
 
+    def chapter_reward(self):
+        """Cleared 10-room passage: rich guaranteed dungeon reward."""
+        gold = self._rng.randint(150, 300) + self.chapter * 50
+        self.gold += gold
+        heal_potions = self._rng.randint(10, 15)
+        mana_potions = self._rng.randint(10, 15)
+        self.inventory += ["Heiltrank"] * heal_potions
+        self.inventory += ["Manatrank"] * mana_potions
+        parts = [f"+{gold} Gold (jetzt {self.gold})",
+                 f"+{heal_potions} Heiltränke", f"+{mana_potions} Manatränke"]
+        # Competing equipment: two weapons, armor, amulet to choose from.
+        for slot in ("weapon", "weapon", "armor", "amulet"):
+            item = roll_item(self._rng, self.depth, boss=True,
+                             chapter_prefix=self.chapter_loot_prefix)
+            item["slot"] = slot
+            parts.append(self._add_item(item))
+        for _ in range(3):
+            scroll = self._rng.choice(list(COMBAT_SCROLLS))
+            self.inventory.append(f"Kampfrolle: {scroll}")
+            parts.append(f"📜 Kampfrolle: {scroll}")
+        for _ in range(2):
+            skill_id = self._rng.choice(LEARNABLE_SKILLS)
+            scroll = f"Fertigkeitsrolle: {SKILLS[skill_id]['name']}"
+            self.inventory.append(scroll)
+            parts.append(f"📜 {scroll}")
+        loot = "Passagen-Belohnung: " + " · ".join(parts)
+        self.last_loot = loot
+        return loot
+
     def claim_loot(self):
         if self.loot_claimed:
             return "Der Gegner ist besiegt. Der Loot ist schon eingesammelt."
@@ -1029,7 +1060,10 @@ class GameState:
 
     def _spawn_room(self):
         """Roll what this room holds. Boss room is always combat."""
-        if self.room >= len(ROOMS) - 1:
+        if self.passage_trader:
+            self.passage_trader = False
+            self.encounter = "trader"
+        elif self.room >= len(ROOMS) - 1:
             self.encounter = "combat"
         else:
             roll = self._rng.randint(1, 100)
@@ -1039,6 +1073,12 @@ class GameState:
         self.encounter_resolved = False
         self.npc_name = {"trader": "Mira", "wanderer": "Jorin",
                          "shrine": "Schreinwächterin Luma"}.get(self.encounter, "")
+        if self.encounter == "trader":
+            # Mira always sells rolled items: fresh stock every visit.
+            self.trader_stock = [
+                roll_item(self._rng, self.depth,
+                          chapter_prefix=self.chapter_loot_prefix)
+                for _ in range(3)]
         if self.encounter == "combat":
             self._spawn_enemy()
         else:
@@ -1053,13 +1093,30 @@ class GameState:
             "crossroads": "Wegkreuzung: Links riecht es nach Kampf und Loot, rechts "
                           "ist es still, geradeaus glänzt etwas im Dunkeln. Wohin?",
             "trader": "Mira die Händlerin klappt ihren Karren auf. "
-                      "„Heiltrank 15, Manatrank 12, ein ausgewürfeltes Item 60 Gold. "
-                      "Oder verkauf mir deinen Loot, Held.“",
+                      "„Heiltrank 15, Manatrank 12, Kampfrolle 50, "
+                      "Fertigkeitsrolle 80, Gefährte anheuern. Mein gewürfeltes "
+                      "Sortiment: " + self.trader_stock_text() + "“",
             "shrine": "Ein alter Schrein. Schreinwächterin Luma nickt dir zu. "
                       "„Bete am Betschrein – Gefallene kommen zurück. Oder opfere 20 Gold.“",
             "wanderer": "Jorin der Wanderer teilt sein Feuer. "
                         "„Setz dich. Ich kenne Geschichten über diese Ebene.“",
         }.get(self.encounter, "")
+
+    def trader_stock_text(self):
+        return "; ".join(
+            f"{i + 1}. {item_text(item)} für {40 + item['power'] * 15} Gold"
+            for i, item in enumerate(self.trader_stock)) or "leer"
+
+    def buy_stock(self, index):
+        if index < 0 or index >= len(self.trader_stock):
+            return "Mira: „Das Stück ist weg, Held.“"
+        item = self.trader_stock[index]
+        price = 40 + item["power"] * 15
+        if self.gold < price:
+            return f"Mira: „{price} Gold, du hast {self.gold}. Plunder verkaufen hilft.“"
+        self.gold -= price
+        self.trader_stock.pop(index)
+        return f"Mira verkauft für {price} Gold: " + self._add_item(item)
 
     def encounter_action(self, action):
         a = action.lower()
@@ -1092,6 +1149,9 @@ class GameState:
                 msg = "Mira: „Gute Reise. Komm wieder, wenn der Beutel schwer ist.“ Dialog beendet."
             elif "verkauf" in a:
                 msg = self.sell_loot()
+            elif "sortiment" in a:
+                digits = [c for c in a if c.isdigit()]
+                msg = self.buy_stock(int(digits[0]) - 1 if digits else 0)
             elif "heiltrank" in a:
                 msg = self._buy(15, "Heiltrank")
             elif "manatrank" in a:
@@ -1235,7 +1295,9 @@ class GameState:
             if self.rooms_completed % 10 == 0:
                 self.chapter += 1
                 prefix += self._generate_chapter() + " "
-                prefix += "Kapitel-Belohnung: " + self.roll_loot("chest", boss=True) + " "
+                prefix += self.chapter_reward() + " "
+                self.passage_trader = True
+                prefix += "Die Passage ist frei – und da wartet schon ein Händler. "
             if self.room >= len(ROOMS) - 1:
                 # Endless: throne room cleared -> next Ebene, new assets.
                 self.depth += 1

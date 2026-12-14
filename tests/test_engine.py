@@ -437,3 +437,25 @@ def test_resource_principle_potions():
     g.inventory.append("Heiltrank")
     g.use_potion()
     assert "Heiltrank" in g.inventory
+
+
+def test_passage_reward_and_trader():
+    g = GameState(81)
+    gold_before = g.gold
+    msg = g.chapter_reward()
+    assert g.gold - gold_before >= 150
+    assert g.inventory.count("Heiltrank") >= 10
+    assert g.inventory.count("Manatrank") >= 10
+    assert sum(1 for i in g.inventory if i.startswith("Kampfrolle:")) >= 3
+    assert sum(1 for i in g.inventory if i.startswith("Fertigkeitsrolle:")) >= 2
+    assert "Passagen-Belohnung" in msg
+    # after 10 rooms: reward plus guaranteed trader with rolled stock
+    g2 = GameState(82)
+    g2.rooms_completed = 9
+    g2.encounter = "combat"; g2.enemy_hp = 0; g2.extra_enemies = []
+    g2.loot_claimed = True
+    g2.next_room()
+    assert g2.encounter == "trader" and len(g2.trader_stock) == 3
+    g2.gold = 999
+    bought = g2.encounter_action("sortiment1")
+    assert "Mira verkauft" in bought and len(g2.trader_stock) == 2
