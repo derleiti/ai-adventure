@@ -56,6 +56,7 @@ public class MainActivity extends Activity {
     private LinearLayout actionArea;
     private LinearLayout skillBar;
     private EditText input;
+    private String pendingLine = ""; // battle cry, thrown with the skill
 
     private final Queue<String[]> subtitleQueue = new ArrayDeque<>();
     private boolean stageBusy = false;
@@ -589,6 +590,7 @@ public class MainActivity extends Activity {
     private void useCombatScrollFlow(String name) {
         boolean wasFighting = "combat".equals(game.encounter)
             && game.enemiesAlive() > 0 && !game.enemyNeutral;
+        throwPendingLine("Kampfrolle " + name);
         append(game.useCombatScroll(name));
         if (wasFighting && !game.finished) {
             if (game.enemiesAlive() > 0) {
@@ -615,6 +617,7 @@ public class MainActivity extends Activity {
         }
         boolean wasFighting = "combat".equals(game.encounter)
             && game.enemiesAlive() > 0 && !game.enemyNeutral;
+        throwPendingLine(GameState.SKILL_NAMES[GameState.skillIndex(id)]);
         append(game.useSkill(id));
         if (game.enemyHp <= 0) append(game.promoteEnemy());
         boolean freeAction = id.equals("brumo_heil");
@@ -647,7 +650,36 @@ public class MainActivity extends Activity {
     }
 
     private void goNextRoom() {
+        int chapterBefore = game.chapter;
         append(game.nextRoom());
+        if (game.chapter > chapterBefore && llm.isConfigured()) {
+            append("Spielmeister: Das große Modell würfelt das neue Kapitel aus …");
+            llm.gamemasterChapterAsync(stateSummary()
+                + ", Gruppenstärke " + game.partyPower()
+                + ", Schwierigkeit " + game.difficulty(),
+                new LlmProvider.Callback() {
+                    @Override public void onReply(String r, String reply) {
+                        runOnUiThread(() -> {
+                            try {
+                                int a = reply.indexOf('{');
+                                int b = reply.lastIndexOf('}');
+                                if (a >= 0 && b > a) {
+                                    org.json.JSONObject data =
+                                        new org.json.JSONObject(reply.substring(a, b + 1));
+                                    append(game.applyGamemasterChapter(data));
+                                }
+                            } catch (Exception ignored) { }
+                            afterTurn();
+                        });
+                    }
+                    @Override public void onError(String r, String error) {
+                        runOnUiThread(() -> {
+                            append("Spielmeister: Lokale Tabellen übernehmen das Kapitel.");
+                            afterTurn();
+                        });
+                    }
+                });
+        }
         // An NPC may start the dialogue: the enemy taunts first.
         if ("combat".equals(game.encounter) && game.enemiesAlive() > 0 && !game.enemyNeutral) {
             append(game.enemyDisplayName + ": " + enemyTaunt());
@@ -671,13 +703,49 @@ public class MainActivity extends Activity {
         String text = input.getText().toString().trim();
         if (text.isEmpty()) return;
         input.setText("");
-        append("Du: " + text);
         String command = game.parseCommand(text);
         if (command != null) {
+            append("Du: " + text);
             append(command);
             afterTurn();
-        } else {
-            talkToNpc(text);
+            return;
+        }
+        boolean fighting = "combat".equals(game.encounter)
+            && game.enemiesAlive() > 0 && !game.enemyNeutral;
+        if (fighting) {
+            // Prompt works on the hero's turn: write the line, then throw
+            // it with the skill. The dialogue AI realigns to it.
+            pendingLine = text;
+            append("Du (Satz bereit): \u201e" + text
+                + "\u201c – jetzt Skill drücken, dann fliegt er!");
+            afterTurn();
+            return;
+        }
+        append("Du: " + text);
+        talkToNpc(text);
+    }
+
+    /** Throw the pending battle line with the skill, enemy reacts. */
+    private void throwPendingLine(String skillName) {
+        if (pendingLine.isEmpty()) return;
+        String line = pendingLine;
+        pendingLine = "";
+        append("Du rufst: \u201e" + line + "\u201c");
+        if (game.enemiesAlive() > 0 && llm.isConfigured()) {
+            String role = game.enemyName;
+            llm.chatAsync(role, stateSummary(),
+                "Der Held rief gerade: \u201e" + line + "\u201c und nutzte "
+                + skillName + ". Reagiere kurz und persönlich darauf.",
+                new LlmProvider.Callback() {
+                    @Override public void onReply(String r, String reply) {
+                        runOnUiThread(() -> {
+                            append(game.enemyDisplayName + ": "
+                                + sanitizeDialogue(reply));
+                            afterTurn();
+                        });
+                    }
+                    @Override public void onError(String r, String error) { }
+                });
         }
     }
 
@@ -759,6 +827,15 @@ public class MainActivity extends Activity {
     private void talkToNpc(String text) {
         String role = GameState.addressee(text, game.enemyDisplayName, game.npcName);
         if (role.isEmpty()) {
+            for (String c : game.companions) {
+                String name = c.split("\\|", -1)[0];
+                if (text.toLowerCase().contains(name.toLowerCase())) role = name;
+            }
+        }
+        if (role.isEmpty() && !"combat".equals(game.encounter)) {
+            role = "Brumo"; // outside combat: group dialogue anytime
+        }
+        if (role.isEmpty()) {
             // Dialogue only by name or when an NPC starts it.
             String who = "Brumo" + (game.npcName.isEmpty() ? "" : ", " + game.npcName)
                 + ("combat".equals(game.encounter) ? " oder " + game.enemyDisplayName : "");
@@ -831,6 +908,10 @@ public class MainActivity extends Activity {
             enemyHpBar.setVisibility(View.GONE);
             enemyLabel.setText(encounterTitle());
         }
+        if (input != null) input.setHint(
+            "combat".equals(game.encounter) && game.enemiesAlive() > 0
+                ? "Dein Zug: Satz schreiben, Senden, dann Skill drücken …"
+                : "Sprich mit deiner Gruppe oder NPCs beim Namen …");
         rebuildSkills();
         rebuildActions();
         updateStageHint();

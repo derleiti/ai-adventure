@@ -659,6 +659,48 @@ public class GameState {
         return revived.toString();
     }
 
+    public int partyPower() {
+        int power = partySize() * 10;
+        power += itemPower(weaponItem) + itemPower(armorItem) + itemPower(amuletItem);
+        for (String id : skills) power += skillLevel(id);
+        power += gold / 50;
+        return power;
+    }
+
+    /** schonend / fair / elite, scaled to chapter expectation. */
+    public String difficulty() {
+        int expected = 25 + (chapter - 1) * 18 + (depth - 1) * 10;
+        int power = partyPower();
+        if (power < expected * 0.75) return "schonend";
+        if (power > expected * 1.45) return "elite";
+        return "fair";
+    }
+
+    /** Big-LLM chapter invention, validated by the state machine. */
+    public String applyGamemasterChapter(org.json.JSONObject data) {
+        if (data == null) return "";
+        java.util.function.Function<String, String> clean = key -> {
+            String v = data.optString(key, "").trim().replaceAll("\\d+", "");
+            return v.length() > 90 ? v.substring(0, 90) : v;
+        };
+        String title = clean.apply("title"), goal = clean.apply("goal");
+        String adj = clean.apply("enemy_adj"), loot = clean.apply("loot_prefix");
+        String combo = clean.apply("combo"), skill = clean.apply("skill");
+        if (!title.isEmpty()) chapterTitle = title;
+        if (!goal.isEmpty()) chapterGoal = goal;
+        if (!adj.isEmpty() && adj.length() <= 24) chapterEnemyAdj = adj;
+        if (!loot.isEmpty() && loot.length() <= 24) chapterLootPrefix = loot;
+        String note = "";
+        for (String name : SKILL_NAMES) {
+            if (name.equals(skill)) {
+                inventory.add("Fertigkeitsrolle: " + skill);
+                note = " Spielmeister-Rolle: " + skill + ".";
+            }
+        }
+        return "Spielmeister-Kapitel: " + chapterTitle + ". Ziel: " + chapterGoal + "."
+            + (combo.isEmpty() ? "" : " Gegner-Kombination: " + combo + ".") + note;
+    }
+
     public int enemiesAlive() {
         int n = enemyHp > 0 ? 1 : 0;
         for (String e : extraEnemies)
@@ -1368,6 +1410,9 @@ public class GameState {
         } else {
             count = 1 + rng.nextInt(Math.min(2, depth - 1 + chapter - 1) + 1);
             if (room >= 3 && rng.nextInt(100) + 1 <= 35) count++;
+            String diff = difficulty();
+            if ("schonend".equals(diff)) count = Math.max(1, count - 1);
+            else if ("elite".equals(diff) && room >= 2) count++;
             count = Math.min(MAX_ENEMIES, count);
         }
         extraEnemies.clear();

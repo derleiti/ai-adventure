@@ -85,6 +85,12 @@ public class LlmProvider {
             return "Du bist Luma, Schreinwächterin in einem Dungeon. Sprich sanft, "
                 + "kurz und auf Deutsch, maximal 2 Sätze. Heilung und Opfer "
                 + "entscheidet das Spiel, nicht du.";
+        if (role.equals("Fenn") || role.equals("Sella") || role.equals("Rok")
+                || role.equals("Nyx") || role.equals("Tam"))
+            return "Du bist " + role + ", Gefährte des Spielers in seiner Gruppe "
+                + "in einem Dungeon. Sprich kurz, persönlich und auf Deutsch, "
+                + "maximal 2 Sätze, passend zu deiner Klasse. Du entscheidest "
+                + "keine Würfe, Schäden oder Loot, das macht das Spiel.";
         if (!"Brumo".equals(role))
             return "Du bist " + role + ", Gegner des Spielers in einem Dungeon. "
                 + "Sprich kurz und auf Deutsch, maximal 2 Sätze, passend zu deiner Art. "
@@ -174,5 +180,42 @@ public class LlmProvider {
         String content = new JSONObject(sb.toString()).optString("response", "").trim();
         if (content.isEmpty()) throw new RuntimeException("Leere Modellantwort");
         return content;
+    }
+
+    /**
+     * Gamemaster for the 10-room chapter: big model invents place, loot
+     * flavour, enemy combinations/names and a skill scroll. Chain:
+     * Nemotron Ultra (when credits allow), Mistral Medium, then the
+     * caller falls back to local tables. Stats stay in the state machine.
+     */
+    public void gamemasterChapterAsync(String stateSummary, Callback cb) {
+        new Thread(() -> {
+            String[] models = {"ollama/nemotron-3-ultra:cloud",
+                "mistral/mistral-medium-latest", model};
+            String prompt = "Erfinde das nächste 10-Räume-Kapitel eines "
+                + "Dark-Fantasy-Dungeons. Antworte NUR mit JSON, keine Zahlen: "
+                + "{\"title\":\"Kapiteltitel\",\"goal\":\"Zielartefakt und Ort\","
+                + "\"enemy_adj\":\"Ein Wort als Gegner-Beiwort\","
+                + "\"loot_prefix\":\"Loot-Präfix mit Bindestrich\","
+                + "\"combo\":\"Gegner-Kombination in einem Satz\","
+                + "\"skill\":\"Genau einer von: Wirbelwind, Feuerball, Eislanze, "
+                + "Schattenschritt, Blutrausch, Donnerfaust, Giftpfeil, Honigregen, "
+                + "Schildwall, Steinhaut, Flammenklinge, Bärensegen\"} "
+                + "Passe die Stimmung an die Gruppenstärke an: schwache Gruppe "
+                + "bekommt keine Elite, starke Gruppe darf gefordert werden. "
+                + "Spielstand: " + stateSummary;
+            Exception last = null;
+            for (String m : models) {
+                try {
+                    LlmProvider p = new LlmProvider(endpoint, m, apiKey);
+                    String reply = p.chat("Spielmeister", stateSummary, prompt);
+                    cb.onReply("Spielmeister", reply);
+                    return;
+                } catch (Exception e) {
+                    last = e;
+                }
+            }
+            cb.onError("Spielmeister", String.valueOf(last == null ? "" : last.getMessage()));
+        }).start();
     }
 }

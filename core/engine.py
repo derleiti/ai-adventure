@@ -606,6 +606,58 @@ class GameState:
                 revived.append(c["name"])
         return revived
 
+    def party_power(self):
+        """Gear + party + skills: how strong the group really is."""
+        power = self.party_size() * 10
+        power += sum((i or {}).get("power", 0)
+                     for i in self.equipment.values())
+        power += sum(self.skill_levels.get(k, 1) for k in self.skills)
+        power += self.gold // 50
+        return power
+
+    def difficulty(self):
+        """undergeared / fair / elite, scaled to the chapter expectation."""
+        expected = 25 + (self.chapter - 1) * 18 + (self.depth - 1) * 10
+        power = self.party_power()
+        if power < expected * 0.75:
+            return "schonend"
+        if power > expected * 1.45:
+            return "elite"
+        return "fair"
+
+    def apply_gamemaster_chapter(self, data):
+        """Big-LLM chapter invention, validated by the state machine.
+
+        The gamemaster invents names/story/combo/skill-roll flavour;
+        stats, difficulty and drops stay code. Unknown skills rejected.
+        """
+        if not isinstance(data, dict):
+            return ""
+        def clean(key, limit=60):
+            value = str(data.get(key, "")).strip()
+            value = "".join(c for c in value if not c.isdigit())
+            return value[:limit]
+        title, goal = clean("title"), clean("goal", 90)
+        adj, loot = clean("enemy_adj", 24), clean("loot_prefix", 24)
+        combo = clean("combo", 90)
+        if title:
+            self.chapter_title = title
+        if goal:
+            self.chapter_goal = goal
+        if adj:
+            self.chapter_enemy_adj = adj
+        if loot:
+            self.chapter_loot_prefix = loot
+        skill = clean("skill", 30)
+        note = ""
+        if skill in [v["name"] for v in SKILLS.values()]:
+            self.inventory.append(f"Fertigkeitsrolle: {skill}")
+            note = f" Spielmeister-Rolle: {skill}."
+        return (f"Spielmeister-Kapitel: {self.chapter_title}. Ziel: "
+                f"{self.chapter_goal}."
+                + (f" Gegner-Kombination: {combo}." if combo else "")
+                + note)
+
     def enemies_alive(self):
         n = 1 if self.enemy_hp > 0 else 0
         return n + sum(1 for e in self.extra_enemies if e["hp"] > 0)

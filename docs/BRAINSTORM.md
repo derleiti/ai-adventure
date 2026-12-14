@@ -124,3 +124,14 @@ umfangreiches Fähigkeitensystem statt immer nur rostiges Schwert.
   Kampfrollen (Feuersturm, Blitzschlag, Giftwolke, Bärenmut, Heiliger
   Segen) als Dropdown im Inventar und als Chips nach den Skills;
   Gefährten handeln im Automatik-Modus individuell nach Klasse.
+- **Slice 2.2 Dialog-Züge & Spielmeister:** Prompt wirkt im Kampf nur
+  am Zug des Helden: Satz schreiben, Senden, Skill drücken – der Satz
+  fliegt mit Angriff/Zauber, die Dialog-KI des Gegners richtet sich neu
+  aus. Brumo/Gefährten und Gegner sprechen ihre Zeilen zu ihren Aktionen
+  (z. B. Heilzauber). Außerhalb des Kampfes Gruppendialog jederzeit,
+  Gefährten beim Namen. Alle 10 Räume würfelt das große Spielmeister-
+  Modell (Nemotron Ultra, Fallback Mistral Medium, sonst lokale
+  Tabellen) Ort, Loot-Flavour, Gegner-Kombinationen/-Namen und eine
+  Fertigkeitsrolle; Validierung und Werte bleiben Zustandsmaschine.
+  Schwierigkeit folgt der Gruppenstärke: untergeartete Gruppe bekommt
+  keinen Elite-Trupp, starke Gruppe wird gefordert.

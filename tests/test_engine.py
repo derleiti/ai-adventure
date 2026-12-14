@@ -384,3 +384,21 @@ def test_learn_all_scrolls_and_plunder():
     g.items.append(roll_item(random.Random(1), 3))
     gold = g.gold
     assert "Plunder verkauft" in g.sell_loot() and g.gold > gold and not g.items
+
+
+def test_difficulty_and_gamemaster_chapter():
+    g = GameState(71)
+    assert g.difficulty() in ("schonend", "fair", "elite")
+    g.chapter = 6  # expectation grows, fresh group is undergeared
+    assert g.difficulty() == "schonend"
+    msg = g.apply_gamemaster_chapter({
+        "title": "Die Honigkrone 999", "goal": "Finde den Bienenstock",
+        "enemy_adj": "Wachs", "loot_prefix": "Honig-",
+        "combo": "Skelette mit Kultisten", "skill": "Feuerball"})
+    assert "999" not in g.chapter_title
+    assert g.chapter_enemy_adj == "Wachs"
+    assert "Fertigkeitsrolle: Feuerball" in g.inventory
+    assert "Skelette mit Kultisten" in msg
+    # unknown skill from the LLM is rejected by the state machine
+    g.apply_gamemaster_chapter({"skill": "Todesstrahl des Verderbens"})
+    assert not any("Todesstrahl" in i for i in g.inventory)
