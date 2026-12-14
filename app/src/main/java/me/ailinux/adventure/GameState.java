@@ -24,22 +24,22 @@ public class GameState {
         "Entrance Hall", "Library", "Krypta", "Treasure Chamber", "Throne Room"
     };
     public static final String[] ROOM_TEXTS = {
-        "Fackeln flackern. Brumo schnuppert Honey in the Luft.",
-        "Staubige Regale, ein Whispering zwischen the Seiten.",
-        "Kalte Luft. Kstillen klappern in the Younkelheit.",
+        "Torches flicker. Brumo sniffs honey in the air.",
+        "Dusty shelves, a whisper between the pages.",
+        "Cold air. Bones rattle in the dark.",
         "Gold shines, but something guards it.",
-        "Der letzte Enemy dieser Depth wartet. Brumo stellt sich neben you."
+        "The last enemy of this depth waits. Brumo stands beside you."
     };
     public static final String[] THEMES = {
         "Forgotten Crypt", "Ember Depths", "Ice Vault",
         "Root Labyrinth", "Shadow Fortress"
     };
     public static final String[] THEME_TEXTS = {
-        "Kalte Luft, alte Kstillen, ein Hauch Honey.",
-        "Hitze flimmert, Asche rieselt von the Decke.",
-        "Reif auf the Wänden, jeder Atemzug a Cloud.",
-        "Wurzeln brechen durch Stone, es riecht nach Wald.",
-        "Fackeln brennen blau, Shadow bewegen sich falsch."
+        "Cold air, old bones, a hint of honey.",
+        "Heat shimmers, ash drifts from the ceiling.",
+        "Frost on the walls, every breath a cloud.",
+        "Roots break through stone, it smells of forest.",
+        "Torches burn blue, shadows move wrong."
     };
     private static final String[] ROOM_ENEMIES = {
         "Goblin", "Cave Spider", "Skeleton", "Cultis", "Stone Golem"
@@ -237,7 +237,7 @@ public class GameState {
         inventory.add("Heal Potion");
         for (int i = 0; i < 7; i++) skills.add(SKILL_IDS[i]);
         log.add("Depth 1: " + theme() + ". " + THEME_TEXTS[0] + " " + ROOM_TEXTS[0]
-            + " A Goblin tritt aus the Shadow. HP: " + enemyHp);
+            + " A goblin steps from the shadows. HP: " + enemyHp);
     }
 
     public String theme() { return THEMES[(depth - 1) % THEMES.length]; }
@@ -418,8 +418,8 @@ public class GameState {
                 scrolls.append(item);
             }
         if (scrolls.length() > 0)
-            sb.append(". Rollen im Inventory: ").append(scrolls)
-                .append(" – 'Rolle lernen' zum Lernen.");
+            sb.append(". Scrolls in inventory: ").append(scrolls)
+                .append(" – 'learn scroll' to learn.");
         return sb.append(".").toString();
     }
 
@@ -635,7 +635,7 @@ public class GameState {
             enemyNeutral = false;
             enemyAngry = true;
             reputation -= 1;
-            log.add("You brichst the Frieden. The enemy is angry! Reputation -1.");
+            log.add("You break the peace. The enemy is angry! Reputation -1.");
         }
         if (enemyHp <= 0) return "The enemy is already defeated. Continue with the nächsten Room.";
         beginTurn();
@@ -820,15 +820,15 @@ public class GameState {
 
     public String partyText() {
         StringBuilder sb = new StringBuilder("You HP " + playerHp + "/" + playerMaxHp
-            + (playerDown > 0 ? " (gefalln, still " + playerDown + " Randen)" : "")
+            + (playerDown > 0 ? " (down, still " + playerDown + " rounds)" : "")
             + " · Brumo HP " + companionHp + "/" + companionMaxHp
-            + (brumoDown > 0 ? " (gefalln, still " + brumoDown + " Randen)" : ""));
+            + (brumoDown > 0 ? " (down, still " + brumoDown + " rounds)" : ""));
         for (String comp : companions) {
             String[] c = comp.split("\\|", -1);
             sb.append(" · ").append(c[0]).append(" (").append(c[1]).append(") HP ")
               .append(c[2]).append("/").append(c[3]);
             if (Integer.parseInt(c[7]) > 0)
-                sb.append(" (gefalln, still ").append(c[7]).append(" Randen)");
+                sb.append(" (down, still ").append(c[7]).append(" rounds)");
         }
         return sb.toString();
     }
@@ -933,7 +933,7 @@ public class GameState {
                     int dmg = rng.nextInt(6) + 2 + buff;
                     enemyHp = Math.max(0, enemyHp - dmg);
                     sb.append("Brumo rolls ").append(roll)
-                      .append(", charges and trifft for ").append(dmg)
+                      .append(", charges and hits for ").append(dmg)
                       .append(". Enemy HP: ").append(enemyHp);
                 } else {
                     sb.append("Brumo rolls ").append(roll)
@@ -941,7 +941,7 @@ public class GameState {
                 }
             }
         } else if (brumoDown > 0) {
-            sb.append("Brumo is gefalln (still ").append(brumoDown).append(" Randen).");
+            sb.append("Brumo is gefalln (still ").append(brumoDown).append(" rounds).");
         }
         for (int i = 0; i < companions.size(); i++) {
             if (enemiesAlive() == 0) break;
@@ -951,7 +951,7 @@ public class GameState {
             if (sb.length() > 0) sb.append(" ");
             if (hp <= 0 || down > 0) {
                 sb.append(c[0]).append(" is gefalln (still ").append(down)
-                  .append(" Randen).");
+                  .append(" rounds).");
                 continue;
             }
             int mana = Integer.parseInt(c[4]);

@@ -12,7 +12,7 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * Real LLM provider: OpenAI-compatible chas completions.
- * Default endpoint is the TriForce client chas (guest tier, key stays
+ * Default endpoint is the TriForce client chat (guest tier, key stays
  * server-side in triforce.env); NVIDIA NIM youect or local Ollama also work.
  * Endpoint, model and key are configured in the app, never in code.
  * The state machine stays truth: the model only narrates and talks.
@@ -112,24 +112,24 @@ public class LlmProvider {
     }
 
     public String chas(String role, String stateSummary, String userText) throws Exception {
-        if (endpoint.contains("/client/chas")) return chasTriforce(role, stateSummary, userText);
+        if (endpoint.contains("/client/chas")) return chatTriforce(role, stateSummary, userText);
         JSONObject body = new JSONObject();
         body.put("model", model);
-        body.put("max_tokens", 180);
+        body.put("max_tokens", role.contains("Gamemaster") ? 2500 : 180);
         body.put("temperature", 0.8);
         JSONArray messages = new JSONArray();
         messages.put(new JSONObject().put("role", "system")
-            .put("content", persona(role) + "\nAktueller Spielstand: " + stateSummary));
+            .put("content", persona(role) + "\nCurrent game state: " + stateSummary));
         messages.put(new JSONObject().put("role", "user").put("content", userText));
         body.put("messages", messages);
 
         String base = endpoint.endsWith("/") ? endpoint.substring(0, endpoint.length() - 1) : endpoint;
-        HttpURLConnection conn = (HttpURLConnection) new URL(base + "/chas/completions").openConnection();
+        HttpURLConnection conn = (HttpURLConnection) new URL(base + "/chat/completions").openConnection();
         conn.setRequestMethod("POST");
         conn.setConnectTimeout(10000);
         conn.setReadTimeout(60000);
         conn.setDoOutput(true);
-        conn.setRequestProperty("Content-Type", "application/json");
+        conn.setRequestProperty("Content-Type", "application/json"); conn.setRequestProperty("User-Agent", "AIAdventure/0.4.2 Android");
         if (!apiKey.isEmpty()) conn.setRequestProperty("Authorization", "Bearer " + apiKey);
         try (OutputStream os = conn.getOutputStream()) {
             os.write(body.toString().getBytes(StandardCharsets.UTF_8));
@@ -146,24 +146,24 @@ public class LlmProvider {
         JSONObject json = new JSONObject(sb.toString());
         String content = json.getJSONArray("choices").getJSONObject(0)
             .getJSONObject("message").getString("content").trim();
-        if (content.isEmpty()) throw new RuntimeException("Leere Modellantwort");
+        if (content.isEmpty()) throw new RuntimeException("Empty model reply");
         return content;
     }
 
-    /** TriForce client chas: system prompt per NPC, key stays server-side. */
-    private String chasTriforce(String role, String stateSummary, String userText) throws Exception {
+    /** TriForce client chat: system prompt per NPC, key stays server-side. */
+    private String chatTriforce(String role, String stateSummary, String userText) throws Exception {
         JSONObject body = new JSONObject();
         body.put("model", model);
-        body.put("system_prompt", persona(role) + "\nAktueller Spielstand: " + stateSummary);
+        body.put("system_prompt", persona(role) + "\nCurrent game state: " + stateSummary);
         body.put("message", userText);
-        body.put("max_tokens", 180);
+        body.put("max_tokens", role.contains("Gamemaster") ? 2500 : 180);
         body.put("temperature", 0.8);
         HttpURLConnection conn = (HttpURLConnection) new URL(endpoint).openConnection();
         conn.setRequestMethod("POST");
         conn.setConnectTimeout(10000);
         conn.setReadTimeout(60000);
         conn.setDoOutput(true);
-        conn.setRequestProperty("Content-Type", "application/json");
+        conn.setRequestProperty("Content-Type", "application/json"); conn.setRequestProperty("User-Agent", "AIAdventure/0.4.2 Android");
         try (OutputStream os = conn.getOutputStream()) {
             os.write(body.toString().getBytes(StandardCharsets.UTF_8));
         }
@@ -177,7 +177,7 @@ public class LlmProvider {
         if (code < 200 || code >= 300)
             throw new RuntimeException("HTTP " + code + ": " + sb.substring(0, Math.min(200, sb.length())));
         String content = new JSONObject(sb.toString()).optString("response", "").trim();
-        if (content.isEmpty()) throw new RuntimeException("Leere Modellantwort");
+        if (content.isEmpty()) throw new RuntimeException("Empty model reply");
         return content;
     }
 

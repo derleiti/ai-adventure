@@ -778,12 +778,12 @@ public class MainActivity extends Activity {
     private String enemyTaunt() {
         switch (game.enemyName) {
             case "Goblin": return "Something shiny in your pocket? Hand it over!";
-            case "Skeleton": return "Your bones wants join mine soon.";
+            case "Skeleton": return "Your bones will join mine soon.";
             case "Cave Spider": return "Hiss… fresh food in my web.";
-            case "Cultis": return "Der Abgrand has you already gesehen.";
-            case "Ork": return "Kleiner Held. Großer Fehler.";
-            case "Stone Golem": return "STEIN. BLEIBT. STEIN.";
-            default: return "You kommst hier not vorbei.";
+            case "Cultist": return "The abyss has already seen you.";
+            case "Orc": return "Small hero. Big mistake.";
+            case "Stone Golem": return "STONE. STAYS. STONE.";
+            default: return "You shall not pass.";
         }
     }
 
