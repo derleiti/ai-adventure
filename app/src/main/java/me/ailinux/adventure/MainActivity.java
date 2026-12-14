@@ -178,10 +178,15 @@ public class MainActivity extends Activity {
 
     private void loadLlmConfig() {
         SharedPreferences prefs = getSharedPreferences("ai-adventure", MODE_PRIVATE);
-        llm = new LlmProvider(
-            prefs.getString("llm_endpoint", "https://integrate.api.nvidia.com/v1"),
-            prefs.getString("llm_model", "meta/llama-3.1-8b-instruct"),
-            prefs.getString("llm_key", ""));
+        String endpoint = prefs.getString("llm_endpoint", "https://api.ailinux.me/v1/client/chat");
+        String model = prefs.getString("llm_model", "mistral/ministral-3b-latest");
+        String key = prefs.getString("llm_key", "");
+        // Migrate the old NIM default without key to the TriForce default.
+        if (endpoint.contains("integrate.api.nvidia.com") && key.isEmpty()) {
+            endpoint = "https://api.ailinux.me/v1/client/chat";
+            model = "mistral/ministral-3b-latest";
+        }
+        llm = new LlmProvider(endpoint, model, key);
         if (llmStatusView != null) llmStatusView.setText(llm.statusText());
     }
 
@@ -191,15 +196,15 @@ public class MainActivity extends Activity {
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(48, 24, 48, 0);
         EditText endpoint = settingField(form, "Endpunkt (OpenAI-kompatibel)",
-            prefs.getString("llm_endpoint", "https://integrate.api.nvidia.com/v1"));
+            prefs.getString("llm_endpoint", "https://api.ailinux.me/v1/client/chat"));
         EditText model = settingField(form, "Modell (schnell für Dialog)",
-            prefs.getString("llm_model", "meta/llama-3.1-8b-instruct"));
+            prefs.getString("llm_model", "mistral/ministral-3b-latest"));
         EditText key = settingField(form, "API-Key (bleibt nur auf dem Handy)",
             prefs.getString("llm_key", ""));
         new AlertDialog.Builder(this)
             .setTitle("LLM für Brumo & NPCs")
-            .setMessage("Standard: NVIDIA NIM, kostenloses Open-Weights-Prototyping. "
-                + "Alternativ lokales Ollama im Heimnetz/WireGuard ohne Key.")
+            .setMessage("Standard: TriForce-Client-Chat, Guest-Tier, Key bleibt auf dem Server. "
+                + "Alternativ NVIDIA NIM direkt mit eigenem Key oder lokales Ollama.")
             .setView(form)
             .setPositiveButton("Speichern", (d, w) -> {
                 prefs.edit()

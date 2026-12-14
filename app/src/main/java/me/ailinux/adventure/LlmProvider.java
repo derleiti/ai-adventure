@@ -12,8 +12,9 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * Real LLM provider: OpenAI-compatible chat completions.
- * Default endpoint is NVIDIA NIM (free open-weights prototyping);
- * endpoint, model and key are configured in the app, never in code.
+ * Default endpoint is the TriForce client chat (guest tier, key stays
+ * server-side in triforce.env); NVIDIA NIM direct or local Ollama also work.
+ * Endpoint, model and key are configured in the app, never in code.
  * The state machine stays truth: the model only narrates and talks.
  */
 public class LlmProvider {
@@ -36,7 +37,8 @@ public class LlmProvider {
         if (endpoint.isEmpty() || model.isEmpty()) return false;
         // Local/LAN Ollama needs no key; hosted APIs do.
         boolean local = endpoint.contains("localhost") || endpoint.contains("127.0.0.1")
-            || endpoint.contains("10.10.") || endpoint.contains("192.168.");
+            || endpoint.contains("10.10.") || endpoint.contains("192.168.")
+            || endpoint.contains("api.ailinux.me");
         return local || !apiKey.isEmpty();
     }
 
@@ -76,6 +78,7 @@ public class LlmProvider {
     }
 
     public String chat(String role, String stateSummary, String userText) throws Exception {
+        if (endpoint.contains("/client/chat")) return chatTriforce(role, stateSummary, userText);
         JSONObject body = new JSONObject();
         body.put("model", model);
         body.put("max_tokens", 180);
@@ -109,6 +112,37 @@ public class LlmProvider {
         JSONObject json = new JSONObject(sb.toString());
         String content = json.getJSONArray("choices").getJSONObject(0)
             .getJSONObject("message").getString("content").trim();
+        if (content.isEmpty()) throw new RuntimeException("Leere Modellantwort");
+        return content;
+    }
+
+    /** TriForce client chat: system prompt per NPC, key stays server-side. */
+    private String chatTriforce(String role, String stateSummary, String userText) throws Exception {
+        JSONObject body = new JSONObject();
+        body.put("model", model);
+        body.put("system_prompt", persona(role) + "\nAktueller Spielstand: " + stateSummary);
+        body.put("message", userText);
+        body.put("max_tokens", 180);
+        body.put("temperature", 0.8);
+        HttpURLConnection conn = (HttpURLConnection) new URL(endpoint).openConnection();
+        conn.setRequestMethod("POST");
+        conn.setConnectTimeout(10000);
+        conn.setReadTimeout(60000);
+        conn.setDoOutput(true);
+        conn.setRequestProperty("Content-Type", "application/json");
+        try (OutputStream os = conn.getOutputStream()) {
+            os.write(body.toString().getBytes(StandardCharsets.UTF_8));
+        }
+        int code = conn.getResponseCode();
+        BufferedReader reader = new BufferedReader(new InputStreamReader(
+            code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream(),
+            StandardCharsets.UTF_8));
+        StringBuilder sb = new StringBuilder();
+        String line;
+        while ((line = reader.readLine()) != null) sb.append(line);
+        if (code < 200 || code >= 300)
+            throw new RuntimeException("HTTP " + code + ": " + sb.substring(0, Math.min(200, sb.length())));
+        String content = new JSONObject(sb.toString()).optString("response", "").trim();
         if (content.isEmpty()) throw new RuntimeException("Leere Modellantwort");
         return content;
     }
