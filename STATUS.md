@@ -16,8 +16,13 @@ Stand: 2026-12-14, Slice 1
 - Start bis erste Szene lokal: unter 1 ms (Messkriterium < 10 s erfüllt).
 - Simulierter kompletter Durchlauf mit Seed 42: Dungeon in 28 Schritten beendet, Beute im Inventar.
 
+## Repo & CI
+- Öffentliches Repo: https://github.com/derleiti/ai-adventure (main)
+- Commit 0f8cc5a: Slice 1. Erster CI-Lauf rot: Gradle 9.9.3 vertrug das einzeilige buildscript nicht.
+- Commit 88310ab: Build-Dateien mehrzeilig, Gradle 8.7 gepinnt. CI-Lauf 49249532206 grün: Kerntests + assembleDebug + APK-Artefakt.
+- Debug-APK 0.1.0 gebaut und geprüft (13.273 Bytes, SHA256 e5e636d478b56faa0eac2d2e3eb767750f77fb231315c0287d39357abf1ad071), liegt lokal in `releases/`.
+
 ## Offen / ehrlich
-- Keine APK gebaut oder auf dem Handy installiert: Auf dieser Maschine gibt es kein Java, kein Gradle, kein Android SDK. `releases/` ist leer.
-- Android-Code ist nicht kompiliert geprüft. Erster echter Build über GitHub-Workflow oder Maschine mit Android SDK, danach Installation und Hardwaretest auf dem Pixel.
+- APK noch nicht auf dem Pixel installiert und hardwaregetestet.
 - LLM-Anbindung (NVIDIA NIM schnell/groß), Szenenbilder, Sprache/Mikrofon und Autopilot sind Schnittstelle bzw. Konzept, noch nicht live verdrahtet.
-- Kein Git-Repo, kein Commit, kein CI-Lauf, kein Merge/Release ohne Markus' Go.
+- Kein Tag/Release ohne Markus' Go. Lizenz noch zu entscheiden.
