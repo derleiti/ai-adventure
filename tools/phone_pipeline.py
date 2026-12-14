@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Production pipeline check: LLM -> phone workspace (MCP) -> tests -> git sync state.
+
+Run after pairing a fresh Share ID through the session daemon.
+Writes the ai-adventure source into ai-adventure/ inside the paired phone
+workspace via file_edit, verifies with file_tree/code_grep, runs the core
+tests in the disposable compute runtime, and reports git state.
+Push to GitHub stays on the server shell (gh auth there); no token ever
+enters the phone workspace or the compute runtime.
+"""
+import json
+import socket
+import sys
+from pathlib import Path
+
+SOCKET_PATH = "/tmp/triforce-mcp.sock"
+SRC = Path(__file__).resolve().parent.parent
+FILES = [
+    "README.md", "STATUS.md", ".gitignore",
+    "build.gradle", "settings.gradle",
+    "app/build.gradle", "app/src/main/AndroidManifest.xml",
+    "app/src/main/java/me/ailinux/adventure/MainActivity.java",
+    "app/src/main/java/me/ailinux/adventure/GameState.java",
+    "app/src/main/java/me/ailinux/adventure/Provider.java",
+    "app/src/main/java/me/ailinux/adventure/FallbackProvider.java",
+    "core/engine.py", "tests/test_engine.py",
+    ".github/workflows/build-apk.yml",
+]
+
+
+def call(name, arguments):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        sock.settimeout(180)
+        sock.connect(SOCKET_PATH)
+        sock.sendall((json.dumps({"name": name, "arguments": arguments}) + "\n").encode())
+        data = b""
+        while not data.endswith(b"\n"):
+            chunk = sock.recv(65536)
+            if not chunk:
+                break
+            data += chunk
+    reply = json.loads(data)
+    if not reply.get("ok"):
+        raise RuntimeError(f"{name}: {reply.get('error')}")
+    result = reply["result"]
+    if result.get("isError"):
+        raise RuntimeError(f"{name} error: {json.dumps(result)[:500]}")
+    return result.get("structuredContent") or result
+
+
+def main():
+    print("== workspace_info")
+    print(json.dumps(call("workspace_info", {}), ensure_ascii=False)[:800])
+
+    print("== file_tree (before)")
+    print(json.dumps(call("file_tree", {"path": ".", "max_depth": 2}), ensure_ascii=False)[:800])
+
+    print("== writing source into phone workspace ai-adventure/")
+    for rel in FILES:
+        content = (SRC / rel).read_text(encoding="utf-8")
+        call("file_edit", {
+            "path": f"ai-adventure/{rel}",
+            "operation": "write",
+            "content": content,
+        })
+        print("  wrote", rel, len(content), "chars")
+
+    print("== verify: code_grep companionTurn")
+    print(json.dumps(call("code_grep", {
+        "pattern": "companionTurn", "path": "ai-adventure",
+    }), ensure_ascii=False)[:800])
+
+    print("== compute_execute: core tests in mirrored workspace")
+    out = call("aihelper_compute_execute", {
+        "command": (
+            "cd ~/workspace/ai-adventure 2>/dev/null || cd ai-adventure; pwd; ls; "
+            "PYTHONDONTWRITEBYTECODE=1 python3 -c \"import sys; sys.path.insert(0,'tests'); sys.path.insert(0,'core'); "
+            "import test_engine; names=sorted(n for n in dir(test_engine) if n.startswith('test_')); "
+            "[getattr(test_engine,n)() for n in names]; print(len(names),'tests PASS')\"; find . -name __pycache__ -type d -exec rm -rf {} + 2>/dev/null; true"
+        ),
+        "timeout": 120,
+    })
+    print(json.dumps(out, ensure_ascii=False)[:1500])
+
+    print("== compute_execute: git state of phone workspace copy")
+    out = call("aihelper_compute_execute", {
+        "command": (
+            "cd ~/workspace/ai-adventure 2>/dev/null || cd ai-adventure; "
+            "git status --short --branch 2>&1 | head -20; "
+            "git ls-remote https://github.com/derleiti/ai-adventure.git HEAD 2>&1 | head -3"
+        ),
+        "timeout": 120,
+    })
+    print(json.dumps(out, ensure_ascii=False)[:1500])
+    print("PIPELINE DONE")
+
+
+if __name__ == "__main__":
+    sys.exit(main())
