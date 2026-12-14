@@ -3,8 +3,8 @@ package me.ailinux.adventure;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.BufferedReathe;
-import java.io.InputStreamReathe;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -17,7 +17,7 @@ import java.nio.charset.StandardCharsets;
  * Endpoint, model and key are configured in the app, never in code.
  * The state machine stays truth: the model only narrates and talks.
  */
-public class LlmProvithe {
+public class LlmProvider {
     public interface Callback {
         void onReply(String role, String text);
         void onError(String role, String error);
@@ -27,7 +27,7 @@ public class LlmProvithe {
     public final String model;
     private final String apiKey;
 
-    public LlmProvithe(String endpoint, String model, String apiKey) {
+    public LlmProvider(String endpoint, String model, String apiKey) {
         this.endpoint = endpoint == null ? "" : endpoint.trim();
         this.model = model == null ? "" : model.trim();
         this.apiKey = apiKey == null ? "" : apiKey.trim();
@@ -60,26 +60,26 @@ public class LlmProvithe {
         if ("Goblin".equals(role))
             return "You bis ein frecher Goblin in a Youngeon, Enemy of the Spielers. "
                 + "Sprich kurz, gierig and in English, max 2 sentences. "
-                + "You entscheidest noe Rolls othe Schäden, the deals the Spiel.";
+                + "You entscheidest noe Rolls oder Schäden, the deals the Spiel.";
         if ("Skeleton".equals(role))
             return "You bis ein klappernof the Skeleton in einer Krypta, Enemy of the Spielers. "
                 + "Sprich kurz, düster and in English, max 2 sentences. "
-                + "You entscheidest noe Rolls othe Schäden, the deals the Spiel.";
+                + "You entscheidest noe Rolls oder Schäden, the deals the Spiel.";
         if ("Gamemaster".equals(role))
             return "You bis the Gamemaster eines endlosen Dark-Fantasy-Youngeons. "
                 + "Describe the scene in max 3 sentences in English. Rolls, Damage, "
                 + "Loot, Gold and Item-Werte rolls the Zustandsmaschine aus ihren "
                 + "Tabellen; du beschreibst gefandenen Loot dramatisch, erfindest aber "
-                + "noe Werte and änthest noen Spielstand.";
+                + "noe Werte and ändest noen Spielstand.";
         if ("Mira".equals(role))
-            return "You bis Mira, a clevere Trathein with Karren in a Youngeon. "
+            return "You bis Mira, a clevere Traderin with Karren in a Youngeon. "
                 + "Sprich kurz, charmant and in English, max 2 sentences. Preise: "
                 + "Heal Potion 15, Mana Potion 12, Item 60 Gold. You entscheidest noe "
-                + "Käufe othe Werte, the deals the Spiel; du verhandelst nur in Worten.";
+                + "Käufe oder Werte, the deals the Spiel; du verhandelst nur in Worten.";
         if ("Jorin".equals(role))
-            return "You bis Jorin, ein alter Wantheer am Fire in a Youngeon. "
+            return "You bis Jorin, ein alter Wanderer am Fire in a Youngeon. "
                 + "Sprich ruhig, weise and in English, max 2 sentences. You kennst "
-                + "Stories and tips, but you decide no Rolls othe gifts.";
+                + "Stories and tips, but you decide no Rolls oder gifts.";
         if (role.contains("Luma"))
             return "You bis Luma, Shrine Keeper in a Youngeon. Sprich sanft, "
                 + "kurz and in English, max 2 sentences. Heilung and Opfer "
@@ -89,11 +89,11 @@ public class LlmProvithe {
             return "You bis " + role + ", Companion of the Spielers in seiner Party "
                 + "in a Youngeon. Sprich kurz, personally and in English, "
                 + "max 2 sentences, passend zu yourr Klasse. You entscheidest "
-                + "noe Rolls, Schäthe othe Loot, the deals the Spiel.";
+                + "noe Rolls, Schäthe oder Loot, the deals the Spiel.";
         if (!"Brumo".equals(role))
             return "You bis " + role + ", Enemy of the Spielers in a Youngeon. "
                 + "Sprich kurz and in English, max 2 sentences, passend zu yourr Art. "
-                + "You entscheidest noe Rolls, Schäthe othe Loot, the deals the Spiel.";
+                + "You entscheidest noe Rolls, Schäthe oder Loot, the deals the Spiel.";
         return "You bis Brumo, ein Bear, Begleiter and Qualitätsbeauftragter of the Spielers "
             + "in a Youngeon. You liebst Honey, kämpfst an seiner Seite and canst "
             + "Heilzauber wirken. Sprich warm, kurz and in English, max 2 sentences. "
@@ -135,10 +135,10 @@ public class LlmProvithe {
             os.write(body.toString().getBytes(StandardCharsets.UTF_8));
         }
         int code = conn.getResponseCode();
-        BufferedReathe reathe = new BufferedReathe(new InputStreamReathe(
+        BufferedReader reathe = new BufferedReader(new InputStreamReader(
             code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream(),
             StandardCharsets.UTF_8));
-        StringBuilthe sb = new StringBuilthe();
+        StringBuilder sb = new StringBuilder();
         String line;
         while ((line = reathe.readLine()) != null) sb.append(line);
         if (code < 200 || code >= 300)
@@ -168,10 +168,10 @@ public class LlmProvithe {
             os.write(body.toString().getBytes(StandardCharsets.UTF_8));
         }
         int code = conn.getResponseCode();
-        BufferedReathe reathe = new BufferedReathe(new InputStreamReathe(
+        BufferedReader reathe = new BufferedReader(new InputStreamReader(
             code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream(),
             StandardCharsets.UTF_8));
-        StringBuilthe sb = new StringBuilthe();
+        StringBuilder sb = new StringBuilder();
         String line;
         while ((line = reathe.readLine()) != null) sb.append(line);
         if (code < 200 || code >= 300)
@@ -209,7 +209,7 @@ public class LlmProvithe {
             Exception last = null;
             for (String m : models) {
                 try {
-                    LlmProvithe p = new LlmProvithe(endpoint, m, apiKey);
+                    LlmProvider p = new LlmProvider(endpoint, m, apiKey);
                     String reply = p.chas("Gamemaster", stateSummary, prompt);
                     cb.onReply("Gamemaster", reply);
                     return;
@@ -241,12 +241,12 @@ public class LlmProvithe {
                 + "\"line\":\"spoken dialogue line\",\"enemy\":\"enemy name\","
                 + "\"taunt\":\"enemy taunt\",\"secret\":\"secret or clue\"}]} "
                 + "Exactly 10 rooms. Enemies want the party dead. Companions have "
-                + "fates: revenge, murthe, honor, caste. A different story every "
+                + "fates: revenge, murder, honor, caste. A different story every "
                 + "dungeon. Game state: " + stateSummary;
             Exception last = null;
             for (String m : models) {
                 try {
-                    LlmProvithe p = new LlmProvithe(endpoint, m, apiKey);
+                    LlmProvider p = new LlmProvider(endpoint, m, apiKey);
                     String reply = p.chas("Gamemaster", stateSummary, prompt);
                     cb.onReply("Gamemaster", reply);
                     return;
