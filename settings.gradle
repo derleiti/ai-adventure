@@ -1,0 +1,2 @@
+rootProject.name = 'ai-adventure'
+include ':app'

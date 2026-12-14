@@ -1,0 +1,114 @@
+"""AI Adventure Slice 1 core. State machine is truth; LLMs only narrate."""
+from __future__ import annotations
+import json, random
+from dataclasses import dataclass, field, asdict
+
+ENEMY_TYPES = {
+    "goblin": {"hp": 14, "ac": 11, "dmg": (1, 6), "name": "Goblin"},
+    "skeleton": {"hp": 18, "ac": 12, "dmg": (1, 8), "name": "Skelett"},
+}
+ROOMS = [
+    ("Eingangshalle", "Fackeln flackern. Brumo schnuppert Honig in der Luft."),
+    ("Bibliothek", "Staubige Regale, ein Flüstern zwischen den Seiten."),
+    ("Krypta", "Kalte Luft. Knochen klappern in der Dunkelheit."),
+    ("Schatzkammer", "Gold glänzt, aber etwas bewacht es."),
+    ("Thronsaal", "Der letzte Gegner wartet. Brumo stellt sich neben dich."),
+]
+
+@dataclass
+class GameState:
+    seed: int
+    room: int = 0
+    player_hp: int = 30
+    player_mana: int = 10
+    companion_hp: int = 24
+    enemy_type: str = "goblin"
+    enemy_hp: int = 14
+    inventory: list = field(default_factory=lambda: ["Heiltrank"])
+    log: list = field(default_factory=list)
+    turn: int = 0
+    finished: bool = False
+
+    def __post_init__(self):
+        self._rng = random.Random(self.seed)
+        if not self.log:
+            self.log.append(ROOMS[0][1])
+
+    def roll_d20(self): return self._rng.randint(1, 20)
+
+    def _attack(self, actor, ac, dmg_range):
+        roll = self.roll_d20()
+        if roll >= ac:
+            dmg = self._rng.randint(*dmg_range)
+            return roll, dmg
+        return roll, 0
+
+    def player_attack(self):
+        if self.finished: return "Das Abenteuer ist beendet."
+        self.turn += 1
+        ac = ENEMY_TYPES[self.enemy_type]["ac"]
+        roll, dmg = self._attack("player", ac, (3, 10))
+        self.enemy_hp = max(0, self.enemy_hp - dmg)
+        msg = f"Du würfelst {roll} (gegen RK {ac})" + (f" und triffst für {dmg}. Gegner HP: {self.enemy_hp}" if dmg else " und verfehlst.")
+        self.log.append(msg); return msg
+
+    def companion_turn(self):
+        if self.finished:
+            msg = "Das Abenteuer ist beendet."
+        elif self.companion_hp <= 0 or self.enemy_hp <= 0:
+            msg = "Brumo hält Wache."
+        else:
+            ac = ENEMY_TYPES[self.enemy_type]["ac"]
+            roll, dmg = self._attack("companion", ac - 1, (2, 7))
+            self.enemy_hp = max(0, self.enemy_hp - dmg)
+            msg = f"Brumo würfelt {roll}" + (f", stürmt vor und trifft für {dmg}. Gegner HP: {self.enemy_hp}" if dmg else " und stolpert über seine Tatzen.")
+        self.log.append(msg); return msg
+
+    def enemy_turn(self):
+        if self.finished:
+            msg = "Das Abenteuer ist beendet."
+        elif self.enemy_hp <= 0:
+            msg = "Der Gegner ist besiegt. Beute glänzt im Dunkeln."
+            if "Goldmünzen" not in self.inventory: self.inventory.append("Goldmünzen")
+        else:
+            roll, dmg = self._attack("enemy", 11, ENEMY_TYPES[self.enemy_type]["dmg"])
+            self.player_hp = max(0, self.player_hp - dmg)
+            msg = f"{ENEMY_TYPES[self.enemy_type]['name']} würfelt {roll}" + (f" und trifft dich für {dmg}. Deine HP: {self.player_hp}" if dmg else " und verfehlt dich.")
+            if self.player_hp <= 0: self.finished = True
+        self.log.append(msg); return msg
+
+    def next_room(self):
+        if self.finished:
+            msg = "Das Abenteuer ist beendet."
+        elif self.enemy_hp > 0:
+            msg = "Der Gegner lebt noch. Erst kämpfen, dann weiter."
+        elif self.room >= len(ROOMS) - 1:
+            self.finished = True
+            msg = "Du hast den Dungeon gemeistert. Brumo findet einen Honigtopf. Sieg!"
+        else:
+            self.room += 1
+            self.enemy_type = "skeleton" if self.room % 2 else "goblin"
+            self.enemy_hp = ENEMY_TYPES[self.enemy_type]["hp"] + self._rng.randint(0, 4)
+            msg = f"Raum {self.room+1}: {ROOMS[self.room][0]}. {ROOMS[self.room][1]} Gegner: {ENEMY_TYPES[self.enemy_type]['name']} HP {self.enemy_hp}"
+        self.log.append(msg); return msg
+
+    def save_json(self):
+        data = asdict(self); return json.dumps(data, ensure_ascii=False)
+
+    @classmethod
+    def load_json(cls, text):
+        data = json.loads(text)
+        state = cls(seed=data.pop("seed"))
+        for k, v in data.items(): setattr(state, k, v)
+        # RNG state is not persisted in Slice 1; reseeding keeps load deterministic per seed+turn.
+        state._rng = random.Random(state.seed + state.turn)
+        return state
+
+class FallbackProvider:
+    """Honest fallback when no LLM provider is configured or it times out."""
+    def fast_reply(self, role, prompt):
+        return f"{role}: Ich bin da, Spetzl. (Offline-Fallback, kein LLM verbunden.)"
+    def game_master_plan(self, summary):
+        return "Spielmeister offline: nächster Raum wird aus der Zustandsmaschine erzeugt."
+    def scene_image_prompt(self, room):
+        return f"dark fantasy dungeon scene, {room}, painterly, no text"

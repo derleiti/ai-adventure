@@ -1,0 +1,163 @@
+package me.ailinux.adventure;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/** State machine is truth. Dice and damage come from code, not from the model. */
+public class GameState {
+    public static final String[] ROOM_NAMES = {
+        "Eingangshalle", "Bibliothek", "Krypta", "Schatzkammer", "Thronsaal"
+    };
+    public static final String[] ROOM_TEXTS = {
+        "Fackeln flackern. Brumo schnuppert Honig in der Luft.",
+        "Staubige Regale, ein Flüstern zwischen den Seiten.",
+        "Kalte Luft. Knochen klappern in der Dunkelheit.",
+        "Gold glänzt, aber etwas bewacht es.",
+        "Der letzte Gegner wartet. Brumo stellt sich neben dich."
+    };
+
+    public final long seed;
+    private Random rng;
+    public int playerHp = 30;
+    public int playerMana = 10;
+    public int companionHp = 24;
+    public int enemyHp = 14;
+    public int room = 0;
+    public int turn = 0;
+    public boolean finished = false;
+    public String enemyName = "Goblin";
+    public final List<String> inventory = new ArrayList<>();
+    public final List<String> log = new ArrayList<>();
+
+    public GameState(long seed) {
+        this.seed = seed;
+        this.rng = new Random(seed);
+        inventory.add("Heiltrank");
+        log.add(ROOM_TEXTS[0] + " Ein Goblin tritt aus dem Schatten. HP: " + enemyHp);
+    }
+
+    public int rollD20() { return rng.nextInt(20) + 1; }
+
+    private int enemyAc() { return "Skelett".equals(enemyName) ? 12 : 11; }
+
+    public String playerAttack() {
+        if (finished) return "Das Abenteuer ist beendet.";
+        if (enemyHp <= 0) return "Der Gegner ist schon besiegt. Weiter geht es mit dem nächsten Raum.";
+        turn++;
+        int roll = rollD20();
+        if (roll >= enemyAc()) {
+            int dmg = rng.nextInt(8) + 3;
+            enemyHp = Math.max(0, enemyHp - dmg);
+            return "Du würfelst " + roll + " (gegen RK " + enemyAc() + ") und triffst für "
+                + dmg + ". Gegner HP: " + enemyHp;
+        }
+        return "Du würfelst " + roll + " (gegen RK " + enemyAc() + ") und verfehlst.";
+    }
+
+    /** Companion fights autonomously within the rules after the player's action. */
+    public String companionTurn() {
+        if (finished) return "Das Abenteuer ist beendet.";
+        if (companionHp <= 0 || enemyHp <= 0) return "Brumo hält Wache.";
+        int roll = rollD20();
+        if (roll >= enemyAc() - 1) {
+            int dmg = rng.nextInt(6) + 2;
+            enemyHp = Math.max(0, enemyHp - dmg);
+            return "Brumo würfelt " + roll + ", stürmt vor und trifft für " + dmg
+                + ". Gegner HP: " + enemyHp;
+        }
+        return "Brumo würfelt " + roll + " und stolpert über seine Tatzen.";
+    }
+
+    public String enemyTurn() {
+        if (finished) return "Das Abenteuer ist beendet.";
+        if (enemyHp <= 0) {
+            if (!inventory.contains("Goldmünzen")) inventory.add("Goldmünzen");
+            return "Der Gegner ist besiegt. Beute glänzt im Dunkeln: Goldmünzen.";
+        }
+        int roll = rollD20();
+        if (roll >= 11) {
+            int dmg = rng.nextInt("Skelett".equals(enemyName) ? 8 : 6) + 1;
+            playerHp = Math.max(0, playerHp - dmg);
+            if (playerHp <= 0) {
+                finished = true;
+                return enemyName + " würfelt " + roll + " und trifft dich für " + dmg
+                    + ". Du fällst. Brumo zieht dich aus dem Dungeon. Abenteuer beendet.";
+            }
+            return enemyName + " würfelt " + roll + " und trifft dich für " + dmg
+                + ". Deine HP: " + playerHp;
+        }
+        return enemyName + " würfelt " + roll + " und verfehlt dich.";
+    }
+
+    public String nextRoom() {
+        if (finished) return "Das Abenteuer ist beendet.";
+        if (enemyHp > 0) return "Der Gegner lebt noch. Erst kämpfen, dann weiter.";
+        if (room >= ROOM_NAMES.length - 1) {
+            finished = true;
+            return "Du hast den Dungeon gemeistert. Brumo findet einen Honigtopf. Sieg!";
+        }
+        room++;
+        enemyName = (room % 2 == 1) ? "Skelett" : "Goblin";
+        enemyHp = ("Skelett".equals(enemyName) ? 18 : 14) + rng.nextInt(5);
+        return "Raum " + (room + 1) + ": " + ROOM_NAMES[room] + ". " + ROOM_TEXTS[room]
+            + " Gegner: " + enemyName + " HP " + enemyHp;
+    }
+
+    public String usePotion() {
+        if (finished) return "Das Abenteuer ist beendet.";
+        if (!inventory.remove("Heiltrank")) return "Kein Heiltrank mehr im Inventar.";
+        playerHp = Math.min(30, playerHp + 10);
+        return "Du trinkst den Heiltrank. Deine HP: " + playerHp;
+    }
+
+    public String toJson() {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("seed", seed);
+            o.put("room", room);
+            o.put("turn", turn);
+            o.put("playerHp", playerHp);
+            o.put("playerMana", playerMana);
+            o.put("companionHp", companionHp);
+            o.put("enemyHp", enemyHp);
+            o.put("enemyName", enemyName);
+            o.put("finished", finished);
+            o.put("inventory", new JSONArray(inventory));
+            o.put("log", new JSONArray(log));
+            return o.toString();
+        } catch (JSONException e) {
+            return "{}";
+        }
+    }
+
+    public static GameState fromJson(String text) {
+        try {
+            JSONObject o = new JSONObject(text);
+            GameState g = new GameState(o.optLong("seed", System.currentTimeMillis()));
+            g.room = o.optInt("room", 0);
+            g.turn = o.optInt("turn", 0);
+            g.playerHp = o.optInt("playerHp", 30);
+            g.playerMana = o.optInt("playerMana", 10);
+            g.companionHp = o.optInt("companionHp", 24);
+            g.enemyHp = o.optInt("enemyHp", 14);
+            g.enemyName = o.optString("enemyName", "Goblin");
+            g.finished = o.optBoolean("finished", false);
+            g.inventory.clear();
+            JSONArray inv = o.optJSONArray("inventory");
+            if (inv != null) for (int i = 0; i < inv.length(); i++) g.inventory.add(inv.optString(i));
+            g.log.clear();
+            JSONArray lg = o.optJSONArray("log");
+            if (lg != null) for (int i = 0; i < lg.length(); i++) g.log.add(lg.optString(i));
+            // RNG state is not persisted in Slice 1; reseeding keeps load deterministic per seed+turn.
+            g.rng = new Random(g.seed + g.turn);
+            return g;
+        } catch (JSONException e) {
+            return new GameState(System.currentTimeMillis());
+        }
+    }
+}
