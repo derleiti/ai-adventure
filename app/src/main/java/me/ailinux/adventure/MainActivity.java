@@ -111,7 +111,7 @@ public class MainActivity extends Activity {
 
         // Subtitle stage: speaker + one sentence, tap for the next.
         LinearLayout stage = panel();
-        stage.setGravity(Gravity.CENTER_VERTICAL);
+        stage.setGravity(Gravity.BOTTOM);
         speakerView = text("Spielmeister", 13, Color.rgb(255, 205, 110));
         speakerView.setTypeface(null, android.graphics.Typeface.BOLD);
         subtitleView = text("", 20, Color.WHITE);
@@ -478,7 +478,7 @@ public class MainActivity extends Activity {
             String label = GameState.SKILL_ICONS[idx] + " " + GameState.SKILL_NAMES[idx]
                 + " Lv" + game.skillLevel(id)
                 + (mana > 0 ? " · " + mana + " Mana" : "")
-                + (cd > 0 ? " · lädt " + cd : "");
+                + (cd > 0 ? " · ⏳ noch " + cd + (cd == 1 ? " Runde" : " Runden") : "");
             Button chip = smallButton(label, v -> useSkillFlow(id));
             chip.setEnabled(enabled);
             chip.setAlpha(enabled ? 1f : 0.45f);

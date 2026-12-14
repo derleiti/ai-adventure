@@ -233,7 +233,7 @@ def test_learn_skill_from_scroll_and_use():
     msg = g.use_skill("feuerball")
     assert "Feuerball" in msg and g.player_mana == mana - 4 + 1  # regen then cost
     assert g.skill_cooldowns["feuerball"] == 2
-    assert "lädt noch" in g.use_skill("feuerball")
+    assert "Runden warten" in g.use_skill("feuerball")
 
 
 def test_duplicate_scroll_levels_up():
@@ -306,3 +306,12 @@ def test_chapter_enemy_variant_and_loot_affix():
     names = [roll_item(random.Random(s), 2, chapter_prefix=g.chapter_loot_prefix)["name"]
              for s in range(20)]
     assert any(n.startswith(g.chapter_loot_prefix + "-") for n in names)
+
+
+def test_cooldowns_on_certain_skills_block_with_rounds():
+    g = GameState(61)
+    g.use_skill("verteidigen")
+    assert g.skill_cooldowns.get("verteidigen") == 1
+    assert "1 Runde" in g.use_skill("verteidigen")
+    g.use_skill("verhandeln")
+    assert g.skill_cooldowns.get("verhandeln") == 2

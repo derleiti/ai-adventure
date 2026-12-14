@@ -90,7 +90,7 @@ public class GameState {
         "🌪", "🔥", "❄", "🌑", "🩸", "⚡", "☠", "🍯", "🧱", "🪨", "🗡", "✨"
     };
     public static final int[] SKILL_MANA = {0,0,0,0,0,0, 3,4,3,3,0,4,2,4,2,3,3,5};
-    public static final int[] SKILL_CD = {0,0,0,0,0,0, 3,2,3,4,4,4,3,4,4,5,5,6};
+    public static final int[] SKILL_CD = {0,1,2,3,1,1, 3,2,3,4,4,4,3,4,4,5,5,6};
     public static final String[] SKILL_DESC = {
         "Waffenangriff mit deiner ausgerüsteten Waffe.",
         "Brumo stellt sich vor dich: nächster Treffer halber Schaden.",
@@ -409,8 +409,9 @@ public class GameState {
                 + "Finde eine Fertigkeitsrolle bei Gegnern.";
         if (finished) return "Das Abenteuer ist beendet. Starte einen neuen Durchlauf.";
         if (skillCooldown(id) > 0)
-            return SKILL_ICONS[idx] + " " + SKILL_NAMES[idx]
-                + " lädt noch (" + skillCooldown(id) + " Züge).";
+            return "⏳ " + SKILL_ICONS[idx] + " " + SKILL_NAMES[idx]
+                + " noch " + skillCooldown(id)
+                + (skillCooldown(id) == 1 ? " Runde" : " Runden") + " warten.";
         if (SKILL_MANA[idx] > playerMana)
             return "Brumo: Nicht genug Mana für " + SKILL_NAMES[idx]
                 + " (" + playerMana + "/" + SKILL_MANA[idx] + "). Manatrank oder warten.";
@@ -419,6 +420,16 @@ public class GameState {
             && !id.equals("baerensegen") && !id.equals("verteidigen");
         if (combatOnly && !"combat".equals(encounter))
             return "Brumo: Kein Kampf hier, Spetzl. Die Fertigkeit wartet auf Gegner.";
+        // Cooldowns also apply to dispatched starter skills.
+        if ((id.equals("verhandeln") || id.equals("brumo_heil")
+                || id.equals("heiltrank") || id.equals("manatrank"))
+                && SKILL_CD[idx] > 0) {
+            boolean usable = true;
+            if (id.equals("heiltrank")) usable = inventory.contains("Heiltrank");
+            if (id.equals("manatrank")) usable = inventory.contains("Manatrank");
+            if (id.equals("brumo_heil")) usable = companionMana >= 3 && healCooldown == 0;
+            if (usable) skillCooldowns.put(id, SKILL_CD[idx]);
+        }
         if (id.equals("angriff")) return playerAttack();
         if (id.equals("verhandeln")) return negotiate();
         if (id.equals("brumo_heil")) return companionHealSpell();

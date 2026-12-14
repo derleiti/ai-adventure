@@ -86,15 +86,15 @@ SPECIAL_TEXT = {
 SKILLS = {
     "angriff": {"name": "Angriff", "icon": "⚔", "mana": 0, "cd": 0,
                 "desc": "Waffenangriff mit deiner ausgerüsteten Waffe."},
-    "verteidigen": {"name": "Verteidigen", "icon": "🛡", "mana": 0, "cd": 0,
+    "verteidigen": {"name": "Verteidigen", "icon": "🛡", "mana": 0, "cd": 1,
                     "desc": "Brumo stellt sich vor dich: nächster Treffer halber Schaden."},
-    "verhandeln": {"name": "Verhandeln", "icon": "🤝", "mana": 0, "cd": 0,
+    "verhandeln": {"name": "Verhandeln", "icon": "🤝", "mana": 0, "cd": 2,
                    "desc": "Charisma-Wurf: Frieden, Loot und Ruf – oder Wut."},
-    "brumo_heil": {"name": "Brumo: Heilzauber", "icon": "🐻", "mana": 0, "cd": 0,
+    "brumo_heil": {"name": "Brumo: Heilzauber", "icon": "🐻", "mana": 0, "cd": 3,
                    "desc": "Brumo heilt dich für 3 von seinem Mana."},
-    "heiltrank": {"name": "Heiltrank", "icon": "🧪", "mana": 0, "cd": 0,
+    "heiltrank": {"name": "Heiltrank", "icon": "🧪", "mana": 0, "cd": 1,
                   "desc": "Heilt 10-16 HP aus dem Inventar."},
-    "manatrank": {"name": "Manatrank", "icon": "🔮", "mana": 0, "cd": 0,
+    "manatrank": {"name": "Manatrank", "icon": "🔮", "mana": 0, "cd": 1,
                   "desc": "Füllt dein und Brumos Mana."},
     "wirbelwind": {"name": "Wirbelwind", "icon": "🌪", "mana": 3, "cd": 3,
                    "desc": "Zwei schnelle Hiebe mit Waffenschaden."},
@@ -372,7 +372,8 @@ class GameState:
             return "Das Abenteuer ist beendet. Starte einen neuen Durchlauf."
         cd = self.skill_cooldowns.get(skill_id, 0)
         if cd > 0:
-            msg = f"{SKILLS[skill_id]['icon']} {SKILLS[skill_id]['name']} lädt noch ({cd} Züge)."
+            msg = (f"⏳ {SKILLS[skill_id]['icon']} {SKILLS[skill_id]['name']} "
+                   f"noch {cd} {'Runde' if cd == 1 else 'Runden'} warten.")
             self.log.append(msg); return msg
         sk = SKILLS[skill_id]
         if sk["mana"] > self.player_mana:
@@ -384,6 +385,15 @@ class GameState:
         if combat_only and self.encounter != "combat":
             msg = "Brumo: Kein Kampf hier, Spetzl. Die Fertigkeit wartet auf Gegner."
             self.log.append(msg); return msg
+        # Cooldowns also apply to dispatched starter skills.
+        if skill_id in ("verhandeln", "brumo_heil", "heiltrank", "manatrank") and sk["cd"]:
+            usable = True
+            if skill_id == "heiltrank": usable = "Heiltrank" in self.inventory
+            if skill_id == "manatrank": usable = "Manatrank" in self.inventory
+            if skill_id == "brumo_heil":
+                usable = self.companion_mana >= 3 and self.heal_cooldown == 0
+            if usable:
+                self.skill_cooldowns[skill_id] = sk["cd"]
         if skill_id == "angriff":
             return self.player_attack()
         if skill_id == "verhandeln":
