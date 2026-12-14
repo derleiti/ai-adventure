@@ -122,3 +122,13 @@ lines. Gamemaster is instructed to continue the campaign without inventing
 mechanical outcomes. Server: 74 Python tests and Java harness passed;
 384 drops in 10000 simulated kills. Android CI, hardware play and phone
 sync are separate verification gates. Audio and artwork integration remain open.
+
+## v0.6.4: Fullscreen merchant
+
+Mira opens a dedicated fullscreen scrollable shop once per visit, including
+restored saves. Fixed balance, transaction feedback and exit controls;
+full-width offers, affordability and revive-cap checks, stock, hiring and
+services. Bag and journal remain accessible; closing the shop for dialogue
+does not end the visit. Existing economy rules unchanged. Server core tests
+(74 Python and Java regression harness) passed; Android build and device
+layout validation remain separate gates. Background art and audio remain open.

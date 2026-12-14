@@ -170,7 +170,7 @@ public class LlmProvider {
         conn.setReadTimeout(60000);
         conn.setDoOutput(true);
         conn.setRequestProperty("Content-Type", "application/json");
-        conn.setRequestProperty("User-Agent", "AIAdventure/0.6.3 Android");
+        conn.setRequestProperty("User-Agent", "AIAdventure/0.6.4 Android");
         if (bearer && !apiKey.isEmpty())
             conn.setRequestProperty("Authorization", "Bearer " + apiKey);
         try (OutputStream os = conn.getOutputStream()) {

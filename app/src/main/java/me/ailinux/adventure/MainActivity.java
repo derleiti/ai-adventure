@@ -61,6 +61,9 @@ public class MainActivity extends Activity {
     private boolean followFullJournal = true;
     private TextView supplies;
     private LinearLayout actionArea;
+    private ShopWindow shopWindow;
+    private GameState openedShopRun;
+    private int openedShopChapter = -1, openedShopRoom = -1;
     private LinearLayout skillBar;
     private EditText input;
     private String pendingLine = ""; // battle cry, thrown with the skill
@@ -587,45 +590,11 @@ public class MainActivity extends Activity {
                 break;
             case "trader":
                 actionArea.addView(actionRow(
-                    actionButton("Revive Scroll · " + GameState.REVIVE_PRICE + " Gold ("
-                        + game.reviveCount() + "/" + GameState.REVIVE_LIMIT + ")",
-                        game.gold >= GameState.REVIVE_PRICE && game.reviveCount() < GameState.REVIVE_LIMIT,
-                        v -> { append(game.buyReviveScroll(), Journal.LOOT); afterTurn(); }),
-                    actionButton("Bag", true, v -> showInventory())));
-                actionArea.addView(actionRow(
-                    actionButton("🧪 Heal Potion · 15 Gold", true,
-                        v -> { append(game.encounterAction("heal potion")); afterTurn(); }),
-                    actionButton("🔮 Mana Potion · 12 Gold", true,
-                        v -> { append(game.encounterAction("mana potion")); afterTurn(); })));
-                actionArea.addView(actionRow(
-                    actionButton("📜 Skill Scroll · 80 Gold", true,
-                        v -> { append(game.encounterAction("skill scroll")); afterTurn(); }),
-                    actionButton("🎲 Item · 60 Gold", true,
-                        v -> { append(game.encounterAction("item")); afterTurn(); })));
-                actionArea.addView(actionRow(
-                    actionButton("Sell plunder", true,
-                        v -> { append(game.encounterAction("sell")); afterTurn(); }),
-                    actionButton("🎒 Inventory", true, v -> showInventory())));
-                for (int i = 0; i < game.traderStock.size(); i++) {
-                    final int idx = i;
-                    String item = game.traderStock.get(i);
-                    int price = 40 + GameState.itemPower(item) * 15;
-                    actionArea.addView(actionRow(
-                        actionButton("🛒 Stock " + (idx + 1) + ": "
-                            + GameState.itemText(item) + " · " + price + " Gold", true,
-                            v -> { append(game.encounterAction("stock" + (idx + 1))); afterTurn(); }),
-                        actionButton("🎒 Inventory", true, v -> showInventory())));
-                }
-                actionArea.addView(actionRow(
-                    actionButton("🤝 Hire Companion · " + game.hireCost() + " Gold", true,
-                        v -> { append(game.encounterAction("hire")); afterTurn(); }),
-                    actionButton("📜 Combat Scroll · 50 Gold", true,
-                        v -> { append(game.encounterAction("combat scroll")); afterTurn(); })));
-                actionArea.addView(actionRow(
-                    actionButton("End Dialogue", true,
-                        v -> { append(game.encounterAction("leave")); afterTurn(); }),
-                    actionButton("📜 Learn All Scrolls", true,
-                        v -> { append(game.learnAllScrolls()); afterTurn(); })));
+                    actionButton("Open Mira's shop", true, v -> showShop()),
+                    actionButton("End Dialogue", true, v -> {
+                        append(game.encounterAction("leave"), Journal.STORY);
+                        afterTurn();
+                    })));
                 break;
             case "shrine":
                 actionArea.addView(actionRow(
@@ -679,6 +648,197 @@ public class MainActivity extends Activity {
                     actionButton("End Dialogue", true,
                         v -> { append(game.encounterAction("leave")); afterTurn(); })));
                 break;
+        }
+    }
+
+    private boolean trading() {
+        return !game.finished && "trader".equals(game.encounter) && !game.encounterResolved;
+    }
+
+    /** Auto-open once per visit, including restored saves. Closing for dialogue
+     * is not a departure and subsequent UI refreshes cannot reopen it. */
+    private void maybeShowShop() {
+        if (!trading()) {
+            if (shopWindow != null) shopWindow.dialog.dismiss();
+            return;
+        }
+        if (shopWindow != null) {
+            shopWindow.refresh();
+            return;
+        }
+        if (openedShopRun == game && openedShopChapter == game.chapter
+                && openedShopRoom == game.roomsCompleted) return;
+        openedShopRun = game;
+        openedShopChapter = game.chapter;
+        openedShopRoom = game.roomsCompleted;
+        final GameState run = game;
+        final int chapter = game.chapter, room = game.roomsCompleted;
+        actionArea.post(() -> {
+            if (game == run && game.chapter == chapter && game.roomsCompleted == room
+                    && trading() && !isFinishing() && !isDestroyed()) showShop();
+        });
+    }
+
+    private void showShop() {
+        if (!trading() || isFinishing() || isDestroyed()) return;
+        if (shopWindow != null) return;
+        openedShopRun = game;
+        openedShopChapter = game.chapter;
+        openedShopRoom = game.roomsCompleted;
+        ShopWindow window = new ShopWindow();
+        shopWindow = window;
+        window.show();
+    }
+
+    /** The shop is presentation only. All transactions use GameState. */
+    private final class ShopWindow {
+        final GameState run = game;
+        final int chapter = game.chapter, room = game.roomsCompleted;
+        final android.app.Dialog dialog = new android.app.Dialog(MainActivity.this,
+            android.R.style.Theme_Material_NoActionBar_Fullscreen);
+        final LinearLayout root = new LinearLayout(MainActivity.this);
+        final LinearLayout offers = new LinearLayout(MainActivity.this);
+        final ScrollView scroll = new ScrollView(MainActivity.this);
+        final TextView balance = text("", 15, Color.rgb(255, 220, 150));
+        final TextView feedback = text("Mira: Welcome, hero. Stock up before you descend.",
+            14, Color.WHITE);
+        final ScrollView feedbackScroll = new ScrollView(MainActivity.this);
+        String snapshot = "";
+
+        boolean current() {
+            return game == run && game.chapter == chapter && game.roomsCompleted == room
+                && trading();
+        }
+
+        void show() {
+            root.setOrientation(LinearLayout.VERTICAL);
+            root.setPadding(dp(16), dp(12), dp(16), dp(10));
+            root.setBackgroundColor(Color.rgb(15, 19, 30));
+            TextView title = text("Mira's Shop", 24, Color.WHITE);
+            title.setTypeface(null, android.graphics.Typeface.BOLD);
+            root.addView(title);
+            root.addView(balance);
+            feedback.setPadding(dp(8), dp(4), dp(8), dp(4));
+            feedbackScroll.addView(feedback);
+            root.addView(feedbackScroll, new LinearLayout.LayoutParams(-1, dp(64)));
+            offers.setOrientation(LinearLayout.VERTICAL);
+            scroll.setFillViewport(true);
+            scroll.addView(offers);
+            root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+            // Fixed controls: no need to scroll to the end of the inventory.
+            root.addView(actionRow(
+                actionButton("Bag", true, v -> { if (current()) showInventory(); }),
+                actionButton("Talk / Journal", true, v -> dialog.dismiss())));
+            Button leave = smallButton("Leave shop", v -> {
+                if (!current()) { dialog.dismiss(); return; }
+                append(game.encounterAction("leave"), Journal.STORY);
+                dialog.dismiss();
+                afterTurn();
+            });
+            leave.setMinHeight(dp(52));
+            root.addView(leave, new LinearLayout.LayoutParams(-1, -2));
+            dialog.setContentView(root);
+            dialog.setOnDismissListener(d -> {
+                if (shopWindow == this) shopWindow = null;
+            });
+            refresh();
+            dialog.show();
+            if (dialog.getWindow() != null) {
+                dialog.getWindow().setLayout(-1, -1);
+                dialog.getWindow().setSoftInputMode(
+                    android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+            }
+        }
+
+        void transact(java.util.function.Supplier<String> action) {
+            if (!current()) { dialog.dismiss(); return; }
+            String result = action.get();
+            append(result, Journal.LOOT);
+            feedback.setText(result);
+            feedbackScroll.scrollTo(0, 0);
+            afterTurn();
+        }
+
+        void section(String label) {
+            TextView heading = text(label, 18, Color.rgb(255, 220, 150));
+            heading.setTypeface(null, android.graphics.Typeface.BOLD);
+            heading.setPadding(dp(4), dp(12), dp(4), dp(3));
+            offers.addView(heading);
+        }
+
+        void offer(String title, String detail, String label, boolean enabled,
+                   java.util.function.Supplier<String> action) {
+            LinearLayout line = row();
+            line.setPadding(dp(4), dp(5), dp(4), dp(5));
+            LinearLayout description = new LinearLayout(MainActivity.this);
+            description.setOrientation(LinearLayout.VERTICAL);
+            TextView name = text(title, 16, Color.WHITE);
+            name.setTypeface(null, android.graphics.Typeface.BOLD);
+            description.addView(name);
+            if (!detail.isEmpty()) description.addView(text(detail, 14, Color.rgb(195, 205, 220)));
+            line.addView(description, new LinearLayout.LayoutParams(0, -2, 1));
+            Button button = smallButton(label, v -> transact(action));
+            button.setMinHeight(dp(52));
+            button.setEnabled(enabled);
+            button.setAlpha(enabled ? 1f : .45f);
+            line.addView(button, new LinearLayout.LayoutParams(dp(108), -2));
+            offers.addView(line, new LinearLayout.LayoutParams(-1, -2));
+            View divider = new View(MainActivity.this);
+            divider.setBackgroundColor(Color.rgb(45, 50, 66));
+            offers.addView(divider, new LinearLayout.LayoutParams(-1, dp(1)));
+        }
+
+        void refresh() {
+            if (!current()) { dialog.dismiss(); return; }
+            int heal = countItem("Heal Potion"), mana = countItem("Mana Potion"), revive = game.reviveCount();
+            balance.setText("Gold " + game.gold + "   ·   Revive " + revive + "/" + GameState.REVIVE_LIMIT
+                + "   ·   Party " + game.partySize() + "/" + GameState.MAX_PARTY);
+            String next = game.gold + ":" + heal + ":" + mana + ":" + revive + ":"
+                + game.partySize() + ":" + game.traderStock + ":" + game.items + ":" + game.inventory;
+            if (snapshot.equals(next)) return;
+            snapshot = next;
+            final int y = scroll.getScrollY();
+            offers.removeAllViews();
+            section("Supplies");
+            offer("Heal Potion", "In bag: " + heal, "15 Gold", game.gold >= 15,
+                () -> game.encounterAction("heal potion"));
+            offer("Mana Potion", "In bag: " + mana, "12 Gold", game.gold >= 12,
+                () -> game.encounterAction("mana potion"));
+            offer("Revive Scroll", revive + "/" + GameState.REVIVE_LIMIT
+                + (revive >= GameState.REVIVE_LIMIT ? " · Pouch full" : " · Revives a fallen hero"),
+                GameState.REVIVE_PRICE + " Gold",
+                game.gold >= GameState.REVIVE_PRICE && revive < GameState.REVIVE_LIMIT,
+                () -> game.buyReviveScroll());
+            section("Scrolls & equipment");
+            offer("Skill Scroll", "Learn or upgrade a skill", "80 Gold", game.gold >= 80,
+                () -> game.encounterAction("skill scroll"));
+            offer("Combat Scroll", "Random combat effect", "50 Gold", game.gold >= 50,
+                () -> game.encounterAction("combat scroll"));
+            offer("Mystery Item", "Random equipment", "60 Gold", game.gold >= 60,
+                () -> game.encounterAction("item"));
+            section("Mira's stock");
+            if (game.traderStock.isEmpty())
+                offers.addView(text("Sold out. Come back at another trader.", 14, Color.LTGRAY));
+            for (int i = 0; i < game.traderStock.size(); i++) {
+                final int index = i;
+                final String item = game.traderStock.get(i);
+                int price = 40 + GameState.itemPower(item) * 15;
+                offer(GameState.itemName(item), GameState.itemText(item), price + " Gold",
+                    game.gold >= price, () -> {
+                        if (index >= game.traderStock.size() || !item.equals(game.traderStock.get(index)))
+                            return "Mira: That item is no longer available.";
+                        return game.buyStock(index);
+                    });
+            }
+            section("Party & services");
+            offer("Hire Companion", game.partySize() + "/" + GameState.MAX_PARTY + " party members",
+                game.hireCost() + " Gold", game.gold >= game.hireCost() && game.partySize() < GameState.MAX_PARTY,
+                () -> game.encounterAction("hire"));
+            offer("Sell plunder", game.items.size() + " unequipped items", "Sell all",
+                !game.items.isEmpty(), () -> game.encounterAction("sell"));
+            offer("Learn all skill scrolls", "Read the scrolls in your bag", "Learn",
+                game.inventory.stream().anyMatch(x -> x.startsWith("Skill Scroll: ")), () -> game.learnAllScrolls());
+            scroll.post(() -> scroll.scrollTo(0, y));
         }
     }
 
@@ -1188,6 +1348,7 @@ public class MainActivity extends Activity {
         refreshJournal();
         rebuildSkills();
         rebuildActions();
+        maybeShowShop();
     }
 
     /** Dungeon palette drives the scene colours (schema v1 enum). */
