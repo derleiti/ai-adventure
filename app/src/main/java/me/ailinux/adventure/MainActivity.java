@@ -137,9 +137,15 @@ public class MainActivity extends Activity {
         content.addView(skillScroll);
 
         // Contextual actions, rebuilt per state, always equal width.
+        // Vertically scrollable: trader stock can grow without pushing
+        // "Dialog beenden" off-screen.
         actionArea = new LinearLayout(this);
         actionArea.setOrientation(LinearLayout.VERTICAL);
-        content.addView(actionArea);
+        ScrollView actionScroll = new ScrollView(this);
+        actionScroll.setFillViewport(true);
+        actionScroll.addView(actionArea);
+        content.addView(actionScroll,
+            new LinearLayout.LayoutParams(-1, dp(330)));
 
         // Prompt: always visible, speaking is never forbidden.
         LinearLayout inputRow = row();

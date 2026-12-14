@@ -455,10 +455,10 @@ def test_passage_reward_and_trader():
     g2.encounter = "combat"; g2.enemy_hp = 0; g2.extra_enemies = []
     g2.loot_claimed = True
     g2.next_room()
-    assert g2.encounter == "trader" and len(g2.trader_stock) == 3
+    assert g2.encounter == "trader" and len(g2.trader_stock) == 6
     g2.gold = 999
     bought = g2.encounter_action("sortiment1")
-    assert "Mira verkauft" in bought and len(g2.trader_stock) == 2
+    assert "Mira verkauft" in bought and len(g2.trader_stock) == 5
 
 
 def test_enemy_always_drops_plunder_and_potions():

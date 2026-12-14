@@ -1087,7 +1087,7 @@ class GameState:
             self.trader_stock = [
                 roll_item(self._rng, self.depth,
                           chapter_prefix=self.chapter_loot_prefix)
-                for _ in range(3)]
+                for _ in range(6)]
         if self.encounter == "combat":
             self._spawn_enemy()
         else:

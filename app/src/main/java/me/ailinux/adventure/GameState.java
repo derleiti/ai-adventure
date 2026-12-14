@@ -1303,7 +1303,7 @@ public class GameState {
             : "shrine".equals(encounter) ? "Schreinwächterin Luma" : "";
         if ("trader".equals(encounter)) {
             traderStock.clear();
-            for (int i = 0; i < 3; i++) traderStock.add(rollItem(false));
+            for (int i = 0; i < 6; i++) traderStock.add(rollItem(false));
         }
         if ("combat".equals(encounter)) {
             spawnEnemy();
