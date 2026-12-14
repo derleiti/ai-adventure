@@ -1,6 +1,6 @@
 package me.ailinux.adventure;
 
-/** Honest fallback when no LLM provithe is configured or it times out. */
+/** Honest fallback when no LLM provider is configured or it times out. */
 public class FallbackProvider implements Provider {
     @Override public String fastReply(String role, String prompt) {
         return role + ": Ich bin da, Spetzl. (Offline-Fallback, no LLM verbanden.)";

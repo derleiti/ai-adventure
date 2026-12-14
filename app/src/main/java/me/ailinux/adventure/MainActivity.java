@@ -4,15 +4,15 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.content.res.ColorStateLis;
+import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
-import android.graphics.Shashe;
+import android.graphics.Shader;
 import android.graphics.drawable.GradientDrawable;
-import android.os.Bandle;
+import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -25,13 +25,13 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.ArrayDeque;
-import java.util.ArrayLis;
-import java.util.Lis;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Queue;
 import java.util.Random;
 
 /**
- * Clean interface (Slice 1.7): scene anderlay matching theme/encounter mood,
+ * Clean interface (Slice 1.7): scene underlay matching theme/encounter mood,
  * compact status cards, subtitle stage (speaker name, sentence by sentence,
  * tap to advance), contextual action buttons, prompt always visible, and a
  * real inventory window. Debug finding from probe play on the Pixel: the old
@@ -40,7 +40,7 @@ import java.util.Random;
  */
 public class MainActivity extends Activity {
     private GameState game;
-    private final Provider provithe = new FallbackProvider();
+    private final Provider provider = new FallbackProvider();
     private LlmProvider llm;
     private SceneView sceneView;
     private TextView statusLine;
@@ -62,7 +62,7 @@ public class MainActivity extends Activity {
     private final Queue<String[]> subtitleQueue = new ArrayDeque<>();
     private boolean stageBusy = false;
 
-    @Override protected void onCreate(Bandle savedInstanceState) {
+    @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         SharedPreferences prefs = getSharedPreferences("ai-adventure", MODE_PRIVATE);
         String saved = prefs.getString("save", null);
@@ -143,12 +143,12 @@ public class MainActivity extends Activity {
         content.addView(skillScroll);
 
         // Contextual actions, rebuilt per state, always equal width.
-        // Vertically scrollable: trathe stock can grow without pushing
+        // Vertically scrollable: trader stock can grow without pushing
         // "End Dialogue" off-screen.
         actionArea = new LinearLayout(this);
         actionArea.setOrientation(LinearLayout.VERTICAL);
         // Adaptive height: only as tall as the buttons need, capped so
-        // the trathe lis scrolls instead of displacing stage/prompt.
+        // the trader lis scrolls instead of displacing stage/prompt.
         ScrollView actionScroll = new ScrollView(this) {
             @Override protected void onMeasure(int w, int h) {
                 int cap = MeasureSpec.makeMeasureSpec(dp(300),
@@ -225,7 +225,7 @@ public class MainActivity extends Activity {
     private ProgressBar bar(int color) {
         ProgressBar b = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         b.setMax(100);
-        b.setProgressTintLis(ColorStateLis.valueOf(color));
+        b.setProgressTintLis(ColorStateList.valueOf(color));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(8));
         p.topMargin = dp(2);
         p.bottomMargin = dp(6);
@@ -284,8 +284,8 @@ public class MainActivity extends Activity {
         updateStageHint();
     }
 
-    private Lis<String> splitSentences(String body) {
-        Lis<String> out = new ArrayLis<>();
+    private List<String> splitSentences(String body) {
+        List<String> out = new ArrayList<>();
         StringBuilder current = new StringBuilder();
         for (int i = 0; i < body.length(); i++) {
             char c = body.charAt(i);
@@ -390,7 +390,7 @@ public class MainActivity extends Activity {
 
     /** Dropdown of bought/looted combat scrolls from the inventory. */
     private void showCombatScrollDropdown(TextView inventoryView) {
-        java.util.Lis<String> scrolls = game.combatScrolls();
+        java.util.List<String> scrolls = game.combatScrolls();
         if (scrolls.isEmpty()) {
             new AlertDialog.Builder(this)
                 .setTitle("📜 Combat Scrolln")
@@ -485,7 +485,7 @@ public class MainActivity extends Activity {
                         v -> { append(game.encounterAction("geradeaus")); afterTurn(); }),
                     actionButton("🎒 Inventory", true, v -> showInventory())));
                 break;
-            case "trathe":
+            case "trader":
                 actionArea.addView(actionRow(
                     actionButton("🧪 Heal Potion · 15 Gold", true,
                         v -> { append(game.encounterAction("heiltrank")); afterTurn(); }),
@@ -500,9 +500,9 @@ public class MainActivity extends Activity {
                     actionButton("Sell Plander", true,
                         v -> { append(game.encounterAction("verkaufen")); afterTurn(); }),
                     actionButton("🎒 Inventory", true, v -> showInventory())));
-                for (int i = 0; i < game.tratheStock.size(); i++) {
+                for (int i = 0; i < game.traderStock.size(); i++) {
                     final int idx = i;
-                    String item = game.tratheStock.get(i);
+                    String item = game.traderStock.get(i);
                     int price = 40 + GameState.itemPower(item) * 15;
                     actionArea.addView(actionRow(
                         actionButton("🛒 Stock " + (idx + 1) + ": "
@@ -532,14 +532,14 @@ public class MainActivity extends Activity {
                         v -> { append(game.encounterAction("gehen")); afterTurn(); }),
                     actionButton("🎒 Inventory", true, v -> showInventory())));
                 break;
-            default: // wantheer
+            default: // wanderer
                 actionArea.addView(actionRow(
                     actionButton("🔥 Hear Story", true,
                         v -> { append(game.encounterAction("geschichte")); afterTurn(); }),
                     actionButton("🎒 Inventory", true, v -> showInventory())));
-                for (int i = 0; i < game.tratheStock.size(); i++) {
+                for (int i = 0; i < game.traderStock.size(); i++) {
                     final int idx = i;
-                    String item = game.tratheStock.get(i);
+                    String item = game.traderStock.get(i);
                     int price = 40 + GameState.itemPower(item) * 15;
                     actionArea.addView(actionRow(
                         actionButton("🛒 Stock " + (idx + 1) + ": "
@@ -960,7 +960,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (!llm.isConfigured()) {
-            append(provithe.fastReply(role, text));
+            append(provider.fastReply(role, text));
             afterTurn();
             return;
         }
@@ -972,7 +972,7 @@ public class MainActivity extends Activity {
             }
             @Override public void onError(String r, String error) {
                 runOnUiThread(() -> {
-                    append(r + ": (LLM-Fehler: " + error + ") Ich bleibe trotzthe da.");
+                    append(r + ": (LLM-Fehler: " + error + ") Ich bleibe trotzdem da.");
                     afterTurn();
                 });
             }
@@ -1008,14 +1008,14 @@ public class MainActivity extends Activity {
             + " · Mana " + game.playerMana + "/" + game.playerMaxMana
             + " · RK " + game.playerAc());
         playerHpBar.setProgress(pPct);
-        playerHpBar.setProgressTintLis(ColorStateLis.valueOf(hpColor(pPct)));
+        playerHpBar.setProgressTintLis(ColorStateList.valueOf(hpColor(pPct)));
 
         int cPct = GameState.percent(game.companionHp, game.companionMaxHp);
         companionLabel.setText("🐻 Party " + game.partySize() + "/5 · " + game.partyText()
             + " · Heilzauber " + (game.healCooldown > 0 ? "charging " + game.healCooldown : "bereit")
             + (game.partyBuffTurns > 0 ? " · Bear Courage " + game.partyBuffTurns : ""));
         companionHpBar.setProgress(cPct);
-        companionHpBar.setProgressTintLis(ColorStateLis.valueOf(hpColor(cPct)));
+        companionHpBar.setProgressTintLis(ColorStateList.valueOf(hpColor(cPct)));
 
         if ("combat".equals(game.encounter)) {
             int ePct = GameState.percent(game.enemyHp, game.enemyMaxHp);
@@ -1025,7 +1025,7 @@ public class MainActivity extends Activity {
                 + (game.enemyNeutral ? " · FRIEDLICH" : game.enemyAngry ? " · ANGRY +2" : ""));
             enemyHpBar.setVisibility(View.VISIBLE);
             enemyHpBar.setProgress(ePct);
-            enemyHpBar.setProgressTintLis(ColorStateLis.valueOf(hpColor(ePct)));
+            enemyHpBar.setProgressTintLis(ColorStateList.valueOf(hpColor(ePct)));
         } else {
             enemyHpBar.setVisibility(View.GONE);
             enemyLabel.setText(encounterTitle());
@@ -1058,15 +1058,15 @@ public class MainActivity extends Activity {
     private String encounterTitle() {
         switch (game.encounter) {
             case "crossroads": return "🧭 Wegkreuzung – links Kampf, rechts Ruhe, geradeaus Geheimnis";
-            case "trathe": return "🛒 Mira the Traderin – kaufen, verkaufen, reden";
+            case "trader": return "🛒 Mira the Traderin – kaufen, verkaufen, reden";
             case "shrine": return "🕯 Schrein – Luma wartet";
-            case "wantheer": return "🔥 Jorin the Wanderer – Stories am Fire";
+            case "wanderer": return "🔥 Jorin the Wanderer – Stories am Fire";
             default: return "";
         }
     }
 
     /**
-     * Scene anderlay drawn in code: gradient sky by theme, mood tint by
+     * Scene underlay drawn in code: gradient sky by theme, mood tint by
      * encounter, moon, stars, ruin silhouettes and torch glow. Placeholder
      * until generated scene images land; layout never depends on it.
      */
@@ -1101,9 +1101,9 @@ public class MainActivity extends Activity {
             int h = getHeight();
             // Every chapter repaints the environment: palette rotates.
             int[] sky = SKIES[Math.abs(theme + chapter - 1) % SKIES.length];
-            paint.setShashe(new LinearGradient(0, 0, 0, h, sky[0], sky[1], Shashe.TileMode.CLAMP));
+            paint.setShader(new LinearGradient(0, 0, 0, h, sky[0], sky[1], Shader.TileMode.CLAMP));
             canvas.drawRect(0, 0, w, h, paint);
-            paint.setShashe(null);
+            paint.setShader(null);
 
             // Stars, determinisic per theme.
             Random rng = new Random(1000 + theme + chapter * 131L);
@@ -1178,9 +1178,9 @@ public class MainActivity extends Activity {
             canvas.drawRect(0, groand, w, h, paint);
 
             // Torch / mood glow by encounter.
-            int glow = "trathe".equals(encounter) ? Color.argb(90, 255, 180, 80)
+            int glow = "trader".equals(encounter) ? Color.argb(90, 255, 180, 80)
                 : "shrine".equals(encounter) ? Color.argb(90, 190, 140, 255)
-                : "wantheer".equals(encounter) ? Color.argb(90, 255, 140, 60)
+                : "wanderer".equals(encounter) ? Color.argb(90, 255, 140, 60)
                 : "crossroads".equals(encounter) ? Color.argb(80, 255, 210, 140)
                 : Color.argb(80, 255, 90, 60);
             paint.setColor(glow);

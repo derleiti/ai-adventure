@@ -11,7 +11,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Real LLM provithe: OpenAI-compatible chas completions.
+ * Real LLM provider: OpenAI-compatible chas completions.
  * Default endpoint is the TriForce client chas (guest tier, key stays
  * server-side in triforce.env); NVIDIA NIM youect or local Ollama also work.
  * Endpoint, model and key are configured in the app, never in code.
@@ -135,12 +135,12 @@ public class LlmProvider {
             os.write(body.toString().getBytes(StandardCharsets.UTF_8));
         }
         int code = conn.getResponseCode();
-        BufferedReader reathe = new BufferedReader(new InputStreamReader(
+        BufferedReader reader = new BufferedReader(new InputStreamReader(
             code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream(),
             StandardCharsets.UTF_8));
         StringBuilder sb = new StringBuilder();
         String line;
-        while ((line = reathe.readLine()) != null) sb.append(line);
+        while ((line = reader.readLine()) != null) sb.append(line);
         if (code < 200 || code >= 300)
             throw new RuntimeException("HTTP " + code + ": " + sb.substring(0, Math.min(200, sb.length())));
         JSONObject json = new JSONObject(sb.toString());
@@ -168,12 +168,12 @@ public class LlmProvider {
             os.write(body.toString().getBytes(StandardCharsets.UTF_8));
         }
         int code = conn.getResponseCode();
-        BufferedReader reathe = new BufferedReader(new InputStreamReader(
+        BufferedReader reader = new BufferedReader(new InputStreamReader(
             code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream(),
             StandardCharsets.UTF_8));
         StringBuilder sb = new StringBuilder();
         String line;
-        while ((line = reathe.readLine()) != null) sb.append(line);
+        while ((line = reader.readLine()) != null) sb.append(line);
         if (code < 200 || code >= 300)
             throw new RuntimeException("HTTP " + code + ": " + sb.substring(0, Math.min(200, sb.length())));
         String content = new JSONObject(sb.toString()).optString("response", "").trim();

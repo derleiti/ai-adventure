@@ -1,7 +1,7 @@
 package me.ailinux.adventure;
 
-import java.util.ArrayLis;
-import java.util.Lis;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Random;
@@ -28,7 +28,7 @@ public class GameState {
         "Staubige Regale, ein Whispering zwischen the Seiten.",
         "Kalte Luft. Kstillen klappern in the Younkelheit.",
         "Gold shines, but something guards it.",
-        "Der letzte Enemy theser Depth wartet. Brumo stellt sich neben you."
+        "Der letzte Enemy dieser Depth wartet. Brumo stellt sich neben you."
     };
     public static final String[] THEMES = {
         "Forgotten Crypt", "Ember Depths", "Ice Vault",
@@ -130,7 +130,7 @@ public class GameState {
         "Mondkelch", "Seelenlaterne", "Weltensamen", "Emberring"
     };
     private static final String[] CHAPTER_PLACES = {
-        "vergessenen Thron", "singenthe Abgrand", "stillen Garten",
+        "vergessenen Thron", "singenden Abgrand", "stillen Garten",
         "brennender Library", "gefrorenen See", "Wurzelherz"
     };
     private static final String[] CHAPTER_TITLES = {
@@ -165,10 +165,10 @@ public class GameState {
     public int kills = 0;
     public boolean lootClaimed = false;
     public String enemyName = "Goblin";
-    public String encounter = "combat"; // combat|crossroads|trathe|shrine|wantheer
+    public String encounter = "combat"; // combat|crossroads|trader|shrine|wanderer
     public String npcName = "";
     public boolean encounterResolved = false;
-    public final Lis<String> skills = new ArrayLis<>();
+    public final List<String> skills = new ArrayList<>();
     public final Map<String, Integer> skillLevels = new HashMap<>();
     public final Map<String, Integer> skillCooldowns = new HashMap<>();
     public int enemyPoisonTurns = 0;
@@ -185,16 +185,16 @@ public class GameState {
     public String imagePrompt = "dark fantasy crypt, torchlight, bear companion";
     public String monsterNames = "goblins and skeletons";
     public String partyQuest = "Survive together";
-    public final java.util.Lis<String> scriptLines = new java.util.ArrayLis<>();
+    public final java.util.List<String> scriptLines = new java.util.ArrayList<>();
     public String dungeonIntrigue = "";
     public String chapterGoal = "Finde: Honeykrone beim vergessenen Thron.";
     public String chapterEnemyAdj = "";
     public String chapterLootPrefix = "";
     public String enemyDisplayName = "Goblin";
     // Party: hero + Brumo + hired companions, max 5 heroes. Encoded strings.
-    public final Lis<String> companions = new ArrayLis<>();
-    public final Lis<String> extraEnemies = new ArrayLis<>();
-    public final Lis<String> tratheStock = new ArrayLis<>();
+    public final List<String> companions = new ArrayList<>();
+    public final List<String> extraEnemies = new ArrayList<>();
+    public final List<String> traderStock = new ArrayList<>();
     public boolean passageTrader = false;
     public int playerDown = 0;
     public int brumoDown = 0;
@@ -227,9 +227,9 @@ public class GameState {
     public String weaponItem = "Rusty Sword|weapon|common|0||2";
     public String armorItem = "Cloth Armor|armor|common|0||2";
     public String amuletItem = "";
-    public final Lis<String> inventory = new ArrayLis<>();
-    public final Lis<String> items = new ArrayLis<>(); // unequipped loot, encoded
-    public final Lis<String> log = new ArrayLis<>();
+    public final List<String> inventory = new ArrayList<>();
+    public final List<String> items = new ArrayList<>(); // unequipped loot, encoded
+    public final List<String> log = new ArrayList<>();
 
     public GameState(long seed) {
         this.seed = seed;
@@ -292,7 +292,7 @@ public class GameState {
             + (special.isEmpty() ? "" : ", " + special + " (" + specialText(special) + ")") + "]";
     }
 
-    // --- theived stats: equipment is real, not decoration ---
+    // --- derived stats: equipment is real, not decoration ---
     public int weaponPower() { return itemPower(weaponItem); }
     public int armorPower() { return itemPower(armorItem); }
     public int playerAc() {
@@ -366,7 +366,7 @@ public class GameState {
     private void beginTurn() {
         turn++;
         healCooldown = Math.max(0, healCooldown - 1);
-        for (String id : new ArrayLis<>(skillCooldowns.keySet()))
+        for (String id : new ArrayList<>(skillCooldowns.keySet()))
             skillCooldowns.put(id, Math.max(0, skillCooldowns.get(id) - 1));
         if (partyBuffTurns > 0) partyBuffTurns--;
         if (demonFormTurns > 0) demonFormTurns--;
@@ -424,7 +424,7 @@ public class GameState {
     }
 
     public String learnScroll() {
-        for (String item : new ArrayLis<>(inventory)) {
+        for (String item : new ArrayList<>(inventory)) {
             if (item.startsWith("Skill Scroll:")) {
                 String name = item.substring("Skill Scroll:".length()).trim();
                 String id = null;
@@ -850,8 +850,8 @@ public class GameState {
         return "";
     }
 
-    public Lis<String> combatScrolls() {
-        Lis<String> out = new ArrayLis<>();
+    public List<String> combatScrolls() {
+        List<String> out = new ArrayList<>();
         for (String item : inventory)
             if (item.startsWith("Combat Scroll: "))
                 out.add(item.substring("Combat Scroll: ".length()));
@@ -1004,7 +1004,7 @@ public class GameState {
         if (finished) return "The Abenteuer is beendet.";
         if (enemiesAlive() == 0) return claimLoot();
         StringBuilder sb = new StringBuilder();
-        Lis<String[]> attackers = new ArrayLis<>();
+        List<String[]> attackers = new ArrayList<>();
         if (enemyHp > 0) {
             if (enemyStunned) {
                 enemyStunned = false;
@@ -1074,7 +1074,7 @@ public class GameState {
     }
 
     private String randomPartyTarget() {
-        Lis<String> targets = new ArrayLis<>();
+        List<String> targets = new ArrayList<>();
         if (playerHp > 0) targets.add("player");
         if (companionHp > 0) targets.add("brumo");
         for (String c : companions) {
@@ -1093,7 +1093,7 @@ public class GameState {
             if (playerHp <= 0 && playerDown == 0) {
                 playerDown = DOWN_ROUNDS;
                 line += " You fall! " + DOWN_ROUNDS
-                    + " Rander aussetzen – oder ein Prayer Shrine belebt you wiethe.";
+                    + " Rander aussetzen – oder ein Prayer Shrine belebt you wieder.";
             }
             return line;
         }
@@ -1291,28 +1291,28 @@ public class GameState {
         return lastLoot;
     }
 
-    public String tratheStockText() {
-        if (tratheStock.isEmpty()) return "leer";
+    public String traderStockText() {
+        if (traderStock.isEmpty()) return "leer";
         StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < tratheStock.size(); i++) {
+        for (int i = 0; i < traderStock.size(); i++) {
             if (i > 0) sb.append("; ");
-            sb.append(i + 1).append(". ").append(itemText(tratheStock.get(i)))
-              .append(" for ").append(40 + itemPower(tratheStock.get(i)) * 15)
+            sb.append(i + 1).append(". ").append(itemText(traderStock.get(i)))
+              .append(" for ").append(40 + itemPower(traderStock.get(i)) * 15)
               .append(" Gold");
         }
         return sb.toString();
     }
 
     public String buyStock(int index) {
-        if (index < 0 || index >= tratheStock.size())
+        if (index < 0 || index >= traderStock.size())
             return "Mira: \u201eThe Stück is weg, Held.\u201c";
-        String item = tratheStock.get(index);
+        String item = traderStock.get(index);
         int price = 40 + itemPower(item) * 15;
         if (gold < price)
             return "Mira: \u201e" + price + " Gold, du hast " + gold
                 + ". Plander verkaufen hilft.\u201c";
         gold -= price;
-        tratheStock.remove(index);
+        traderStock.remove(index);
         return "Mira verkauft for " + price + " Gold: " + addItem(item);
     }
 
@@ -1389,21 +1389,21 @@ public class GameState {
     private void spawnRoom() {
         if (passageTrader) {
             passageTrader = false;
-            encounter = "trathe";
+            encounter = "trader";
         } else if (room >= ROOM_NAMES.length - 1) {
             encounter = "combat";
         } else {
             int roll = rng.nextInt(100) + 1;
             encounter = roll <= 50 ? "combat" : roll <= 65 ? "crossroads"
-                : roll <= 80 ? "trathe" : roll <= 90 ? "shrine" : "wantheer";
+                : roll <= 80 ? "trader" : roll <= 90 ? "shrine" : "wanderer";
         }
         encounterResolved = false;
-        npcName = "trathe".equals(encounter) ? "Mira"
-            : "wantheer".equals(encounter) ? "Jorin"
+        npcName = "trader".equals(encounter) ? "Mira"
+            : "wanderer".equals(encounter) ? "Jorin"
             : "shrine".equals(encounter) ? "Shrine Keeper Luma" : "";
-        if ("trathe".equals(encounter)) {
-            tratheStock.clear();
-            for (int i = 0; i < 6; i++) tratheStock.add(rollItem(false));
+        if ("trader".equals(encounter)) {
+            traderStock.clear();
+            for (int i = 0; i < 6; i++) traderStock.add(rollItem(false));
         }
         if ("combat".equals(encounter)) {
             spawnEnemy();
@@ -1418,7 +1418,7 @@ public class GameState {
         if ("crossroads".equals(encounter))
             return "Wegkreuzung: Links riecht es nach Kampf and Loot, rechts is es "
                 + "still, geradeaus shines etwas im Younkeln. Wohin?";
-        if ("trathe".equals(encounter))
+        if ("trader".equals(encounter))
             return "Mira the Traderin klappt ihren Karren auf. \u201eHeal Potion 15, "
                 + "Mana Potion 12, Item 60, Combat Scroll 50, Skill Scroll 80, "
                 + "Companion anheuern " + hireCost() + " Gold. Oder verkauf mir "
@@ -1427,7 +1427,7 @@ public class GameState {
             return "A alter Schrein. Shrine Keeper Luma nickt you zu. "
                 + "\u201eBete am Prayer Shrine – Gefallne kommen back. "
                 + "Oder opfere 20 Gold.\u201c";
-        if ("wantheer".equals(encounter))
+        if ("wanderer".equals(encounter))
             return "Jorin the Wanderer teilt sein Fire. \u201eSetz you. Ich kenne "
                 + "Stories about this Depth.\u201c";
         return "";
@@ -1469,10 +1469,10 @@ public class GameState {
             }
             return "Brumo: Links, rechts oder geradeaus, Spetzl?";
         }
-        if ("trathe".equals(encounter)) {
+        if ("trader".equals(encounter)) {
             if (a.contains("gehen") || a.contains("verlassen") || a.contains("beenden")) {
                 encounterResolved = true;
-                return "Mira: \u201eGute Reise. Komm wiethe, wenn the Beutel schwer is.\u201c Dialog beendet.";
+                return "Mira: \u201eGute Reise. Komm wieder, wenn the Beutel schwer is.\u201c Dialog beendet.";
             }
             if (a.contains("verkauf")) return sellLoot();
             if (a.contains("heiltrank")) return buy(15, "Heal Potion");
@@ -1540,11 +1540,11 @@ public class GameState {
                 encounterResolved = true;
                 return "Prayer Shrine: +" + heal + " HP, Mana voll."
                     + (revived.isEmpty() ? ""
-                        : " Verlorene Helder wiethebelebt: " + revived + "!");
+                        : " Verlorene Helder revived: " + revived + "!");
             }
             return "Luma: \u201eBeten, opfern oder gehen.\u201c";
         }
-        if ("wantheer".equals(encounter)) {
+        if ("wanderer".equals(encounter)) {
             if (a.contains("gehen") || a.contains("verlassen") || a.contains("beenden")) {
                 encounterResolved = true;
                 return "Jorin: \u201ePass auf you and the Bearen auf.\u201c Dialog beendet.";
@@ -1640,7 +1640,7 @@ public class GameState {
             return prefix + "Depth gemeisert! Brumo findet a Honeytopf. "
                 + "Ihr steigt hinab: Depth " + depth + " – " + theme() + ". "
                 + THEME_TEXTS[(depth - 1) % THEME_TEXTS.length]
-                + " You heilst " + heal + " HP, Brumo is wiethe fit. "
+                + " You heilst " + heal + " HP, Brumo is wieder fit. "
                 + "Neue Enemy, neuer Loot. " + ROOM_NAMES[0] + ": "
                 + ("combat".equals(encounter)
                     ? "Enemy Party: " + enemyGroupText() + "."
@@ -1746,7 +1746,7 @@ public class GameState {
             + ". Kein Heal Potion geopfert.";
     }
 
-    /** Returns null for free speech: provithe/LLM narrates, no state change. */
+    /** Returns null for free speech: provider/LLM narrates, no state change. */
     public String parseCommand(String text) {
         String t = text.toLowerCase();
         // Damage numbers from dialogue are ignored: only skills hurt mobs.
@@ -1757,7 +1757,7 @@ public class GameState {
         if (t.contains("kampfrolle")) {
             for (String name : COMBAT_SCROLLS)
                 if (t.contains(name.toLowerCase())) return useCombatScroll(name);
-            Lis<String> scrolls = combatScrolls();
+            List<String> scrolls = combatScrolls();
             return scrolls.isEmpty()
                 ? "Brumo: Ka Combat Scrolln. Enemy and Mira have welche."
                 : "Brumo: Combat Scrolln im Inventory: " + scrolls;
@@ -1768,7 +1768,7 @@ public class GameState {
             return learnScroll();
         if (t.contains("fertigkeiten") || t.contains("skills") || t.contains("fähigkeiten"))
             return "Brumo: " + skillsText();
-        for (String id : new ArrayLis<>(skills)) {
+        for (String id : new ArrayList<>(skills)) {
             if (t.contains(SKILL_NAMES[skillIndex(id)].toLowerCase())
                     && !id.equals("angriff") && !id.equals("verteidigen")
                     && !id.equals("negotiate") && !id.equals("heiltrank")
@@ -1894,7 +1894,7 @@ public class GameState {
             return "Brumo: Niemand gefalln, Spetzl. Rolle stays in the Inventory.";
         inventory.remove("Revive Scroll");
         finished = false;
-        return "✨ Revive Scroll: " + name + " steht wiethe auf with " + hp + " HP!";
+        return "✨ Revive Scroll: " + name + " steht wieder auf with " + hp + " HP!";
     }
 
     public String usePotion() {
@@ -2001,7 +2001,7 @@ public class GameState {
             o.put("demonCharge", demonCharge);
             o.put("demonFormTurns", demonFormTurns);
             o.put("lastLoot", lastLoot);
-            o.put("tratheStock", new JSONArray(tratheStock));
+            o.put("traderStock", new JSONArray(traderStock));
             o.put("passageTrader", passageTrader);
             o.put("inventory", new JSONArray(inventory));
             o.put("items", new JSONArray(items));
@@ -2089,9 +2089,9 @@ public class GameState {
             g.demonCharge = o.optInt("demonCharge", 40);
             g.demonFormTurns = o.optInt("demonFormTurns", 0);
             g.lastLoot = o.optString("lastLoot", "");
-            JSONArray stock = o.optJSONArray("tratheStock");
+            JSONArray stock = o.optJSONArray("traderStock");
             if (stock != null) for (int i = 0; i < stock.length(); i++)
-                g.tratheStock.add(stock.optString(i));
+                g.traderStock.add(stock.optString(i));
             g.passageTrader = o.optBoolean("passageTrader", false);
             g.inventory.clear();
             JSONArray inv = o.optJSONArray("inventory");
