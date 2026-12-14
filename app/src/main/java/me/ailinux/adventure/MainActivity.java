@@ -118,7 +118,7 @@ public class MainActivity extends Activity {
         speakerView.setTypeface(null, android.graphics.Typeface.BOLD);
         subtitleView = text("", 20, Color.WHITE);
         subtitleView.setLineSpacing(0, 1.15f);
-        stageHint = text("Tap for next sentence ▶ · Lange drücken: Verlauf",
+        stageHint = text("Tap for next sentence ▶ · Long-press: history",
             12, Color.rgb(180, 188, 205));
         stage.addView(speakerView);
         stage.addView(subtitleView);
@@ -315,7 +315,7 @@ public class MainActivity extends Activity {
                         : "Weg frei. Weiter, oder erst Loot checken?")
                     : game.encounterResolved
                         ? "Dialog beendet. Continue, wenn du bereit bis."
-                        : "Sprich with ihnen, entscheide you – oder beende the Dialog.");
+                        : "Talk to them, decide – or end the dialogue.");
         } else {
             stageBusy = true;
             speakerView.setText(next[0]);
@@ -327,7 +327,7 @@ public class MainActivity extends Activity {
     private void updateStageHint() {
         if (stageHint == null) return;
         stageHint.setText(subtitleQueue.isEmpty()
-            ? "Lange drücken: Verlauf"
+            ? "Long-press: history"
             : "Tap for next sentence ▶ (" + subtitleQueue.size() + " left)");
     }
 
@@ -972,7 +972,7 @@ public class MainActivity extends Activity {
             }
             @Override public void onError(String r, String error) {
                 runOnUiThread(() -> {
-                    append(r + ": (LLM-Fehler: " + error + ") Ich bleibe trotzdem da.");
+                    append(r + ": (LLM error: " + error + ") I stay anyway.");
                     afterTurn();
                 });
             }
@@ -1033,7 +1033,7 @@ public class MainActivity extends Activity {
         if (input != null) input.setHint(
             "combat".equals(game.encounter) && game.enemiesAlive() > 0
                 ? "Your turn: write a line, Send, then press a skill …"
-                : "Sprich with yourr Party oder NPCs beim Namen …");
+                : "Talk to your party or NPCs by name …");
         if (combatLogView != null) {
             boolean fighting = "combat".equals(game.encounter);
             combatLogView.setVisibility(fighting ? View.VISIBLE : View.GONE);
@@ -1060,7 +1060,7 @@ public class MainActivity extends Activity {
             case "crossroads": return "🧭 Wegkreuzung – links Kampf, rechts Ruhe, geradeaus Geheimnis";
             case "trader": return "🛒 Mira the Traderin – kaufen, verkaufen, reden";
             case "shrine": return "🕯 Schrein – Luma wartet";
-            case "wanderer": return "🔥 Jorin the Wanderer – Stories am Fire";
+            case "wanderer": return "🔥 Jorin the Wanderer – Stories by the Fire";
             default: return "";
         }
     }
@@ -1076,7 +1076,7 @@ public class MainActivity extends Activity {
         private String encounter = "combat";
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private static final int[][] SKIES = {
-            {Color.rgb(24, 22, 54), Color.rgb(72, 52, 96)},    // Krypta
+            {Color.rgb(24, 22, 54), Color.rgb(72, 52, 96)},    // Crypt
             {Color.rgb(46, 12, 10), Color.rgb(140, 52, 22)},   // Ember
             {Color.rgb(10, 34, 54), Color.rgb(52, 110, 140)},  // Ice
             {Color.rgb(10, 36, 26), Color.rgb(38, 92, 58)},    // Wald

@@ -21,7 +21,7 @@ import org.json.JSONObject;
  */
 public class GameState {
     public static final String[] ROOM_NAMES = {
-        "Entrance Hall", "Library", "Krypta", "Treasure Chamber", "Throne Room"
+        "Entrance Hall", "Library", "Crypt", "Treasure Chamber", "Throne Room"
     };
     public static final String[] ROOM_TEXTS = {
         "Torches flicker. Brumo sniffs honey in the air.",
@@ -60,7 +60,7 @@ public class GameState {
         {"Gods", "Welten", "Ewigkeits", "Mythic"}
     };
     private static final String[] ITEM_SUFFIX = {
-        "the Krypta", "of the Bearen", "the Tiefe", "of the Wanderers",
+        "the Crypt", "of the Bear", "the Deep", "of the Wanderers",
         "the Ember", "of the Icees", "the Shadow", "of the Honeys"
     };
     private static final String[][] SPECIALS = {
@@ -528,7 +528,7 @@ public class GameState {
             if (demonFormTurns > 0)
                 return "😈 Demon: Ich bin already wach, Held. Noch " + demonFormTurns + " Randen.";
             if (demonCharge < 50)
-                return "😈 Demon flüstert: Sprich with mir, wirf Sprüche with yourn Skills. Demonenkraft " + demonCharge + "/50.";
+                return "😈 Demon whispers: Speak with me, throw lines with your skills. Demon power " + demonCharge + "/50.";
             beginTurn();
             demonCharge -= 50;
             demonFormTurns = 3;

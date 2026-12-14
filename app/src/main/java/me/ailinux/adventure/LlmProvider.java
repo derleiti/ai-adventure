@@ -62,7 +62,7 @@ public class LlmProvider {
                 + "Sprich kurz, gierig and in English, max 2 sentences. "
                 + "You entscheidest noe Rolls oder Schäden, the deals the Spiel.";
         if ("Skeleton".equals(role))
-            return "You bis ein klappernof the Skeleton in einer Krypta, Enemy of the Spielers. "
+            return "You are a rattling skeleton in a crypt, enemy of the player. "
                 + "Sprich kurz, düster and in English, max 2 sentences. "
                 + "You entscheidest noe Rolls oder Schäden, the deals the Spiel.";
         if ("Gamemaster".equals(role))
