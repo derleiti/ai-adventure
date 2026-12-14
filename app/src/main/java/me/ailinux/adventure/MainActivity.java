@@ -257,6 +257,8 @@ public class MainActivity extends Activity {
         for (String sentence : splitSentences(body)) {
             subtitleQueue.add(new String[]{speaker, sentence});
         }
+        // Never bury fresh feedback: keep only the latest sentences.
+        while (subtitleQueue.size() > 6) subtitleQueue.poll();
         if (showNow && !stageBusy) advanceSubtitle();
         updateStageHint();
     }
@@ -365,9 +367,12 @@ public class MainActivity extends Activity {
     private void showCombatScrollDropdown(TextView inventoryView) {
         java.util.List<String> scrolls = game.combatScrolls();
         if (scrolls.isEmpty()) {
-            append("Brumo: Keine Kampfrollen im Inventar. Gegner droppen sie, "
-                + "Mira verkauft sie für 50 Gold.");
-            afterTurn();
+            new AlertDialog.Builder(this)
+                .setTitle("📜 Kampfrollen")
+                .setMessage("Keine Kampfrollen im Inventar. Gegner droppen sie, "
+                    + "Mira verkauft sie für 50 Gold.")
+                .setPositiveButton("Verstanden", null)
+                .show();
             return;
         }
         String[] labels = new String[scrolls.size()];
