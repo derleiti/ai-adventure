@@ -689,3 +689,90 @@ def test_script_state_save_load_roundtrip():
     assert h.room_kind == g.room_kind
     assert h.current_room_title == g.current_room_title
     assert h.secret_claimed == g.secret_claimed
+
+# Slice 2.1: combat integrity regressions.
+def test_promoted_minion_loses_boss_modifiers():
+    g = GameState(3)
+    g.enemy_hp = 0
+    g.enemy_ac_bonus = 2
+    g.enemy_dmg_bonus = 3
+    g.enemy_stunned = g.enemy_slowed = g.enemy_angry = True
+    g.extra_enemies = [{"name":"Minion","type":"goblin","hp":14,"max_hp":14,"poison":0}]
+    g._promote_enemy()
+    assert g.enemy_ac_bonus == g.enemy_dmg_bonus == 0
+    assert not (g.enemy_stunned or g.enemy_slowed or g.enemy_angry)
+
+
+def test_minion_damage_does_not_inherit_boss_bonus():
+    g = GameState(3)
+    g.enemy_stunned = True
+    g.enemy_dmg_bonus = 3
+    g.extra_enemies = [{"name":"Minion","type":"goblin","hp":14,"max_hp":14,"poison":0}]
+    g._random_party_target = lambda: "player"
+    g.roll_d20 = lambda: 20
+    g._rng.randint = lambda lo, hi: hi
+    g.enemy_turn()
+    assert g.player_hp == 24
+
+
+def test_downed_rounds_recover_and_no_attack_while_down():
+    g = GameState(4)
+    g.player_hp = 0
+    g.player_down = 2
+    g.player_attack()
+    assert g.turn == 0
+    g.wait_while_down()
+    assert g.player_down == 1 and g.turn == 1
+    g.wait_while_down()
+    assert g.player_down == 0 and g.player_hp == 15 and g.turn == 2
+
+
+def test_battle_line_repetition_survives_save():
+    g = GameState(5)
+    assert g.accept_battle_line("Blood and fire!") > 0
+    charge = g.demon_charge
+    h = GameState.load_json(g.save_json())
+    assert h.accept_battle_line("BLOOD  and FIRE.") == 0
+    assert h.demon_charge == charge
+
+
+def test_downed_brumo_cannot_cast():
+    g = GameState(6)
+    g.player_hp = 10
+    g.companion_hp = 0
+    g.brumo_down = 5
+    g.companion_heal_spell()
+    assert g.player_hp == 10 and g.companion_mana == 6
+
+
+def test_invalid_full_health_skill_is_free():
+    g = GameState(7)
+    before = g.save_json()
+    g.use_skill("heiltrank")
+    assert g.save_json() == before
+
+
+def test_weak_party_boss_and_cash_not_power():
+    g = GameState(8)
+    g.player_hp = 0
+    g.player_down = 8
+    before = g.party_power()
+    g.gold = 100000
+    assert g.party_power() == before
+    g.apply_procedural_dungeon()
+    g.script_index = 9
+    g._spawn_room()
+    assert g.enemies_alive() == 1
+
+
+def test_passage_trader_does_not_advance_counter():
+    g = GameState(9)
+    g.apply_procedural_dungeon()
+    g.rooms_completed = 9
+    g.script_index = 10
+    _clear_current_room(g)
+    g.next_room()
+    g.apply_procedural_dungeon()
+    g.encounter_action("leave")
+    g.next_room()
+    assert g.rooms_completed == 10 and g.current_script_index == 0

@@ -211,6 +211,7 @@ public class GameState {
     public int partyBuffTurns = 0;
     public int demonCharge = 40;
     public int demonFormTurns = 0;
+    public final List<String> recentBattleLines = new ArrayList<>();
     public String lastLoot = "";
     public static final int MAX_PARTY = 5;
     public static final int MAX_ENEMIES = 5;
@@ -323,8 +324,8 @@ public class GameState {
 
     public int enemyBaseAc() {
         if ("Skeleton".equals(enemyName) || "Orc".equals(enemyName)
-                || "Cultist".equals(enemyName)) return 12;
-        if ("Cave Spider".equals(enemyName)) return 13;
+                || "Cultist".equals(enemyName) || "Feral Beast".equals(enemyName)) return 12;
+        if ("Cave Spider".equals(enemyName) || "Wraith".equals(enemyName)) return 13;
         if ("Stone Golem".equals(enemyName)) return 14;
         return 11;
     }
@@ -336,14 +337,12 @@ public class GameState {
         if ("Orc".equals(enemyName)) return 22;
         if ("Cultist".equals(enemyName)) return 16;
         if ("Stone Golem".equals(enemyName)) return 30;
+        if ("Feral Beast".equals(enemyName)) return 20;
+        if ("Wraith".equals(enemyName)) return 16;
         return 14;
     }
     private int[] enemyBaseDmg() {
-        if ("Skeleton".equals(enemyName)) return new int[]{1, 8};
-        if ("Orc".equals(enemyName)) return new int[]{2, 8};
-        if ("Cultist".equals(enemyName)) return new int[]{2, 7};
-        if ("Stone Golem".equals(enemyName)) return new int[]{3, 10};
-        return new int[]{1, 6};
+        return enemyDmgFor(enemyName);
     }
     public String enemyDamageRange() {
         int[] d = enemyBaseDmg();
@@ -508,6 +507,17 @@ public class GameState {
         }
         return Math.min(35, 5 + unique.size() * 2 + violent * 4 + (line.length() > 40 ? 5 : 0));
     }
+    public int acceptBattleLine(String line) {
+        String normalized = line.toLowerCase(java.util.Locale.ROOT)
+            .replaceAll("[^\\p{L}\\p{N}]+", " ").trim();
+        if (normalized.isEmpty() || recentBattleLines.contains(normalized)) return 0;
+        recentBattleLines.add(normalized);
+        if (recentBattleLines.size() > 8) recentBattleLines.remove(0);
+        int score = promptComboScore(line);
+        chargeDemon(score);
+        return score;
+    }
+
     public static String comboTier(int score) {
         return score >= 30 ? "LEGENDARY" : score >= 22 ? "BRUTAL" : score >= 15 ? "WILD" : "WHISPER";
     }
@@ -517,9 +527,49 @@ public class GameState {
         return demonCharge;
     }
 
+    public boolean fighting() {
+        return !finished && "combat".equals(encounter) && enemiesAlive() > 0 && !enemyNeutral;
+    }
+
+    /** Null means the action is legal. No mutation or RNG. */
+    public String skillRejection(String id) {
+        int idx = skillIndex(id);
+        if (idx < 0 || !skills.contains(id)) return "Skill not learned.";
+        if (finished) return "The adventure is over.";
+        if (playerHp <= 0 || playerDown > 0) return "You are down. Let the party fight.";
+        if (skillCooldown(id) > 0) return "Skill is on cooldown.";
+        if (SKILL_MANA[idx] > playerMana) return "Not enough mana.";
+        boolean support = id.equals("heiltrank") || id.equals("manatrank")
+            || id.equals("brumo_heil") || id.equals("honigregen") || id.equals("baerensegen");
+        if (!support && !fighting()) return "There is no active fight.";
+        if (id.equals("heiltrank") && (!inventory.contains("Heal Potion") || healTarget().isEmpty()))
+            return "No healing potion needed or available.";
+        if (id.equals("manatrank") && (!inventory.contains("Mana Potion") || manaTarget().isEmpty()))
+            return "No mana potion needed or available.";
+        if (id.equals("brumo_heil") && (companionHp <= 0 || brumoDown > 0
+                || companionMana < 3 || healCooldown > 0 || healTarget().isEmpty()))
+            return "Brumo cannot heal right now.";
+        if (id.equals("honigregen") && healTarget().isEmpty()) return "Everyone is healthy.";
+        if (id.equals("baerensegen") && healTarget().isEmpty() && manaTarget().isEmpty())
+            return "The party is already full.";
+        if (id.equals("daemonenform") && (demonCharge < 50 || demonFormTurns > 0))
+            return "Demon form is not ready.";
+        return null;
+    }
+
+    /** Only the wait button advances a round while the hero is down. */
+    public String waitWhileDown() {
+        if (!fighting() || playerDown <= 0) return "No downed turn to advance.";
+        beginTurn();
+        return playerDown == 0 ? "You rise again!" : "The party fights on. You are down for "
+            + playerDown + " more rounds.";
+    }
+
     public String useSkill(String id) {
         int idx = skillIndex(id);
-        if (idx < 0) return "Brumo: Diese Fertigkeit gibt es not.";
+        String rejection = skillRejection(id);
+        if (rejection != null) return rejection;
+        if (idx < 0) return "Unknown skill.";
         if (!skills.contains(id))
             return "Brumo: " + SKILL_NAMES[idx] + " is not learned yet. "
                 + "Finde a Skill Scroll bei Enemyn.";
@@ -557,7 +607,11 @@ public class GameState {
             return "😈 DEMON FORM! Your inner demon takes over: +6 damage and lifesteal for 3 rounds.";
         }
         if (id.equals("angriff")) return playerAttack();
-        if (id.equals("negotiate")) return negotiate();
+        if (id.equals("negotiate")) {
+            beginTurn();
+            skillCooldowns.put(id, SKILL_CD[idx]);
+            return negotiate();
+        }
         if (id.equals("brumo_heil")) return companionHealSpell();
         if (id.equals("heiltrank")) return usePotion();
         if (id.equals("manatrank")) return useManaPotion();
@@ -660,11 +714,17 @@ public class GameState {
             log.add("You break the peace. The enemy is angry! Reputation -1.");
         }
         if (enemyHp <= 0) return "The enemy is already defeated. Move to the next room.";
+        if (playerDown > 0 || playerHp <= 0) return "You are down. Let the party fight.";
         beginTurn();
         int roll = rollD20();
         if (roll >= enemyAc()) {
             int dmg = rng.nextInt(8) + 3 + weaponPower()
                 + (flameBladeTurns > 0 ? 4 : 0);
+            if (demonFormTurns > 0) {
+                dmg += 6;
+                playerHp = Math.min(playerMaxHp, playerHp + 2);
+            }
+            chargeDemon(8);
             enemyHp = Math.max(0, enemyHp - dmg);
             String msg = "You roll " + roll + " (vs AC " + enemyAc()
                 + ") and hit for " + dmg + ". Enemy HP: " + enemyHp;
@@ -725,10 +785,15 @@ public class GameState {
     }
 
     public int partyPower() {
-        int power = partySize() * 10;
+        int living = (playerHp > 0 && playerDown == 0 ? 1 : 0)
+            + (companionHp > 0 && brumoDown == 0 ? 1 : 0);
+        for (String c : companions) {
+            String[] f = c.split("\\|", -1);
+            if (Integer.parseInt(f[2]) > 0 && Integer.parseInt(f[7]) == 0) living++;
+        }
+        int power = living * 10;
         power += itemPower(weaponItem) + itemPower(armorItem) + itemPower(amuletItem);
         for (String id : skills) power += skillLevel(id);
-        power += gold / 50;
         return power;
     }
 
@@ -839,6 +904,12 @@ public class GameState {
                 enemyHp = Integer.parseInt(e[2]);
                 enemyMaxHp = Integer.parseInt(e[3]);
                 enemyPoisonTurns = Integer.parseInt(e[7]);
+                enemyAcBonus = Math.min(4, (depth - 1) / 2);
+                enemyDmgBonus = Math.min(5, depth - 1);
+                enemyStunned = false;
+                enemySlowed = false;
+                enemyAngry = false;
+                currentTaunt = "";
                 return " " + e[0] + " tritt vor! Noch " + enemiesAlive() + " Enemy.";
             }
         }
@@ -855,8 +926,13 @@ public class GameState {
 
     public String useCombatScroll(String name) {
         String item = "Combat Scroll: " + name;
+        if (!fighting() || playerDown > 0 || playerHp <= 0
+                || !java.util.Arrays.asList(COMBAT_SCROLLS).contains(name)
+                || ("Holy Blessing".equals(name) && healTarget().isEmpty()))
+            return "Combat scroll cannot be used right now.";
         if (!inventory.remove(item))
             return "Brumo: Ka Combat Scroll " + name + " im Inventory.";
+        beginTurn();
         String msg;
         switch (name) {
             case "Firestorm": {
@@ -914,8 +990,9 @@ public class GameState {
 
     /** Automatic party turn: every companion acts individually. */
     public String companionTurn() {
-        if (finished) return "The Abenteuer is beendet.";
-        if (enemiesAlive() == 0) return "The party keeps watch.";
+        if (finished) return "The adventure is over.";
+        if (enemyNeutral || !"combat".equals(encounter) || enemiesAlive() == 0)
+            return "The party keeps watch.";
         int buff = partyBuffTurns > 0 ? 3 : 0;
         StringBuilder sb = new StringBuilder();
         if (companionHp > 0 && brumoDown == 0) {
@@ -938,6 +1015,7 @@ public class GameState {
         } else if (brumoDown > 0) {
             sb.append("Brumo is fallen (still ").append(brumoDown).append(" rounds).");
         }
+        if (enemyHp <= 0) sb.append(promoteEnemy());
         for (int i = 0; i < companions.size(); i++) {
             if (enemiesAlive() == 0) break;
             String[] c = companions.get(i).split("\\|", -1);
@@ -996,7 +1074,8 @@ public class GameState {
     }
 
     public String enemyTurn() {
-        if (finished) return "The Abenteuer is beendet.";
+        if (finished) return "The adventure is over.";
+        if (enemyNeutral || !"combat".equals(encounter)) return "The party keeps watch.";
         if (enemiesAlive() == 0) return claimLoot();
         StringBuilder sb = new StringBuilder();
         List<String[]> attackers = new ArrayList<>();
@@ -1027,8 +1106,9 @@ public class GameState {
                 continue;
             }
             int[] d = enemyDmgFor(atk[1]);
-            int dmg = d[0] + enemyDmgBonus + rng.nextInt(d[1] - d[0] + 1);
             boolean primary = "1".equals(atk[2]);
+            int bonus = primary ? enemyDmgBonus : Math.min(5, depth - 1);
+            int dmg = d[0] + bonus + rng.nextInt(d[1] - d[0] + 1);
             if (primary && enemyAngry) dmg += 2;
             if (primary && enemySlowed) {
                 dmg = Math.max(1, dmg - 3); enemySlowed = false;
@@ -1056,7 +1136,8 @@ public class GameState {
     private int[] enemyDmgFor(String name) {
         if ("Skeleton".equals(name)) return new int[]{1, 8};
         if ("Orc".equals(name)) return new int[]{2, 8};
-        if ("Cultist".equals(name)) return new int[]{2, 7};
+        if ("Cultist".equals(name) || "Feral Beast".equals(name)) return new int[]{2, 7};
+        if ("Wraith".equals(name)) return new int[]{2, 8};
         if ("Stone Golem".equals(name)) return new int[]{3, 10};
         return new int[]{1, 6};
     }
@@ -1237,7 +1318,7 @@ public class GameState {
         int scrollChance = boss ? 100 : "chest".equals(source) ? 50
             : "kill".equals(source) ? 30 : 15;
         if (rng.nextInt(100) + 1 <= scrollChance) {
-            String skillId = SKILL_IDS[6 + rng.nextInt(SKILL_IDS.length - 6)];
+            String skillId = SKILL_IDS[7 + rng.nextInt(SKILL_IDS.length - 7)];
             String scroll = "Skill Scroll: " + SKILL_NAMES[skillIndex(skillId)];
             inventory.add(scroll);
             sb.append(" · 📜 ").append(scroll)
@@ -1277,7 +1358,7 @@ public class GameState {
             sb.append(" · 📜 Combat Scroll: ").append(scroll);
         }
         for (int i = 0; i < 2; i++) {
-            String skillId = SKILL_IDS[6 + rng.nextInt(SKILL_IDS.length - 6)];
+            String skillId = SKILL_IDS[7 + rng.nextInt(SKILL_IDS.length - 7)];
             String scroll = "Skill Scroll: " + SKILL_NAMES[skillIndex(skillId)];
             inventory.add(scroll);
             sb.append(" · 📜 ").append(scroll);
@@ -1315,7 +1396,8 @@ public class GameState {
         if (lootClaimed) return "The enemy is defeated. Der Loot is already eingesammelt.";
         lootClaimed = true;
         kills++;
-        boolean boss = room >= ROOM_NAMES.length - 1;
+        boolean boss = "boss".equals(roomKind)
+            || (dungeon == null && room >= ROOM_NAMES.length - 1);
         String msg = "Enemy Party defeated! " + rollLoot("kill", boss);
         lastLoot = msg;
         if (hasSpecial("Honeysegen")) {
@@ -1545,7 +1627,7 @@ public class GameState {
                 if (gold < 80) return "Mira: \u201cA skill scroll costs 80 gold, you have "
                     + gold + ".\u201d";
                 gold -= 80;
-                String skillId = SKILL_IDS[6 + rng.nextInt(SKILL_IDS.length - 6)];
+                String skillId = SKILL_IDS[7 + rng.nextInt(SKILL_IDS.length - 7)];
                 String scroll = "Skill Scroll: " + SKILL_NAMES[skillIndex(skillId)];
                 inventory.add(scroll);
                 return "Mira pulls out a scroll: 📜 " + scroll + ". Read it in your inventory.";
@@ -1652,6 +1734,9 @@ public class GameState {
             enemyDmgBonus += 3;
         }
         enemyHp = enemyMaxHp;
+        enemyStunned = false;
+        enemySlowed = false;
+        enemyPoisonTurns = 0;
         enemyNeutral = false;
         enemyAngry = false;
         lootClaimed = false;
@@ -1659,6 +1744,7 @@ public class GameState {
         int count;
         if (bossRoom) {
             count = Math.min(MAX_ENEMIES, 2 + (chapter - 1));
+            if ("gentle".equals(difficulty())) count = Math.max(1, count - 1);
         } else {
             count = 1 + rng.nextInt(Math.min(2, depth - 1 + chapter - 1) + 1);
             if (scriptRoom >= 6 && rng.nextInt(100) + 1 <= 35) count++;
@@ -1713,7 +1799,7 @@ public class GameState {
                 reward = "a Heal Potion and a Mana Potion";
                 break;
             case "scroll": {
-                String skillId = SKILL_IDS[6 + rng.nextInt(SKILL_IDS.length - 6)];
+                String skillId = SKILL_IDS[7 + rng.nextInt(SKILL_IDS.length - 7)];
                 String scroll = "Skill Scroll: " + SKILL_NAMES[skillIndex(skillId)];
                 inventory.add(scroll);
                 reward = scroll;
@@ -1743,8 +1829,10 @@ public class GameState {
             prefix = claimLoot() + " ";
         prefix += claimSecret().trim();
         if (!prefix.isEmpty() && !prefix.endsWith(" ")) prefix += " ";
-        roomsCompleted++;
-        if (roomsCompleted % 10 == 0) {
+        boolean extraTrader = "trader".equals(encounter) && currentScriptIndex == -1
+            && roomsCompleted > 0 && roomsCompleted % 10 == 0;
+        if (!extraTrader) roomsCompleted++;
+        if (!extraTrader && roomsCompleted % 10 == 0) {
             // Passage cleared: boss down, next depth, reward, trader.
             chapter++;
             depth++;
@@ -1848,8 +1936,9 @@ public class GameState {
 
     public String companionHealSpell() {
         String target = healTarget();
+        if (companionHp <= 0 || brumoDown > 0) return "Brumo is down and cannot heal.";
         if (target.isEmpty())
-            return "Brumo: Alle unverletzt, Spetzl. Ich spare Mana and Zauber.";
+            return "Brumo: Everyone is healthy. I will save my mana.";
         if (healCooldown > 0)
             return "Brumo: Heal charging still (" + healCooldown + " turns). Hold on!";
         if (companionMana < 3)
@@ -1999,11 +2088,11 @@ public class GameState {
             for (int i = 0; i < companions.size(); i++) {
                 String[] f = companions.get(i).split("\\|", -1);
                 int chp = Integer.parseInt(f[2]);
-                int down = f.length > 6 ? Integer.parseInt(f[6]) : 0;
+                int down = Integer.parseInt(f[7]);
                 if (chp <= 0 || down > 0) {
                     int max = Integer.parseInt(f[3]);
                     f[2] = String.valueOf(max / 2);
-                    if (f.length > 6) f[6] = "0";
+                    f[7] = "0";
                     companions.set(i, String.join("|", f));
                     name = f[0]; hp = max / 2; break;
                 }
@@ -2120,6 +2209,8 @@ public class GameState {
                                              : dungeon.toJson());
             o.put("enemyDisplayName", enemyDisplayName);
             o.put("enemyPoisonTurns", enemyPoisonTurns);
+            o.put("enemyStunned", enemyStunned);
+            o.put("enemySlowed", enemySlowed);
             o.put("stoneSkinTurns", stoneSkinTurns);
             o.put("flameBladeTurns", flameBladeTurns);
             o.put("companions", new JSONArray(companions));
@@ -2129,6 +2220,7 @@ public class GameState {
             o.put("partyBuffTurns", partyBuffTurns);
             o.put("demonCharge", demonCharge);
             o.put("demonFormTurns", demonFormTurns);
+            o.put("recentBattleLines", new JSONArray(recentBattleLines));
             o.put("lastLoot", lastLoot);
             o.put("traderStock", new JSONArray(traderStock));
             o.put("passageTrader", passageTrader);
@@ -2221,6 +2313,8 @@ public class GameState {
                 g.dungeon = Dungeon.validate(dungeonJson, g.seed, g.chapter);
             g.enemyDisplayName = o.optString("enemyDisplayName", g.enemyName);
             g.enemyPoisonTurns = o.optInt("enemyPoisonTurns", 0);
+            g.enemyStunned = o.optBoolean("enemyStunned", false);
+            g.enemySlowed = o.optBoolean("enemySlowed", false);
             g.stoneSkinTurns = o.optInt("stoneSkinTurns", 0);
             g.flameBladeTurns = o.optInt("flameBladeTurns", 0);
             JSONArray comp = o.optJSONArray("companions");
@@ -2234,6 +2328,9 @@ public class GameState {
             g.partyBuffTurns = o.optInt("partyBuffTurns", 0);
             g.demonCharge = o.optInt("demonCharge", 40);
             g.demonFormTurns = o.optInt("demonFormTurns", 0);
+            JSONArray lines = o.optJSONArray("recentBattleLines");
+            if (lines != null) for (int i = Math.max(0, lines.length() - 8); i < lines.length(); i++)
+                g.recentBattleLines.add(lines.optString(i));
             g.lastLoot = o.optString("lastLoot", "");
             JSONArray stock = o.optJSONArray("traderStock");
             if (stock != null) for (int i = 0; i < stock.length(); i++)

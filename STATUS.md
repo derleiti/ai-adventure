@@ -75,3 +75,23 @@ room 8 so the passage has no waiting moment. German UI/log cleanup
 (AC instead of RK, English item bases, special display names),
 subtitle queue capped at the latest 3 sentences. Python mirror +
 6 new tests, 62 total. Next: Slice 3 companion fates.
+
+## 2026-12-14 — Slice 2.1 (v0.6.1): Combat Integrity
+
+Boss/elite modifiers no longer leak into minion attacks or promoted
+enemies. Weak parties get fewer boss minions; gold is not combat power.
+Fixed Java companion revive field indices, downed hero wait rounds,
+missing demon attack bonus, enemy status persistence and passage trader
+room accounting. Invalid skill/scroll actions are guarded; recent
+battle lines are persisted and normalized to suppress repeats.
+Free speech no longer invokes substring commands in the Android UI;
+explicit slash skill commands use the combat flow.
+
+Server checks: 70 Python tests and Java combat regression harness
+(including 100 minion damage seeds) passed. CI now runs the Java
+harness with a checksum-pinned JSON dependency before Android build.
+Phone sync manifest contains 22 files and checks test exit status.
+Android hardware probe, CI result and phone sync are separate gates,
+not asserted by these server tests. Remaining: actual secret triggers,
+full English cleanup, Java/Python parity beyond these regressions,
+balance playtesting, companion fates. No release or tag created.

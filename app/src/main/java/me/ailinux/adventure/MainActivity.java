@@ -410,12 +410,7 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this)
             .setTitle("Combat Scroll choose")
             .setItems(labels, (d, which) -> {
-                append(game.useCombatScroll(scrolls.get(which)));
-                if ("combat".equals(game.encounter) && game.enemiesAlive() == 0
-                        && !game.lootClaimed) {
-                    append(game.enemyTurn());
-                    showLootOverview();
-                }
+                useCombatScrollFlow(scrolls.get(which));
                 if (inventoryView != null)
                     inventoryView.setText(game.inventoryText());
                 afterTurn();
@@ -589,6 +584,7 @@ public class MainActivity extends Activity {
     private void newGame() {
         prefetchedDungeon = null;
         prefetching = false;
+        pendingLine = "";
         game = new GameState(System.currentTimeMillis());
         subtitleQueue.clear();
         stageBusy = false;
@@ -661,9 +657,10 @@ public class MainActivity extends Activity {
             boolean combatOnly = !id.equals("heiltrank") && !id.equals("manatrank")
                 && !id.equals("brumo_heil") && !id.equals("honigregen")
                 && !id.equals("baerensegen") && !id.equals("verteidigen");
-            boolean enabled = !game.finished && cd == 0 && mana <= game.playerMana
-                && (!combatOnly || "combat".equals(game.encounter));
-            String label = GameState.SKILL_ICONS[idx] + " " + GameState.SKILL_NAMES[idx]
+            boolean enabled = game.playerDown > 0 && game.fighting()
+                ? id.equals("angriff") : game.skillRejection(id) == null;
+            String label = game.playerDown > 0 && id.equals("angriff")
+                ? "Wait / Party turn" : GameState.SKILL_ICONS[idx] + " " + GameState.SKILL_NAMES[idx]
                 + " Lv" + game.skillLevel(id)
                 + (mana > 0 ? " · " + mana + " Mana" : "")
                 + (cd > 0 ? " · ⏳ " + cd + (cd == 1 ? " round" : " rounds") : "");
@@ -715,48 +712,49 @@ public class MainActivity extends Activity {
     }
 
     private void useCombatScrollFlow(String name) {
-        boolean wasFighting = "combat".equals(game.encounter)
-            && game.enemiesAlive() > 0 && !game.enemyNeutral;
-        throwPendingLine("Combat Scroll " + name);
-        append(game.useCombatScroll(name));
-        if (wasFighting && !game.finished) {
-            if (game.enemiesAlive() > 0) {
-                append(game.companionTurn());
-                append(game.enemyTurn());
-            } else {
-                append(game.enemyTurn());
-                showLootOverview();
-            }
-        }
-        afterTurn();
-    }
-
-    /** Skill consumes the turn; Brumo and the enemy answer in combat. */
-    private void useSkillFlow(String id) {
-        if (game.playerDown > 0) {
-            append("Brumo: You bis gefalln, Spetzl – " + game.playerDown
-                + " rounds, or ein Prayer Shrine. The party fights on!");
-            append(game.companionTurn());
-            if (game.enemiesAlive() > 0) append(game.enemyTurn());
-            else { append(game.enemyTurn()); showLootOverview(); }
+        if (!game.fighting() || game.playerDown > 0
+                || !game.inventory.contains("Combat Scroll: " + name)
+                || ("Holy Blessing".equals(name) && game.healTarget().isEmpty())) {
+            append("Combat scroll cannot be used right now.");
             afterTurn();
             return;
         }
-        boolean wasFighting = "combat".equals(game.encounter)
-            && game.enemiesAlive() > 0 && !game.enemyNeutral;
-        throwPendingLine(GameState.SKILL_NAMES[GameState.skillIndex(id)]);
-        append(game.useSkill(id));
+        throwPendingLine("Combat Scroll " + name);
+        append(game.useCombatScroll(name));
+        resolveCombatRound();
+        afterTurn();
+    }
+
+    private void resolveCombatRound() {
+        if (game.finished || game.enemyNeutral) return;
         if (game.enemyHp <= 0) append(game.promoteEnemy());
-        boolean freeAction = id.equals("brumo_heil");
-        if (wasFighting && !freeAction && !game.finished) {
-            if (game.enemiesAlive() > 0 && !game.enemyNeutral) {
-                append(game.companionTurn());
-                append(game.enemyTurn());
-            } else if (game.enemiesAlive() == 0) {
-                append(game.enemyTurn()); // claims loot incl. scrolls
-                showLootOverview();
-            }
+        if (game.enemiesAlive() > 0) append(game.companionTurn());
+        append(game.enemyTurn());
+        if (game.enemiesAlive() == 0) {
+            if (!game.lootClaimed) append(game.claimLoot());
+            showLootOverview();
         }
+    }
+
+    private void useSkillFlow(String id) {
+        if (game.playerDown > 0 && game.fighting()) {
+            append(game.waitWhileDown());
+            resolveCombatRound();
+            afterTurn();
+            return;
+        }
+        String rejection = game.skillRejection(id);
+        if (rejection != null) {
+            append(rejection);
+            afterTurn();
+            return;
+        }
+        boolean wasFighting = game.fighting();
+        boolean freeAction = id.equals("brumo_heil");
+        if (wasFighting && !freeAction)
+            throwPendingLine(GameState.SKILL_NAMES[GameState.skillIndex(id)]);
+        append(game.useSkill(id));
+        if (wasFighting && !freeAction) resolveCombatRound();
         afterTurn();
     }
 
@@ -848,7 +846,18 @@ public class MainActivity extends Activity {
         String text = input.getText().toString().trim();
         if (text.isEmpty()) return;
         input.setText("");
-        String command = game.parseCommand(text);
+        if (text.startsWith("/") && game.fighting()) {
+            String name = text.substring(1).trim();
+            for (int i = 0; i < GameState.SKILL_NAMES.length; i++) {
+                if (GameState.SKILL_NAMES[i].equalsIgnoreCase(name)) {
+                    useSkillFlow(GameState.SKILL_IDS[i]);
+                    return;
+                }
+            }
+            append("Use a skill button or / followed by its exact name.");
+            return;
+        }
+        String command = text.startsWith("/") ? game.parseCommand(text.substring(1)) : null;
         if (command != null) {
             append("You: " + text);
             append(command);
@@ -875,24 +884,35 @@ public class MainActivity extends Activity {
         if (pendingLine.isEmpty()) return;
         String line = pendingLine;
         pendingLine = "";
-        int combo = game.promptComboScore(line);
-        game.chargeDemon(combo);
-        append("😈 " + GameState.comboTier(combo) + " COMBO +" + combo
+        int combo = game.acceptBattleLine(line);
+        if (combo == 0) append("The demon remembers that line. No extra power.");
+        if (combo > 0) append("😈 " + GameState.comboTier(combo) + " COMBO +" + combo
             + " demon power (" + game.demonCharge + "/100) – You shout: \u201e" + line + "\u201c");
         if (game.enemiesAlive() > 0 && llm.isConfigured()) {
             String role = game.enemyName;
+            final String speaker = game.enemyDisplayName;
+            final GameState run = game;
+            final int roomIndex = game.currentScriptIndex;
+            final int chapter = game.chapter;
             llm.chatAsync(role, stateSummary(),
                 "Der Held rief gerade: \u201e" + line + "\u201c and nutzte "
                 + skillName + ". React briefly and personally to it.",
                 new LlmProvider.Callback() {
                     @Override public void onReply(String r, String reply) {
                         runOnUiThread(() -> {
-                            append(game.enemyDisplayName + ": "
-                                + sanitizeDialogue(reply));
+                            if (game != run || game.chapter != chapter
+                                    || game.currentScriptIndex != roomIndex) return;
+                            append(speaker + ": " + sanitizeDialogue(reply));
                             afterTurn();
                         });
                     }
-                    @Override public void onError(String r, String error) { }
+                    @Override public void onError(String r, String error) {
+                        runOnUiThread(() -> {
+                            if (game == run && game.chapter == chapter
+                                    && game.currentScriptIndex == roomIndex)
+                                append(speaker + ": " + enemyTaunt() + " (Offline dialogue)");
+                        });
+                    }
                 });
         }
     }

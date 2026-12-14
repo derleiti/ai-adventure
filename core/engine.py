@@ -245,6 +245,7 @@ class GameState:
     passage_trader: bool = False  # after a cleared 10-room passage
     demon_charge: int = 40  # soulbound demon power, charged by battle lines
     demon_form_turns: int = 0
+    recent_battle_lines: list = field(default_factory=list)
     # Dungeon asset schema v1 (core/dungeon.py): LLM or procedural
     # producer, validated by the state machine, persisted in save/load.
     dungeon: dict = field(default_factory=dict)
@@ -453,9 +454,27 @@ class GameState:
         tier = "LEGENDARY" if score >= 30 else "BRUTAL" if score >= 22 else "WILD" if score >= 15 else "WHISPER"
         return score, tier
 
+    def accept_battle_line(self, line):
+        normalized = re.sub(r"[^\w]+|_", " ", line.lower()).strip()
+        if not normalized or normalized in self.recent_battle_lines:
+            return 0
+        self.recent_battle_lines = (self.recent_battle_lines + [normalized])[-8:]
+        score, _ = self.prompt_combo_score(line)
+        self.charge_demon(score)
+        return score
+
     def charge_demon(self, amount):
         self.demon_charge = min(100, self.demon_charge + amount)
         return self.demon_charge
+
+    def fighting(self):
+        return not self.finished and self.encounter == "combat" and self.enemies_alive() > 0 and not self.enemy_neutral
+
+    def wait_while_down(self):
+        if not self.fighting() or self.player_down <= 0:
+            return "No downed turn to advance."
+        self._begin_turn()
+        return "You rise again!" if not self.player_down else f"The party fights on. You are down for {self.player_down} more rounds."
 
     def use_skill(self, skill_id):
         """Unified entry: every action is a skill with mana/cooldown/level."""
@@ -482,6 +501,18 @@ class GameState:
         if combat_only and self.encounter != "combat":
             msg = "Brumo: Kein Kampf hier, Spetzl. Die Fertigkeit wartet auf Gegner."
             self.log.append(msg); return msg
+        if self.player_down > 0 or self.player_hp <= 0:
+            return "You are down. Let the party fight."
+        if skill_id == "heiltrank" and self.heal_target() is None:
+            return "Everyone is healthy."
+        if skill_id == "manatrank" and self.mana_target() is None:
+            return "Mana is full."
+        if skill_id == "honigregen" and self.heal_target() is None:
+            return "Everyone is healthy."
+        if skill_id == "baerensegen" and self.heal_target() is None and self.mana_target() is None:
+            return "The party is already full."
+        if skill_id not in ("heiltrank", "manatrank", "brumo_heil", "honigregen", "baerensegen") and not self.fighting():
+            return "There is no active fight."
         # Cooldowns also apply to dispatched starter skills.
         if skill_id in ("verhandeln", "brumo_heil", "heiltrank", "manatrank") and sk["cd"]:
             usable = True
@@ -508,6 +539,8 @@ class GameState:
         if skill_id == "angriff":
             return self.player_attack()
         if skill_id == "verhandeln":
+            self._begin_turn()
+            self.skill_cooldowns[skill_id] = sk["cd"]
             return self.negotiate()
         if skill_id == "brumo_heil":
             return self.companion_heal_spell()
@@ -606,6 +639,8 @@ class GameState:
         if self.enemy_hp <= 0:
             msg = "Der Gegner ist schon besiegt. Weiter geht es mit dem nächsten Raum."
             self.log.append(msg); return msg
+        if self.player_down > 0 or self.player_hp <= 0:
+            return "You are down. Let the party fight."
         self._begin_turn()
         ac = self.enemy_ac()
         wp = self.weapon_power()
@@ -672,11 +707,13 @@ class GameState:
 
     def party_power(self):
         """Gear + party + skills: how strong the group really is."""
-        power = self.party_size() * 10
+        living = int(self.player_hp > 0 and self.player_down == 0)
+        living += int(self.companion_hp > 0 and self.brumo_down == 0)
+        living += sum(c["hp"] > 0 and c.get("down", 0) == 0 for c in self.companions)
+        power = living * 10
         power += sum((i or {}).get("power", 0)
                      for i in self.equipment.values())
         power += sum(self.skill_levels.get(k, 1) for k in self.skills)
-        power += self.gold // 50
         return power
 
     def difficulty(self):
@@ -806,14 +843,23 @@ class GameState:
         self.enemy_display_name = nxt["name"]
         self.enemy_hp = nxt["hp"]; self.enemy_max_hp = nxt["max_hp"]
         self.enemy_poison_turns = nxt.get("poison", 0)
+        self.enemy_ac_bonus = min(4, (self.depth - 1) // 2)
+        self.enemy_dmg_bonus = min(5, self.depth - 1)
+        self.enemy_stunned = self.enemy_slowed = self.enemy_angry = False
+        self.current_taunt = ""
         return f" {nxt['name']} tritt vor! Noch {self.enemies_alive()} Gegner."
 
     def use_combat_scroll(self, name):
         item = f"Kampfrolle: {name}"
+        if (not self.fighting() or self.player_down > 0 or self.player_hp <= 0
+                or name not in COMBAT_SCROLLS
+                or (name == "Heiliger Segen" and self.heal_target() is None)):
+            return "Combat scroll cannot be used right now."
         if item not in self.inventory:
             msg = f"Brumo: Keine Kampfrolle {name} im Inventar."
             self.log.append(msg); return msg
         self.inventory.remove(item)
+        self._begin_turn()
         depth = self.depth
         if name == "Feuersturm":
             dmg = self._rng.randint(6, 12) + depth
@@ -858,7 +904,7 @@ class GameState:
         if self.finished:
             msg = "Das Abenteuer ist beendet."
             self.log.append(msg); return msg
-        if self.enemies_alive() == 0:
+        if self.enemy_neutral or self.encounter != "combat" or self.enemies_alive() == 0:
             msg = "Die Gruppe hält Wache."
             self.log.append(msg); return msg
         buff = 3 if self.party_buff_turns > 0 else 0
@@ -876,6 +922,8 @@ class GameState:
                     if dmg else " und stolpert über seine Tatzen."))
         elif self.brumo_down > 0:
             lines.append(f"Brumo ist gefallen (noch {self.brumo_down} Runden).")
+        if self.enemy_hp <= 0:
+            lines.append(self._promote_enemy())
         # Hired companions, each with own class behaviour.
         for c in self.companions:
             if c["hp"] <= 0 or c.get("down", 0) > 0:
@@ -925,6 +973,8 @@ class GameState:
         if self.finished:
             msg = "Das Abenteuer ist beendet."
             self.log.append(msg); return msg
+        if self.enemy_neutral or self.encounter != "combat":
+            return "The party keeps watch."
         if self.enemies_alive() == 0:
             msg = self.claim_loot()
             self.log.append(msg); return msg
@@ -944,7 +994,8 @@ class GameState:
             if self._party_all_down():
                 break
             base = ENEMY_TYPES[etype]["dmg"]
-            dmg_range = (base[0] + self.enemy_dmg_bonus, base[1] + self.enemy_dmg_bonus)
+            bonus = self.enemy_dmg_bonus if is_primary else min(5, self.depth - 1)
+            dmg_range = (base[0] + bonus, base[1] + bonus)
             atk_bonus = min(6, self.depth - 1)
             target = self._random_party_target()
             if target is None:
@@ -1131,7 +1182,7 @@ class GameState:
             return "Der Gegner ist besiegt. Der Loot ist schon eingesammelt."
         self.loot_claimed = True
         self.kills += 1
-        boss = self.room >= len(ROOMS) - 1
+        boss = self.room_kind == "boss" or (not self.dungeon and self.room >= len(ROOMS) - 1)
         msg = f"Gegnergruppe besiegt! {self.roll_loot('kill', boss=boss)}"
         self.last_loot = msg
         if self.has_special("Honigsegen"):
@@ -1454,16 +1505,25 @@ class GameState:
             self.enemy_ac_bonus += 2
             self.enemy_dmg_bonus += 3
         self.enemy_hp = self.enemy_max_hp
+        self.enemy_stunned = self.enemy_slowed = False
+        self.enemy_poison_turns = 0
         self.enemy_neutral = False
         self.enemy_angry = False
         self.loot_claimed = False
         if boss_room:
             count = min(MAX_ENEMIES, 2 + (self.chapter - 1))
+            if self.difficulty() == "gentle":
+                count = max(1, count - 1)
         else:
             count = 1 + self._rng.randint(0, min(2, self.depth - 1 + self.chapter - 1))
             if script_room >= 6 and self._rng.randint(1, 100) <= 35:
                 count += 1
             if elite_room:
+                count += 1
+            diff = self.difficulty()
+            if diff == "gentle":
+                count = max(1, count - 1)
+            elif diff == "elite" and script_room >= 4:
                 count += 1
             count = min(MAX_ENEMIES, count)
         self.extra_enemies = []
@@ -1530,8 +1590,11 @@ class GameState:
             secret = self._claim_secret().strip()
             if secret:
                 prefix += secret + " "
-            self.rooms_completed += 1
-            if self.rooms_completed % 10 == 0:
+            extra_trader = (self.encounter == "trader" and self.current_script_index == -1
+                            and self.rooms_completed > 0 and self.rooms_completed % 10 == 0)
+            if not extra_trader:
+                self.rooms_completed += 1
+            if not extra_trader and self.rooms_completed % 10 == 0:
                 # Passage cleared: boss down, next depth, reward, trader.
                 self.chapter += 1
                 self.depth += 1
@@ -1601,7 +1664,9 @@ class GameState:
 
     def companion_heal_spell(self):
         target = self.heal_target()
-        if target is None:
+        if self.companion_hp <= 0 or self.brumo_down > 0:
+            msg = "Brumo is down and cannot heal."
+        elif target is None:
             msg = "Brumo: Alle unverletzt, Spetzl. Ich spare Mana und Zauber."
         elif self.heal_cooldown > 0:
             msg = f"Brumo: Heilzauber lädt noch ({self.heal_cooldown} Züge). Halte durch!"

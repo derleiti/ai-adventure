@@ -10,6 +10,8 @@ enters the phone workspace or the compute runtime.
 """
 import json
 import socket
+import subprocess
+import hashlib
 import sys
 from pathlib import Path
 
@@ -28,6 +30,8 @@ FILES = [
     "core/engine.py", "core/dungeon.py", "tests/test_engine.py",
     "docs/BRAINSTORM.md", "docs/DUNGEON_SCHEMA.md",
     "tools/phone_pipeline.py",
+    "tests/CombatIntegrityTest.java",
+    "tools/test_java.sh",
     ".github/workflows/build-apk.yml",
 ]
 
@@ -53,6 +57,9 @@ def call(name, arguments):
 
 
 def main():
+    tracked = set(subprocess.check_output(["git", "ls-files"], cwd=SRC, text=True).splitlines())
+    if tracked != set(FILES):
+        raise RuntimeError(f"Sync manifest differs: missing={tracked-set(FILES)}, extra={set(FILES)-tracked}")
     print("== workspace_info")
     print(json.dumps(call("workspace_info", {}), ensure_ascii=False)[:800])
 
@@ -62,12 +69,17 @@ def main():
     print("== writing source into phone workspace ai-adventure/")
     for rel in FILES:
         content = (SRC / rel).read_text(encoding="utf-8")
-        call("file_edit", {
+        result = call("file_edit", {
             "path": f"ai-adventure/{rel}",
             "operation": "write",
             "content": content,
         })
-        print("  wrote", rel, len(content), "chars")
+        if result.get("ok") is False:
+            raise RuntimeError(f"Write failed: {rel}")
+        read = call("file_read", {"path": f"ai-adventure/{rel}"})
+        if read.get("text", "").rstrip("\n") != content.rstrip("\n"):
+            raise RuntimeError(f"Read-back mismatch: {rel}")
+        print("  verified", rel, hashlib.sha256(content.encode()).hexdigest()[:12])
 
     print("== verify: code_grep companionTurn")
     print(json.dumps(call("code_grep", {
@@ -77,14 +89,16 @@ def main():
     print("== compute_execute: core tests in mirrored workspace")
     out = call("aihelper_compute_execute", {
         "command": (
-            "cd ~/workspace/ai-adventure 2>/dev/null || cd ai-adventure; pwd; ls; "
+            "set -e; cd ~/workspace/ai-adventure; pwd; "
             "PYTHONDONTWRITEBYTECODE=1 python3 -c \"import sys; sys.path.insert(0,'tests'); sys.path.insert(0,'core'); "
             "import test_engine; names=sorted(n for n in dir(test_engine) if n.startswith('test_')); "
-            "[getattr(test_engine,n)() for n in names]; print(len(names),'tests PASS')\"; find . -name __pycache__ -type d -exec rm -rf {} + 2>/dev/null; true"
+            "[getattr(test_engine,n)() for n in names]; print(len(names),'tests PASS')\""
         ),
         "timeout": 120,
     })
     print(json.dumps(out, ensure_ascii=False)[:1500])
+    if out.get("exit_code") != 0:
+        raise RuntimeError("Phone sandbox tests failed")
 
     print("== compute_execute: git state of phone workspace copy")
     out = call("aihelper_compute_execute", {
