@@ -2,6 +2,8 @@ package me.ailinux.adventure;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Random;
 
 import org.json.JSONArray;
@@ -67,6 +69,74 @@ public class GameState {
         {"Glück", "Manafluss", "Vampir"}
     };
 
+
+    // Unified skill system: attack/defend/negotiate/potions are skills like
+    // any other. Learnable skills drop as Fertigkeitsrollen from enemies;
+    // duplicate scrolls raise the skill level.
+    public static final String[] SKILL_IDS = {
+        "angriff", "verteidigen", "verhandeln", "brumo_heil", "heiltrank", "manatrank",
+        "wirbelwind", "feuerball", "eislanze", "schattenschritt", "blutrausch",
+        "donnerfaust", "giftpfeil", "honigregen", "schildwall", "steinhaut",
+        "flammenklinge", "baerensegen"
+    };
+    public static final String[] SKILL_NAMES = {
+        "Angriff", "Verteidigen", "Verhandeln", "Brumo: Heilzauber", "Heiltrank", "Manatrank",
+        "Wirbelwind", "Feuerball", "Eislanze", "Schattenschritt", "Blutrausch",
+        "Donnerfaust", "Giftpfeil", "Honigregen", "Schildwall", "Steinhaut",
+        "Flammenklinge", "Bärensegen"
+    };
+    public static final String[] SKILL_ICONS = {
+        "⚔", "🛡", "🤝", "🐻", "🧪", "🔮",
+        "🌪", "🔥", "❄", "🌑", "🩸", "⚡", "☠", "🍯", "🧱", "🪨", "🗡", "✨"
+    };
+    public static final int[] SKILL_MANA = {0,0,0,0,0,0, 3,4,3,3,0,4,2,4,2,3,3,5};
+    public static final int[] SKILL_CD = {0,0,0,0,0,0, 3,2,3,4,4,4,3,4,4,5,5,6};
+    public static final String[] SKILL_DESC = {
+        "Waffenangriff mit deiner ausgerüsteten Waffe.",
+        "Brumo stellt sich vor dich: nächster Treffer halber Schaden.",
+        "Charisma-Wurf: Frieden, Loot und Ruf – oder Wut.",
+        "Brumo heilt dich für 3 von seinem Mana.",
+        "Heilt 10-16 HP aus dem Inventar.",
+        "Füllt dein und Brumos Mana.",
+        "Zwei schnelle Hiebe mit Waffenschaden.",
+        "Magie gegen RK-2, 6-14 Schaden plus Ebene.",
+        "Schaden und Gegner macht nächsten Zug -3 Schaden.",
+        "Garantierter Treffer aus dem Schatten, kritisch.",
+        "Opfere 5 HP für einen gewaltigen Hieb.",
+        "Schaden und Chance, den Gegner zu betäuben.",
+        "Treffer plus Gift: Schaden über 3 Züge.",
+        "Heilt dich und Brumo.",
+        "Blocken plus kleine Heilung.",
+        "+3 RK für 3 Züge.",
+        "Waffe brennt: +4 Schaden für 3 Züge.",
+        "Brumos Segen: Heilung, Mana und Mana voll."
+    };
+    public static int skillIndex(String id) {
+        for (int i = 0; i < SKILL_IDS.length; i++) if (SKILL_IDS[i].equals(id)) return i;
+        return -1;
+    }
+
+    private static final String[] CHAPTER_ENEMY_ADJ = {
+        "Asche", "Frost", "Schatten", "Dornen", "Blut", "Nebel",
+        "Sturm", "Gift", "Knochen", "Glut", "Eis", "Wurzel"
+    };
+    private static final String[] CHAPTER_LOOT_PREFIX = {
+        "Aschen", "Frost", "Schatten", "Dornen", "Blut", "Nebel",
+        "Sturm", "Gift", "Knochen", "Glut", "Eis", "Wurzel"
+    };
+    private static final String[] CHAPTER_ARTIFACTS = {
+        "Honigkrone", "Sternensplitter", "Bärenherz", "Tiefenschlüssel",
+        "Mondkelch", "Seelenlaterne", "Weltensamen", "Glutring"
+    };
+    private static final String[] CHAPTER_PLACES = {
+        "vergessenen Thron", "singenden Abgrund", "stillen Garten",
+        "brennenden Bibliothek", "gefrorenen See", "Wurzelherz"
+    };
+    private static final String[] CHAPTER_TITLES = {
+        "Das Erwachen", "Die Prüfung", "Der Abstieg", "Das Flüstern",
+        "Die Jagd", "Das Opfer", "Die Rückkehr", "Der Sturm"
+    };
+
     public final long seed;
     private Random rng;
     public int room = 0;
@@ -97,6 +167,21 @@ public class GameState {
     public String encounter = "combat"; // combat|crossroads|trader|shrine|wanderer
     public String npcName = "";
     public boolean encounterResolved = false;
+    public final List<String> skills = new ArrayList<>();
+    public final Map<String, Integer> skillLevels = new HashMap<>();
+    public final Map<String, Integer> skillCooldowns = new HashMap<>();
+    public int enemyPoisonTurns = 0;
+    public boolean enemyStunned = false;
+    public boolean enemySlowed = false;
+    public int stoneSkinTurns = 0;
+    public int flameBladeTurns = 0;
+    public int roomsCompleted = 0;
+    public int chapter = 1;
+    public String chapterTitle = "Kapitel 1: Das Erwachen";
+    public String chapterGoal = "Finde: Honigkrone beim vergessenen Thron.";
+    public String chapterEnemyAdj = "";
+    public String chapterLootPrefix = "";
+    public String enemyDisplayName = "Goblin";
     public String weaponItem = "Rostiges Schwert|weapon|gewöhnlich|0||2";
     public String armorItem = "Stoffrüstung|armor|gewöhnlich|0||2";
     public String amuletItem = "";
@@ -108,11 +193,29 @@ public class GameState {
         this.seed = seed;
         this.rng = new Random(seed);
         inventory.add("Heiltrank");
+        for (int i = 0; i < 6; i++) skills.add(SKILL_IDS[i]);
         log.add("Ebene 1: " + theme() + ". " + THEME_TEXTS[0] + " " + ROOM_TEXTS[0]
             + " Ein Goblin tritt aus dem Schatten. HP: " + enemyHp);
     }
 
     public String theme() { return THEMES[(depth - 1) % THEMES.length]; }
+
+    /** Gamemaster expands loot/enemy/story tables every 10 completed rooms. */
+    public String generateChapter() {
+        Random r = new Random(seed + chapter * 10007L);
+        chapterEnemyAdj = CHAPTER_ENEMY_ADJ[r.nextInt(CHAPTER_ENEMY_ADJ.length)];
+        chapterLootPrefix = CHAPTER_LOOT_PREFIX[r.nextInt(CHAPTER_LOOT_PREFIX.length)];
+        String artifact = CHAPTER_ARTIFACTS[r.nextInt(CHAPTER_ARTIFACTS.length)];
+        String place = CHAPTER_PLACES[r.nextInt(CHAPTER_PLACES.length)];
+        chapterTitle = "Kapitel " + chapter + ": "
+            + CHAPTER_TITLES[r.nextInt(CHAPTER_TITLES.length)];
+        chapterGoal = "Finde: " + artifact + " beim " + place + ".";
+        return "Spielmeister: " + chapterTitle + ". " + chapterGoal
+            + " Neue Gegner-Tabelle: " + chapterEnemyAdj + "-Kreaturen streifen umher."
+            + " Neue Loot-Tabelle: " + chapterLootPrefix
+            + "-Ausrüstung und Fertigkeitsrollen."
+            + " Die Umgebung verändert sich sichtbar.";
+    }
     public int rollD20() { return rng.nextInt(20) + 1; }
 
     // --- item encoding helpers ---
@@ -150,7 +253,9 @@ public class GameState {
     // --- derived stats: equipment is real, not decoration ---
     public int weaponPower() { return itemPower(weaponItem); }
     public int armorPower() { return itemPower(armorItem); }
-    public int playerAc() { return 11 + Math.min(6, armorPower()); }
+    public int playerAc() {
+        return 11 + Math.min(6, armorPower()) + (stoneSkinTurns > 0 ? 3 : 0);
+    }
 
     public int enemyBaseAc() {
         if ("Skelett".equals(enemyName) || "Ork".equals(enemyName)
@@ -215,6 +320,198 @@ public class GameState {
             + names[1] + " " + rolls[1] + " · " + names[2] + " " + rolls[2];
     }
 
+
+    private void beginTurn() {
+        turn++;
+        healCooldown = Math.max(0, healCooldown - 1);
+        for (String id : new ArrayList<>(skillCooldowns.keySet()))
+            skillCooldowns.put(id, Math.max(0, skillCooldowns.get(id) - 1));
+        int regen = hasSpecial("Manafluss") ? 2 : 1;
+        playerMana = Math.min(playerMaxMana, playerMana + regen);
+        companionMana = Math.min(companionMaxMana, companionMana + regen);
+    }
+
+    public int skillLevel(String id) {
+        Integer lvl = skillLevels.get(id);
+        return lvl == null ? 1 : lvl;
+    }
+    public int skillCooldown(String id) {
+        Integer cd = skillCooldowns.get(id);
+        return cd == null ? 0 : cd;
+    }
+
+    public String skillsText() {
+        StringBuilder sb = new StringBuilder("Fertigkeiten: ");
+        for (int i = 0; i < skills.size(); i++) {
+            String id = skills.get(i);
+            int idx = skillIndex(id);
+            if (i > 0) sb.append(", ");
+            sb.append(SKILL_ICONS[idx]).append(" ").append(SKILL_NAMES[idx])
+                .append(" Lv").append(skillLevel(id))
+                .append(" (").append(SKILL_MANA[idx]).append(" Mana");
+            if (skillCooldown(id) > 0) sb.append(", lädt ").append(skillCooldown(id));
+            sb.append(")");
+        }
+        StringBuilder scrolls = new StringBuilder();
+        for (String item : inventory)
+            if (item.startsWith("Fertigkeitsrolle:")) {
+                if (scrolls.length() > 0) scrolls.append(", ");
+                scrolls.append(item);
+            }
+        if (scrolls.length() > 0)
+            sb.append(". Rollen im Inventar: ").append(scrolls)
+                .append(" – 'Rolle lernen' zum Lernen.");
+        return sb.append(".").toString();
+    }
+
+    public String learnScroll() {
+        for (String item : new ArrayList<>(inventory)) {
+            if (item.startsWith("Fertigkeitsrolle:")) {
+                String name = item.substring("Fertigkeitsrolle:".length()).trim();
+                String id = null;
+                for (int i = 0; i < SKILL_IDS.length; i++)
+                    if (SKILL_NAMES[i].equals(name)) id = SKILL_IDS[i];
+                inventory.remove(item);
+                if (id == null) return "Brumo: Die Rolle '" + name + "' ist unleserlich.";
+                int idx = skillIndex(id);
+                if (skills.contains(id)) {
+                    skillLevels.put(id, skillLevel(id) + 1);
+                    return "📜 Rolle gelesen: " + SKILL_ICONS[idx] + " " + name
+                        + " steigt auf Level " + skillLevels.get(id) + ". Stärker als zuvor!";
+                }
+                skills.add(id);
+                skillLevels.put(id, 1);
+                return "📜 Neue Fertigkeit gelernt: " + SKILL_ICONS[idx] + " " + name
+                    + "! " + SKILL_DESC[idx] + " Sie liegt jetzt in deiner Skill-Leiste.";
+            }
+        }
+        return "Brumo: Keine Fertigkeitsrolle im Inventar. Gegner droppen sie, Spetzl.";
+    }
+
+    private int[] skillHit(String id, int acMod, int dmgLo, int dmgHi) {
+        int roll = rollD20();
+        int ac = enemyAc() + acMod;
+        int dmg = 0;
+        if (roll >= ac) {
+            dmg = dmgLo + rng.nextInt(dmgHi - dmgLo + 1) + (skillLevel(id) - 1) * 2;
+            if (flameBladeTurns > 0) dmg += 4;
+            enemyHp = Math.max(0, enemyHp - dmg);
+        }
+        return new int[]{roll, ac, dmg};
+    }
+
+    /** Unified entry: every action is a skill with mana/cooldown/level. */
+    public String useSkill(String id) {
+        int idx = skillIndex(id);
+        if (idx < 0) return "Brumo: Diese Fertigkeit gibt es nicht.";
+        if (!skills.contains(id))
+            return "Brumo: " + SKILL_NAMES[idx] + " kennst du noch nicht. "
+                + "Finde eine Fertigkeitsrolle bei Gegnern.";
+        if (finished) return "Das Abenteuer ist beendet. Starte einen neuen Durchlauf.";
+        if (skillCooldown(id) > 0)
+            return SKILL_ICONS[idx] + " " + SKILL_NAMES[idx]
+                + " lädt noch (" + skillCooldown(id) + " Züge).";
+        if (SKILL_MANA[idx] > playerMana)
+            return "Brumo: Nicht genug Mana für " + SKILL_NAMES[idx]
+                + " (" + playerMana + "/" + SKILL_MANA[idx] + "). Manatrank oder warten.";
+        boolean combatOnly = !id.equals("heiltrank") && !id.equals("manatrank")
+            && !id.equals("brumo_heil") && !id.equals("honigregen")
+            && !id.equals("baerensegen") && !id.equals("verteidigen");
+        if (combatOnly && !"combat".equals(encounter))
+            return "Brumo: Kein Kampf hier, Spetzl. Die Fertigkeit wartet auf Gegner.";
+        if (id.equals("angriff")) return playerAttack();
+        if (id.equals("verhandeln")) return negotiate();
+        if (id.equals("brumo_heil")) return companionHealSpell();
+        if (id.equals("heiltrank")) return usePotion();
+        if (id.equals("manatrank")) return useManaPotion();
+        beginTurn();
+        playerMana -= SKILL_MANA[idx];
+        if (SKILL_CD[idx] > 0) skillCooldowns.put(id, SKILL_CD[idx]);
+        int wp = weaponPower();
+        int lvl = skillLevel(id);
+        int[] hit;
+        switch (id) {
+            case "verteidigen":
+                guarding = true;
+                return "🛡 Verteidigen: Brumo stellt sich vor dich. Nächster Treffer halber Schaden.";
+            case "wirbelwind": {
+                int total = skillHit(id, 1, 2 + wp, 7 + wp)[2]
+                    + skillHit(id, 1, 2 + wp, 7 + wp)[2];
+                return "🌪 Wirbelwind Lv" + lvl + ": zwei Hiebe für insgesamt "
+                    + total + ". Gegner HP: " + enemyHp;
+            }
+            case "feuerball":
+                hit = skillHit(id, -2, 6 + depth, 14 + depth);
+                return "🔥 Feuerball Lv" + lvl + ": Wurf " + hit[0] + " gegen RK " + hit[1]
+                    + (hit[2] > 0 ? ", Treffer für " + hit[2] + ". Gegner HP: " + enemyHp
+                                  : ", verfehlt.");
+            case "eislanze":
+                hit = skillHit(id, 0, 4, 10);
+                if (hit[2] > 0) enemySlowed = true;
+                return "❄ Eislanze Lv" + lvl + ": Wurf " + hit[0] + " gegen RK " + hit[1]
+                    + (hit[2] > 0 ? ", " + hit[2] + " Schaden und Gegner verlangsamt. HP: " + enemyHp
+                                  : ", verfehlt.");
+            case "schattenschritt": {
+                int dmg = 8 + rng.nextInt(7) + wp + (lvl - 1) * 2;
+                enemyHp = Math.max(0, enemyHp - dmg);
+                return "🌑 Schattenschritt Lv" + lvl
+                    + ": garantierter kritischer Treffer für " + dmg + ". Gegner HP: " + enemyHp;
+            }
+            case "blutrausch":
+                playerHp = Math.max(1, playerHp - 5);
+                hit = skillHit(id, 0, 10 + wp, 18 + wp);
+                return "🩸 Blutrausch Lv" + lvl + ": -5 HP, Wurf " + hit[0]
+                    + " gegen RK " + hit[1]
+                    + (hit[2] > 0 ? ", gewaltiger Hieb für " + hit[2] + ". Gegner HP: " + enemyHp
+                                  : ", verfehlt.");
+            case "donnerfaust": {
+                hit = skillHit(id, 0, 5, 11);
+                boolean stunned = hit[2] > 0 && rng.nextInt(100) + 1 <= 60;
+                if (stunned) enemyStunned = true;
+                return "⚡ Donnerfaust Lv" + lvl + ": Wurf " + hit[0] + " gegen RK " + hit[1]
+                    + (hit[2] > 0 ? ", " + hit[2] + " Schaden"
+                        + (stunned ? " und Gegner betäubt!" : ".") + " Gegner HP: " + enemyHp
+                                  : ", verfehlt.");
+            }
+            case "giftpfeil":
+                hit = skillHit(id, 0, 3, 7);
+                if (hit[2] > 0) enemyPoisonTurns = 3;
+                return "☠ Giftpfeil Lv" + lvl + ": Wurf " + hit[0] + " gegen RK " + hit[1]
+                    + (hit[2] > 0 ? ", " + hit[2] + " Schaden, Gift wirkt 3 Züge. Gegner HP: " + enemyHp
+                                  : ", verfehlt.");
+            case "honigregen": {
+                int heal = 8 + rng.nextInt(6) + (lvl - 1) * 2;
+                playerHp = Math.min(playerMaxHp, playerHp + heal);
+                companionHp = Math.min(companionMaxHp, companionHp + heal / 2);
+                return "🍯 Honigregen Lv" + lvl + ": +" + heal
+                    + " HP für dich, Brumo heilt mit. Deine HP: " + playerHp;
+            }
+            case "schildwall": {
+                guarding = true;
+                int heal = Math.min(4 + lvl, playerMaxHp - playerHp);
+                playerHp += heal;
+                return "🧱 Schildwall Lv" + lvl + ": Blocken aktiv, +" + heal + " HP.";
+            }
+            case "steinhaut":
+                stoneSkinTurns = 3;
+                return "🪨 Steinhaut Lv" + lvl + ": +3 RK für 3 Züge (jetzt RK " + playerAc() + ").";
+            case "flammenklinge":
+                flameBladeTurns = 3;
+                return "🗡 Flammenklinge Lv" + lvl + ": Waffe brennt, +4 Schaden für 3 Züge.";
+            case "baerensegen": {
+                int heal = 10 + rng.nextInt(7) + (lvl - 1) * 2;
+                playerHp = Math.min(playerMaxHp, playerHp + heal);
+                companionHp = Math.min(companionMaxHp, companionHp + heal);
+                playerMana = playerMaxMana;
+                companionMana = companionMaxMana;
+                return "✨ Bärensegen Lv" + lvl + ": Gruppe +" + heal
+                    + " HP, Mana voll. Brumo brummt zufrieden.";
+            }
+            default:
+                return "Brumo: Fertigkeit ohne Wirkung? Das melde ich als Bug.";
+        }
+    }
+
     public String playerAttack() {
         if (finished) return "Das Abenteuer ist beendet. Starte einen neuen Durchlauf.";
         if (!"combat".equals(encounter))
@@ -226,14 +523,11 @@ public class GameState {
             log.add("Du brichst den Frieden. Der Gegner ist wütend! Ruf -1.");
         }
         if (enemyHp <= 0) return "Der Gegner ist schon besiegt. Weiter geht es mit dem nächsten Raum.";
-        turn++;
-        healCooldown = Math.max(0, healCooldown - 1);
-        int regen = hasSpecial("Manafluss") ? 2 : 1;
-        playerMana = Math.min(playerMaxMana, playerMana + regen);
-        companionMana = Math.min(companionMaxMana, companionMana + regen);
+        beginTurn();
         int roll = rollD20();
         if (roll >= enemyAc()) {
-            int dmg = rng.nextInt(8) + 3 + weaponPower();
+            int dmg = rng.nextInt(8) + 3 + weaponPower()
+                + (flameBladeTurns > 0 ? 4 : 0);
             enemyHp = Math.max(0, enemyHp - dmg);
             String msg = "Du würfelst " + roll + " (gegen RK " + enemyAc()
                 + ") und triffst für " + dmg + ". Gegner HP: " + enemyHp;
@@ -262,6 +556,10 @@ public class GameState {
     public String enemyTurn() {
         if (finished) return "Das Abenteuer ist beendet.";
         if (enemyHp <= 0) return claimLoot();
+        if (enemyStunned) {
+            enemyStunned = false;
+            return enemyName + " ist betäubt und setzt aus." + statusTick();
+        }
         int atkBonus = Math.min(6, depth - 1);
         int roll = rollD20();
         if (roll + atkBonus >= playerAc()) {
@@ -269,6 +567,7 @@ public class GameState {
             int dmg = d[0] + enemyDmgBonus
                 + rng.nextInt(d[1] - d[0] + 1);
             if (enemyAngry) dmg += 2;
+            if (enemySlowed) { dmg = Math.max(1, dmg - 3); enemySlowed = false; }
             if (guarding) { dmg = Math.max(1, dmg / 2); guarding = false; }
             playerHp = Math.max(0, playerHp - dmg);
             String msg = enemyName + " würfelt " + roll + " (gegen deine RK "
@@ -282,10 +581,23 @@ public class GameState {
                 msg += " Du fällst. Brumo zieht dich heraus. Durchlauf beendet – "
                     + "neuer Durchlauf, neue Assets, neues Glück.";
             }
-            return msg;
+            return msg + statusTick();
         }
         return enemyName + " würfelt " + roll + " (gegen deine RK " + playerAc()
-            + ") und verfehlt dich.";
+            + ") und verfehlt dich." + statusTick();
+    }
+
+    private String statusTick() {
+        String notes = "";
+        if (enemyPoisonTurns > 0 && enemyHp > 0) {
+            enemyPoisonTurns--;
+            int poison = 3 + depth;
+            enemyHp = Math.max(0, enemyHp - poison);
+            notes += " Gift wirkt: -" + poison + " HP beim Gegner (HP " + enemyHp + ").";
+        }
+        if (stoneSkinTurns > 0) stoneSkinTurns--;
+        if (flameBladeTurns > 0) flameBladeTurns--;
+        return notes;
     }
 
     // --- loot: the gamemaster rolls, the state machine owns the result ---
@@ -295,7 +607,9 @@ public class GameState {
         int slot = rng.nextInt(3);
         int power = RARITY_POWER[rarity] + (depth - 1) / 2 + rng.nextInt(2);
         String special = rarity == 0 ? "" : SPECIALS[slot][rng.nextInt(3)];
-        String name = ITEM_PREFIX[rarity][rng.nextInt(4)] + "-"
+        String prefix = (!chapterLootPrefix.isEmpty() && rng.nextInt(100) + 1 <= 60)
+            ? chapterLootPrefix : ITEM_PREFIX[rarity][rng.nextInt(4)];
+        String name = prefix + "-"
             + ITEM_BASES[slot][rng.nextInt(ITEM_BASES[slot].length)] + " "
             + ITEM_SUFFIX[rng.nextInt(ITEM_SUFFIX.length)];
         int value = RARITY_VALUE[rarity] + power * 3;
@@ -345,6 +659,7 @@ public class GameState {
         int potionChance = "kill".equals(source) ? 35 : 20;
         if (rng.nextInt(100) + 1 <= potionChance) {
             inventory.add("Heiltrank");
+        for (int i = 0; i < 6; i++) skills.add(SKILL_IDS[i]);
             sb.append(" · +1 Heiltrank");
         }
         if (rng.nextInt(100) + 1 <= 15) {
@@ -355,6 +670,16 @@ public class GameState {
             : "kill".equals(source) ? 65 : 50;
         if (rng.nextInt(100) + 1 <= itemChance) {
             sb.append(" · ").append(addItem(rollItem(boss)));
+        }
+        int scrollChance = boss ? 100 : "chest".equals(source) ? 50
+            : "kill".equals(source) ? 30 : 15;
+        if (rng.nextInt(100) + 1 <= scrollChance) {
+            String skillId = SKILL_IDS[6 + rng.nextInt(SKILL_IDS.length - 6)];
+            String scroll = "Fertigkeitsrolle: " + SKILL_NAMES[skillIndex(skillId)];
+            inventory.add(scroll);
+            sb.append(" · 📜 ").append(scroll)
+                .append(skills.contains(skillId)
+                    ? " (Level steigt beim Lesen)" : " (neue Fertigkeit!)");
         }
         return sb.toString();
     }
@@ -416,7 +741,10 @@ public class GameState {
             if (bag.length() > 0) bag.append("; ");
             bag.append(itemText(item));
         }
-        return "Ebene " + depth + " (" + theme() + "), Gold " + gold + ", Ruf "
+        return chapterTitle + ". Ziel: " + chapterGoal
+            + " Räume abgeschlossen: " + roomsCompleted
+            + " (nächstes Kapitel in " + (10 - roomsCompleted % 10) + "). "
+            + skillsText() + " Ebene " + depth + " (" + theme() + "), Gold " + gold + ", Ruf "
             + reputation + ", Siege " + kills + ". Ausrüstung: Waffe "
             + itemText(weaponItem) + " | Rüstung " + itemText(armorItem)
             + " | Amulett " + itemText(amuletItem) + ". Inventar: " + inventory
@@ -475,7 +803,7 @@ public class GameState {
                 encounter = "combat";
                 spawnEnemy();
                 enemyMaxHp += 4; enemyHp = enemyMaxHp;
-                return "Links: " + enemyName + " (HP " + enemyHp
+                return "Links: " + enemyDisplayName + " (HP " + enemyHp
                     + ") versperrt den Weg. Kampf um besseren Loot!";
             }
             if (a.contains("rechts")) {
@@ -504,6 +832,15 @@ public class GameState {
             if (a.contains("verkauf")) return sellLoot();
             if (a.contains("heiltrank")) return buy(15, "Heiltrank");
             if (a.contains("manatrank")) return buy(12, "Manatrank");
+            if (a.contains("rolle") || a.contains("fertigkeit") || a.contains("skill")) {
+                if (gold < 80) return "Mira: \u201eFertigkeitsrolle kostet 80 Gold, du hast "
+                    + gold + ".\u201c";
+                gold -= 80;
+                String skillId = SKILL_IDS[6 + rng.nextInt(SKILL_IDS.length - 6)];
+                String scroll = "Fertigkeitsrolle: " + SKILL_NAMES[skillIndex(skillId)];
+                inventory.add(scroll);
+                return "Mira zieht eine Rolle hervor: 📜 " + scroll + ". Lies sie im Inventar.";
+            }
             if (a.contains("item") || a.contains("ausrüstung")) {
                 if (gold < 60) return "Mira: \u201e60 Gold fürs Item, du hast " + gold
                     + ". Loot verkaufen hilft.\u201c";
@@ -546,6 +883,7 @@ public class GameState {
                 int roll = rollD20() + luckBonus();
                 if (roll >= 12 && !inventory.contains("Heiltrank")) {
                     inventory.add("Heiltrank");
+        for (int i = 0; i < 6; i++) skills.add(SKILL_IDS[i]);
                     return "Jorin (Charisma " + roll + "): \u201eDu gefällst mir.\u201c "
                         + "Er schenkt dir einen Heiltrank und warnt: Der Boss hasst "
                         + "Verhandlungen, wenn er noch stark ist.";
@@ -565,6 +903,12 @@ public class GameState {
         enemyHp = enemyMaxHp;
         enemyAcBonus = Math.min(4, (depth - 1) / 2);
         enemyDmgBonus = Math.min(5, depth - 1);
+        enemyDisplayName = (chapter > 1 && !chapterEnemyAdj.isEmpty())
+            ? chapterEnemyAdj + "-" + enemyName : enemyName;
+        if (chapter > 1) {
+            enemyMaxHp += (chapter - 1) * 3;
+            enemyHp = enemyMaxHp;
+        }
         enemyNeutral = false;
         enemyAngry = false;
         lootClaimed = false;
@@ -578,6 +922,12 @@ public class GameState {
             return "Brumo: Erst hier entscheiden oder den Dialog beenden, dann weiter.";
         String prefix = "";
         if (enemyHp <= 0 && !lootClaimed) prefix = claimLoot() + " ";
+        roomsCompleted++;
+        if (roomsCompleted % 10 == 0) {
+            chapter++;
+            prefix += generateChapter() + " ";
+            prefix += "Kapitel-Belohnung: " + rollLoot("chest", true) + " ";
+        }
         if (room >= ROOM_NAMES.length - 1) {
             // Endless: throne room cleared -> next Ebene, new assets.
             depth++;
@@ -594,7 +944,7 @@ public class GameState {
                 + " Du heilst " + heal + " HP, Brumo ist wieder fit. "
                 + "Neue Gegner, neuer Loot. " + ROOM_NAMES[0] + ": "
                 + ("combat".equals(encounter)
-                    ? "Gegner " + enemyName + " HP " + enemyHp + "."
+                    ? "Gegner " + enemyDisplayName + " HP " + enemyHp + "."
                     : encounterText());
         }
         room++;
@@ -602,7 +952,7 @@ public class GameState {
         String msg = prefix + "Ebene " + depth + ", Raum " + (room + 1) + ": "
             + ROOM_NAMES[room] + ". " + ROOM_TEXTS[room] + " "
             + ("combat".equals(encounter)
-                ? "Gegner: " + enemyName + " HP " + enemyHp
+                ? "Gegner: " + enemyDisplayName + " HP " + enemyHp
                 : encounterText());
         if (room == 3 && inventory.remove("Knochenschlüssel")) {
             msg += " Der Knochenschlüssel passt! Geheime Truhe: " + rollLoot("chest", true);
@@ -632,6 +982,18 @@ public class GameState {
     /** Returns null for free speech: provider/LLM narrates, no state change. */
     public String parseCommand(String text) {
         String t = text.toLowerCase();
+        if (t.contains("rolle") && (t.contains("lern") || t.contains("les")
+                || t.contains("öffne") || t.contains("benutz")))
+            return learnScroll();
+        if (t.contains("fertigkeiten") || t.contains("skills") || t.contains("fähigkeiten"))
+            return "Brumo: " + skillsText();
+        for (String id : new ArrayList<>(skills)) {
+            if (t.contains(SKILL_NAMES[skillIndex(id)].toLowerCase())
+                    && !id.equals("angriff") && !id.equals("verteidigen")
+                    && !id.equals("verhandeln") && !id.equals("heiltrank")
+                    && !id.equals("manatrank"))
+                return useSkill(id);
+        }
         if (!"combat".equals(encounter) && (t.contains("links") || t.contains("rechts")
                 || t.contains("geradeaus") || t.contains("kauf") || t.contains("beten")
                 || t.contains("opfern") || t.contains("dialog beenden")
@@ -760,6 +1122,25 @@ public class GameState {
             o.put("armorItem", armorItem);
             o.put("amuletItem", amuletItem);
             o.put("finished", finished);
+            o.put("skills", new JSONArray(skills));
+            JSONObject levels = new JSONObject();
+            for (Map.Entry<String, Integer> e : skillLevels.entrySet())
+                levels.put(e.getKey(), e.getValue());
+            o.put("skillLevels", levels);
+            JSONObject cooldowns = new JSONObject();
+            for (Map.Entry<String, Integer> e : skillCooldowns.entrySet())
+                cooldowns.put(e.getKey(), e.getValue());
+            o.put("skillCooldowns", cooldowns);
+            o.put("roomsCompleted", roomsCompleted);
+            o.put("chapter", chapter);
+            o.put("chapterTitle", chapterTitle);
+            o.put("chapterGoal", chapterGoal);
+            o.put("chapterEnemyAdj", chapterEnemyAdj);
+            o.put("chapterLootPrefix", chapterLootPrefix);
+            o.put("enemyDisplayName", enemyDisplayName);
+            o.put("enemyPoisonTurns", enemyPoisonTurns);
+            o.put("stoneSkinTurns", stoneSkinTurns);
+            o.put("flameBladeTurns", flameBladeTurns);
             o.put("inventory", new JSONArray(inventory));
             o.put("items", new JSONArray(items));
             o.put("log", new JSONArray(log));
@@ -802,6 +1183,37 @@ public class GameState {
             g.armorItem = o.optString("armorItem", g.armorItem);
             g.amuletItem = o.optString("amuletItem", "");
             g.finished = o.optBoolean("finished", false);
+            JSONArray sk = o.optJSONArray("skills");
+            if (sk != null && sk.length() > 0) {
+                g.skills.clear();
+                for (int i = 0; i < sk.length(); i++) g.skills.add(sk.optString(i));
+            }
+            JSONObject levels = o.optJSONObject("skillLevels");
+            if (levels != null) {
+                java.util.Iterator<String> keys = levels.keys();
+                while (keys.hasNext()) {
+                    String k = keys.next();
+                    g.skillLevels.put(k, levels.optInt(k, 1));
+                }
+            }
+            JSONObject cooldowns = o.optJSONObject("skillCooldowns");
+            if (cooldowns != null) {
+                java.util.Iterator<String> keys = cooldowns.keys();
+                while (keys.hasNext()) {
+                    String k = keys.next();
+                    g.skillCooldowns.put(k, cooldowns.optInt(k, 0));
+                }
+            }
+            g.roomsCompleted = o.optInt("roomsCompleted", 0);
+            g.chapter = o.optInt("chapter", 1);
+            g.chapterTitle = o.optString("chapterTitle", g.chapterTitle);
+            g.chapterGoal = o.optString("chapterGoal", g.chapterGoal);
+            g.chapterEnemyAdj = o.optString("chapterEnemyAdj", "");
+            g.chapterLootPrefix = o.optString("chapterLootPrefix", "");
+            g.enemyDisplayName = o.optString("enemyDisplayName", g.enemyName);
+            g.enemyPoisonTurns = o.optInt("enemyPoisonTurns", 0);
+            g.stoneSkinTurns = o.optInt("stoneSkinTurns", 0);
+            g.flameBladeTurns = o.optInt("flameBladeTurns", 0);
             g.inventory.clear();
             JSONArray inv = o.optJSONArray("inventory");
             if (inv != null) for (int i = 0; i < inv.length(); i++) g.inventory.add(inv.optString(i));

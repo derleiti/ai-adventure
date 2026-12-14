@@ -22,6 +22,7 @@ def test_endless_next_ebene_after_throne_room():
     g = GameState(1)
     for _ in range(5):
         g.enemy_hp = 0
+        g.encounter_resolved = True
         g.next_room()
     # Endless: throne room cleared opens Ebene 2 with new assets, not game over.
     assert not g.finished and g.depth == 2 and g.room == 0
@@ -220,3 +221,88 @@ def test_addressee_npc():
     assert GameState.addressee("Mira, was kostet das?", "Goblin", "Mira") == "Mira"
     assert GameState.addressee("Brumo, was meinst du?", "Goblin", "Mira") == "Brumo"
     assert GameState.addressee("Hallo zusammen", "Goblin", "Jorin") == "Jorin"
+
+
+def test_learn_skill_from_scroll_and_use():
+    g = GameState(41)
+    g.inventory.append("Fertigkeitsrolle: Feuerball")
+    msg = g.learn_scroll()
+    assert "feuerball" in g.skills and "Feuerball" in msg
+    g.player_mana = 8
+    mana = g.player_mana
+    msg = g.use_skill("feuerball")
+    assert "Feuerball" in msg and g.player_mana == mana - 4 + 1  # regen then cost
+    assert g.skill_cooldowns["feuerball"] == 2
+    assert "lädt noch" in g.use_skill("feuerball")
+
+
+def test_duplicate_scroll_levels_up():
+    g = GameState(42)
+    g.inventory.append("Fertigkeitsrolle: Wirbelwind"); g.learn_scroll()
+    g.inventory.append("Fertigkeitsrolle: Wirbelwind")
+    msg = g.learn_scroll()
+    assert g.skill_level("wirbelwind") == 2 and "Level 2" in msg
+
+
+def test_unknown_skill_and_mana_gate():
+    g = GameState(43)
+    assert "noch nicht" in g.use_skill("feuerball")
+    g.skills.append("feuerball"); g.player_mana = 1
+    assert "Nicht genug Mana" in g.use_skill("feuerball")
+
+
+def test_boss_always_drops_scroll():
+    g = GameState(44); g.room = 4; g.enemy_hp = 0
+    g.enemy_turn()
+    assert any(i.startswith("Fertigkeitsrolle:") for i in g.inventory)
+
+
+def test_poison_and_stun_status():
+    g = GameState(45)
+    g.skills.append("giftpfeil")
+    for _ in range(20):
+        g.skill_cooldowns.clear(); g.player_mana = 10; g.enemy_hp = 50
+        g.use_skill("giftpfeil")
+        if g.enemy_poison_turns:
+            break
+    assert g.enemy_poison_turns == 3
+    hp = g.enemy_hp
+    g.enemy_turn()
+    assert g.enemy_hp < hp  # poison ticked (enemy may also have attacked)
+    g.enemy_stunned = True; g.enemy_poison_turns = 0
+    assert "betäubt" in g.enemy_turn()
+
+
+def test_skill_save_load():
+    g = GameState(46)
+    g.inventory.append("Fertigkeitsrolle: Eislanze"); g.learn_scroll()
+    h = GameState.load_json(g.save_json())
+    assert "eislanze" in h.skills and h.skill_level("eislanze") == 1
+
+
+def test_chapter_every_10_rooms_expands_tables():
+    g = GameState(51)
+    for _ in range(10):
+        g.enemy_hp = 0
+        g.encounter_resolved = True
+        g.next_room()
+    assert g.rooms_completed == 10 and g.chapter == 2
+    assert g.chapter_enemy_adj and g.chapter_loot_prefix
+    assert g.chapter_title.startswith("Kapitel 2")
+    assert g.chapter_goal
+    # chapter reward scroll guaranteed (boss chest)
+    assert any(i.startswith("Fertigkeitsrolle:") for i in g.inventory)
+
+
+def test_chapter_enemy_variant_and_loot_affix():
+    g = GameState(52)
+    g.chapter = 2
+    g._generate_chapter()
+    g.room = 0
+    g._spawn_enemy()
+    assert g.enemy_display_name.startswith(g.chapter_enemy_adj + "-")
+    from engine import roll_item
+    import random
+    names = [roll_item(random.Random(s), 2, chapter_prefix=g.chapter_loot_prefix)["name"]
+             for s in range(20)]
+    assert any(n.startswith(g.chapter_loot_prefix + "-") for n in names)

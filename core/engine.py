@@ -36,6 +36,19 @@ THEMES = [
     ("Schatten-Festung", "Fackeln brennen blau, Schatten bewegen sich falsch."),
 ]
 
+# Every 10 completed rooms the gamemaster expands and re-rolls the tables:
+# new enemy variants, new loot affixes, a new story chapter, new scenery.
+CHAPTER_ENEMY_ADJ = ["Asche", "Frost", "Schatten", "Dornen", "Blut", "Nebel",
+                     "Sturm", "Gift", "Knochen", "Glut", "Eis", "Wurzel"]
+CHAPTER_LOOT_PREFIX = ["Aschen", "Frost", "Schatten", "Dornen", "Blut", "Nebel",
+                       "Sturm", "Gift", "Knochen", "Glut", "Eis", "Wurzel"]
+CHAPTER_ARTIFACTS = ["Honigkrone", "Sternensplitter", "Bärenherz", "Tiefenschlüssel",
+                     "Mondkelch", "Seelenlaterne", "Weltensamen", "Glutring"]
+CHAPTER_PLACES = ["vergessenen Thron", "singenden Abgrund", "stillen Garten",
+                  "brennenden Bibliothek", "gefrorenen See", "Wurzelherz"]
+CHAPTER_TITLES = ["Das Erwachen", "Die Prüfung", "Der Abstieg", "Das Flüstern",
+                  "Die Jagd", "Das Opfer", "Die Rückkehr", "Der Sturm"]
+
 RARITIES = ["gewöhnlich", "selten", "episch", "legendär"]
 RARITY_POWER = {"gewöhnlich": 1, "selten": 2, "episch": 4, "legendär": 6}
 RARITY_VALUE = {"gewöhnlich": 8, "selten": 25, "episch": 80, "legendär": 220}
@@ -67,8 +80,53 @@ SPECIAL_TEXT = {
     "": "keine Spezial-Eigenschaft",
 }
 
+# Unified skill system: attack/defend/negotiate/potions are skills like any
+# other. Learnable skills drop as Fertigkeitsrollen (skill scrolls) from
+# enemies; duplicate scrolls raise the skill level instead of being wasted.
+SKILLS = {
+    "angriff": {"name": "Angriff", "icon": "⚔", "mana": 0, "cd": 0,
+                "desc": "Waffenangriff mit deiner ausgerüsteten Waffe."},
+    "verteidigen": {"name": "Verteidigen", "icon": "🛡", "mana": 0, "cd": 0,
+                    "desc": "Brumo stellt sich vor dich: nächster Treffer halber Schaden."},
+    "verhandeln": {"name": "Verhandeln", "icon": "🤝", "mana": 0, "cd": 0,
+                   "desc": "Charisma-Wurf: Frieden, Loot und Ruf – oder Wut."},
+    "brumo_heil": {"name": "Brumo: Heilzauber", "icon": "🐻", "mana": 0, "cd": 0,
+                   "desc": "Brumo heilt dich für 3 von seinem Mana."},
+    "heiltrank": {"name": "Heiltrank", "icon": "🧪", "mana": 0, "cd": 0,
+                  "desc": "Heilt 10-16 HP aus dem Inventar."},
+    "manatrank": {"name": "Manatrank", "icon": "🔮", "mana": 0, "cd": 0,
+                  "desc": "Füllt dein und Brumos Mana."},
+    "wirbelwind": {"name": "Wirbelwind", "icon": "🌪", "mana": 3, "cd": 3,
+                   "desc": "Zwei schnelle Hiebe mit Waffenschaden."},
+    "feuerball": {"name": "Feuerball", "icon": "🔥", "mana": 4, "cd": 2,
+                  "desc": "Magie gegen RK-2, 6-14 Schaden plus Ebene."},
+    "eislanze": {"name": "Eislanze", "icon": "❄", "mana": 3, "cd": 3,
+                 "desc": "Schaden und Gegner macht nächsten Zug -3 Schaden."},
+    "schattenschritt": {"name": "Schattenschritt", "icon": "🌑", "mana": 3, "cd": 4,
+                        "desc": "Garantierter Treffer aus dem Schatten, kritisch."},
+    "blutrausch": {"name": "Blutrausch", "icon": "🩸", "mana": 0, "cd": 4,
+                   "desc": "Opfere 5 HP für einen gewaltigen Hieb."},
+    "donnerfaust": {"name": "Donnerfaust", "icon": "⚡", "mana": 4, "cd": 4,
+                    "desc": "Schaden und Chance, den Gegner zu betäuben."},
+    "giftpfeil": {"name": "Giftpfeil", "icon": "☠", "mana": 2, "cd": 3,
+                  "desc": "Treffer plus Gift: Schaden über 3 Züge."},
+    "honigregen": {"name": "Honigregen", "icon": "🍯", "mana": 4, "cd": 4,
+                   "desc": "Heilt dich und Brumo."},
+    "schildwall": {"name": "Schildwall", "icon": "🧱", "mana": 2, "cd": 4,
+                   "desc": "Blocken plus kleine Heilung."},
+    "steinhaut": {"name": "Steinhaut", "icon": "🪨", "mana": 3, "cd": 5,
+                  "desc": "+3 RK für 3 Züge."},
+    "flammenklinge": {"name": "Flammenklinge", "icon": "🗡", "mana": 3, "cd": 5,
+                      "desc": "Waffe brennt: +4 Schaden für 3 Züge."},
+    "baerensegen": {"name": "Bärensegen", "icon": "✨", "mana": 5, "cd": 6,
+                    "desc": "Brumos Segen: Heilung, Mana und Ruf-Schutz."},
+}
+STARTER_SKILLS = ["angriff", "verteidigen", "verhandeln", "brumo_heil",
+                  "heiltrank", "manatrank"]
+LEARNABLE_SKILLS = [k for k in SKILLS if k not in STARTER_SKILLS]
 
-def roll_item(rng, depth, boss=False):
+
+def roll_item(rng, depth, boss=False, chapter_prefix=""):
     """Gamemaster loot table: rarity, slot, stats and special, all diced."""
     roll = rng.randint(1, 100) + (depth - 1) * 3 + (30 if boss else 0)
     rarity = ("legendär" if roll > 97 else "episch" if roll > 85
@@ -76,8 +134,9 @@ def roll_item(rng, depth, boss=False):
     slot = rng.choice(list(ITEM_BASES))
     power = RARITY_POWER[rarity] + (depth - 1) // 2 + rng.randint(0, 1)
     special = rng.choice(SPECIALS[slot]) if rarity != "gewöhnlich" else ""
-    name = (f"{rng.choice(ITEM_PREFIX[rarity])}-{rng.choice(ITEM_BASES[slot])} "
-            f"{rng.choice(ITEM_SUFFIX)}")
+    prefix = chapter_prefix if chapter_prefix and rng.randint(1, 100) <= 60 \
+        else rng.choice(ITEM_PREFIX[rarity])
+    name = f"{prefix}-{rng.choice(ITEM_BASES[slot])} {rng.choice(ITEM_SUFFIX)}"
     return {"name": name, "slot": slot, "rarity": rarity, "power": power,
             "special": special, "value": RARITY_VALUE[rarity] + power * 3}
 
@@ -132,6 +191,21 @@ class GameState:
     encounter: str = "combat"   # combat|crossroads|trader|shrine|wanderer
     npc_name: str = ""
     encounter_resolved: bool = False
+    skills: list = field(default_factory=lambda: list(STARTER_SKILLS))
+    skill_levels: dict = field(default_factory=dict)
+    skill_cooldowns: dict = field(default_factory=dict)
+    enemy_poison_turns: int = 0
+    enemy_stunned: bool = False
+    enemy_slowed: bool = False
+    stone_skin_turns: int = 0
+    flame_blade_turns: int = 0
+    rooms_completed: int = 0
+    chapter: int = 1
+    chapter_title: str = "Kapitel 1: Das Erwachen"
+    chapter_goal: str = "Finde: Honigkrone beim vergessenen Thron."
+    chapter_enemy_adj: str = ""
+    chapter_loot_prefix: str = ""
+    enemy_display_name: str = "Goblin"
 
     def __post_init__(self):
         self._rng = random.Random(self.seed)
@@ -144,6 +218,20 @@ class GameState:
 
     def roll_d20(self): return self._rng.randint(1, 20)
 
+    def _generate_chapter(self):
+        """Gamemaster expands loot/enemy/story tables every 10 rooms."""
+        rng = random.Random(self.seed + self.chapter * 10007)
+        self.chapter_enemy_adj = rng.choice(CHAPTER_ENEMY_ADJ)
+        self.chapter_loot_prefix = rng.choice(CHAPTER_LOOT_PREFIX)
+        artifact = rng.choice(CHAPTER_ARTIFACTS)
+        place = rng.choice(CHAPTER_PLACES)
+        self.chapter_title = f"Kapitel {self.chapter}: {rng.choice(CHAPTER_TITLES)}"
+        self.chapter_goal = f"Finde: {artifact} beim {place}."
+        return (f"Spielmeister: {self.chapter_title}. {self.chapter_goal} "
+                f"Neue Gegner-Tabelle: {self.chapter_enemy_adj}-Kreaturen streifen umher. "
+                f"Neue Loot-Tabelle: {self.chapter_loot_prefix}-Ausrüstung und "
+                f"Fertigkeitsrollen. Die Umgebung verändert sich sichtbar.")
+
     # --- derived stats: equipment is real, not decoration ---
     def weapon_power(self):
         return (self.equipment.get("weapon") or {}).get("power", 0)
@@ -152,7 +240,7 @@ class GameState:
         return (self.equipment.get("armor") or {}).get("power", 0)
 
     def player_ac(self):
-        return 11 + min(6, self.armor_power())
+        return 11 + min(6, self.armor_power()) + (3 if self.stone_skin_turns > 0 else 0)
 
     def enemy_ac(self):
         return ENEMY_TYPES[self.enemy_type]["ac"] + self.enemy_ac_bonus
@@ -198,13 +286,15 @@ class GameState:
                           "mana": self.companion_mana, "max_mana": self.companion_max_mana,
                           "mana_pct": self.percent(self.companion_mana, self.companion_max_mana),
                           "condition": self.condition(self.companion_hp, self.companion_max_hp)},
-            "enemy": {"name": enemy["name"], "hp": self.enemy_hp, "max_hp": self.enemy_max_hp,
+            "enemy": {"name": self.enemy_display_name, "hp": self.enemy_hp, "max_hp": self.enemy_max_hp,
                       "hp_pct": self.percent(self.enemy_hp, self.enemy_max_hp),
                       "ac": self.enemy_ac(),
                       "damage": (dmg[0] + self.enemy_dmg_bonus, dmg[1] + self.enemy_dmg_bonus),
                       "condition": self.condition(self.enemy_hp, self.enemy_max_hp)},
             "initiative": self.initiative(),
             "turn": self.turn, "depth": self.depth, "gold": self.gold,
+            "chapter": self.chapter, "rooms_completed": self.rooms_completed,
+            "chapter_title": self.chapter_title, "chapter_goal": self.chapter_goal,
         }
 
     def _attack(self, ac, dmg_range):
@@ -212,6 +302,175 @@ class GameState:
         if roll >= ac:
             return roll, self._rng.randint(*dmg_range)
         return roll, 0
+
+    def _begin_turn(self):
+        self.turn += 1
+        self.heal_cooldown = max(0, self.heal_cooldown - 1)
+        for skill_id in list(self.skill_cooldowns):
+            self.skill_cooldowns[skill_id] = max(0, self.skill_cooldowns[skill_id] - 1)
+        regen = 2 if self.has_special("Manafluss") else 1
+        self.player_mana = min(self.player_max_mana, self.player_mana + regen)
+        self.companion_mana = min(self.companion_max_mana, self.companion_mana + regen)
+
+    def skill_level(self, skill_id):
+        return self.skill_levels.get(skill_id, 1)
+
+    def skills_text(self):
+        parts = []
+        for skill_id in self.skills:
+            sk = SKILLS[skill_id]
+            cd = self.skill_cooldowns.get(skill_id, 0)
+            parts.append(f"{sk['icon']} {sk['name']} Lv{self.skill_level(skill_id)}"
+                         f" ({sk['mana']} Mana" + (f", lädt {cd}" if cd else "") + ")")
+        scrolls = [i for i in self.inventory if i.startswith("Fertigkeitsrolle:")]
+        return "Fertigkeiten: " + ", ".join(parts) + (
+            f". Rollen im Inventar: {scrolls} – 'Rolle lernen' zum Lernen." if scrolls else ".")
+
+    def learn_scroll(self):
+        for item in list(self.inventory):
+            if item.startswith("Fertigkeitsrolle:"):
+                name = item.split(":", 1)[1].strip()
+                skill_id = next((k for k, v in SKILLS.items() if v["name"] == name), None)
+                if skill_id is None:
+                    msg = f"Brumo: Die Rolle '{name}' ist unleserlich. Weg damit."
+                    self.inventory.remove(item)
+                    self.log.append(msg); return msg
+                self.inventory.remove(item)
+                if skill_id in self.skills:
+                    self.skill_levels[skill_id] = self.skill_level(skill_id) + 1
+                    msg = (f"📜 Rolle gelesen: {SKILLS[skill_id]['icon']} {name} steigt auf "
+                           f"Level {self.skill_levels[skill_id]}. Stärker als zuvor!")
+                else:
+                    self.skills.append(skill_id)
+                    self.skill_levels[skill_id] = 1
+                    msg = (f"📜 Neue Fertigkeit gelernt: {SKILLS[skill_id]['icon']} {name}! "
+                           f"{SKILLS[skill_id]['desc']} Sie liegt jetzt in deiner Skill-Leiste.")
+                self.log.append(msg); return msg
+        msg = "Brumo: Keine Fertigkeitsrolle im Inventar. Gegner droppen sie, Spetzl."
+        self.log.append(msg); return msg
+
+    def _skill_hit(self, skill_id, ac_mod, dmg_lo, dmg_hi):
+        roll = self.roll_d20()
+        ac = self.enemy_ac() + ac_mod
+        if roll >= ac:
+            dmg = self._rng.randint(dmg_lo, dmg_hi) + (self.skill_level(skill_id) - 1) * 2
+            if self.flame_blade_turns > 0:
+                dmg += 4
+            self.enemy_hp = max(0, self.enemy_hp - dmg)
+            return roll, ac, dmg
+        return roll, ac, 0
+
+    def use_skill(self, skill_id):
+        """Unified entry: every action is a skill with mana/cooldown/level."""
+        if skill_id not in SKILLS:
+            return "Brumo: Diese Fertigkeit gibt es nicht."
+        if skill_id not in self.skills:
+            msg = (f"Brumo: {SKILLS[skill_id]['name']} kennst du noch nicht. "
+                   "Finde eine Fertigkeitsrolle bei Gegnern.")
+            self.log.append(msg); return msg
+        if self.finished:
+            return "Das Abenteuer ist beendet. Starte einen neuen Durchlauf."
+        cd = self.skill_cooldowns.get(skill_id, 0)
+        if cd > 0:
+            msg = f"{SKILLS[skill_id]['icon']} {SKILLS[skill_id]['name']} lädt noch ({cd} Züge)."
+            self.log.append(msg); return msg
+        sk = SKILLS[skill_id]
+        if sk["mana"] > self.player_mana:
+            msg = (f"Brumo: Nicht genug Mana für {sk['name']} "
+                   f"({self.player_mana}/{sk['mana']}). Manatrank oder warten.")
+            self.log.append(msg); return msg
+        combat_only = skill_id not in ("heiltrank", "manatrank", "brumo_heil",
+                                       "honigregen", "baerensegen", "verteidigen")
+        if combat_only and self.encounter != "combat":
+            msg = "Brumo: Kein Kampf hier, Spetzl. Die Fertigkeit wartet auf Gegner."
+            self.log.append(msg); return msg
+        if skill_id == "angriff":
+            return self.player_attack()
+        if skill_id == "verhandeln":
+            return self.negotiate()
+        if skill_id == "brumo_heil":
+            return self.companion_heal_spell()
+        if skill_id == "heiltrank":
+            return self.use_potion()
+        if skill_id == "manatrank":
+            return self.use_mana_potion()
+        # All remaining skills consume the turn.
+        self._begin_turn()
+        self.player_mana -= sk["mana"]
+        if sk["cd"]:
+            self.skill_cooldowns[skill_id] = sk["cd"]
+        wp = self.weapon_power()
+        lvl = self.skill_level(skill_id)
+        if skill_id == "verteidigen":
+            self.guarding = True
+            msg = "🛡 Verteidigen: Brumo stellt sich vor dich. Nächster Treffer halber Schaden."
+        elif skill_id == "wirbelwind":
+            total = 0
+            for _ in range(2):
+                _, _, dmg = self._skill_hit(skill_id, 1, 2 + wp, 7 + wp)
+                total += dmg
+            msg = f"🌪 Wirbelwind Lv{lvl}: zwei Hiebe für insgesamt {total}. Gegner HP: {self.enemy_hp}"
+        elif skill_id == "feuerball":
+            roll, ac, dmg = self._skill_hit(skill_id, -2, 6 + self.depth, 14 + self.depth)
+            msg = f"🔥 Feuerball Lv{lvl}: Wurf {roll} gegen RK {ac}" + (
+                f", Treffer für {dmg}. Gegner HP: {self.enemy_hp}" if dmg else ", verfehlt.")
+        elif skill_id == "eislanze":
+            roll, ac, dmg = self._skill_hit(skill_id, 0, 4, 10)
+            if dmg:
+                self.enemy_slowed = True
+            msg = f"❄ Eislanze Lv{lvl}: Wurf {roll} gegen RK {ac}" + (
+                f", {dmg} Schaden und Gegner verlangsamt (-3 Schaden). HP: {self.enemy_hp}"
+                if dmg else ", verfehlt.")
+        elif skill_id == "schattenschritt":
+            dmg = self._rng.randint(8, 14) + wp + (lvl - 1) * 2
+            self.enemy_hp = max(0, self.enemy_hp - dmg)
+            msg = f"🌑 Schattenschritt Lv{lvl}: garantierter kritischer Treffer für {dmg}. Gegner HP: {self.enemy_hp}"
+        elif skill_id == "blutrausch":
+            self.player_hp = max(1, self.player_hp - 5)
+            roll, ac, dmg = self._skill_hit(skill_id, 0, 10 + wp, 18 + wp)
+            msg = f"🩸 Blutrausch Lv{lvl}: -5 HP, Wurf {roll} gegen RK {ac}" + (
+                f", gewaltiger Hieb für {dmg}. Gegner HP: {self.enemy_hp}" if dmg else ", verfehlt.")
+        elif skill_id == "donnerfaust":
+            roll, ac, dmg = self._skill_hit(skill_id, 0, 5, 11)
+            stunned = bool(dmg) and self._rng.randint(1, 100) <= 60
+            if stunned:
+                self.enemy_stunned = True
+            msg = f"⚡ Donnerfaust Lv{lvl}: Wurf {roll} gegen RK {ac}" + (
+                f", {dmg} Schaden" + (" und Gegner betäubt!" if stunned else ".")
+                + f" Gegner HP: {self.enemy_hp}" if dmg else ", verfehlt.")
+        elif skill_id == "giftpfeil":
+            roll, ac, dmg = self._skill_hit(skill_id, 0, 3, 7)
+            if dmg:
+                self.enemy_poison_turns = 3
+            msg = f"☠ Giftpfeil Lv{lvl}: Wurf {roll} gegen RK {ac}" + (
+                f", {dmg} Schaden, Gift wirkt 3 Züge. Gegner HP: {self.enemy_hp}"
+                if dmg else ", verfehlt.")
+        elif skill_id == "honigregen":
+            heal = self._rng.randint(8, 13) + (lvl - 1) * 2
+            self.player_hp = min(self.player_max_hp, self.player_hp + heal)
+            self.companion_hp = min(self.companion_max_hp, self.companion_hp + heal // 2)
+            msg = f"🍯 Honigregen Lv{lvl}: +{heal} HP für dich, Brumo heilt mit. Deine HP: {self.player_hp}"
+        elif skill_id == "schildwall":
+            self.guarding = True
+            heal = min(4 + lvl, self.player_max_hp - self.player_hp)
+            self.player_hp += heal
+            msg = f"🧱 Schildwall Lv{lvl}: Blocken aktiv, +{heal} HP."
+        elif skill_id == "steinhaut":
+            self.stone_skin_turns = 3
+            msg = f"🪨 Steinhaut Lv{lvl}: +3 RK für 3 Züge (jetzt RK {self.player_ac()})."
+        elif skill_id == "flammenklinge":
+            self.flame_blade_turns = 3
+            msg = f"🗡 Flammenklinge Lv{lvl}: Waffe brennt, +4 Schaden für 3 Züge."
+        elif skill_id == "baerensegen":
+            heal = self._rng.randint(10, 16) + (lvl - 1) * 2
+            self.player_hp = min(self.player_max_hp, self.player_hp + heal)
+            self.companion_hp = min(self.companion_max_hp, self.companion_hp + heal)
+            self.player_mana = self.player_max_mana
+            self.companion_mana = self.companion_max_mana
+            msg = f"✨ Bärensegen Lv{lvl}: Gruppe +{heal} HP, Mana voll. Brumo brummt zufrieden."
+        else:
+            msg = "Brumo: Fertigkeit ohne Wirkung? Das melde ich als Bug."
+        self.log.append(msg); return msg
 
     def player_attack(self):
         if self.finished: return "Das Abenteuer ist beendet. Starte einen neuen Durchlauf."
@@ -226,14 +485,12 @@ class GameState:
         if self.enemy_hp <= 0:
             msg = "Der Gegner ist schon besiegt. Weiter geht es mit dem nächsten Raum."
             self.log.append(msg); return msg
-        self.turn += 1
-        self.heal_cooldown = max(0, self.heal_cooldown - 1)
-        regen = 2 if self.has_special("Manafluss") else 1
-        self.player_mana = min(self.player_max_mana, self.player_mana + regen)
-        self.companion_mana = min(self.companion_max_mana, self.companion_mana + regen)
+        self._begin_turn()
         ac = self.enemy_ac()
         wp = self.weapon_power()
         roll, dmg = self._attack(ac, (3 + wp, 10 + wp))
+        if dmg and self.flame_blade_turns > 0:
+            dmg += 4
         self.enemy_hp = max(0, self.enemy_hp - dmg)
         msg = f"Du würfelst {roll} (gegen RK {ac})" + (
             f" und triffst für {dmg}. Gegner HP: {self.enemy_hp}" if dmg else " und verfehlst.")
@@ -260,12 +517,19 @@ class GameState:
             msg = "Das Abenteuer ist beendet."
         elif self.enemy_hp <= 0:
             msg = self.claim_loot()
+        elif self.enemy_stunned:
+            self.enemy_stunned = False
+            msg = f"{ENEMY_TYPES[self.enemy_type]['name']} ist betäubt und setzt aus."
+            msg += self._status_tick()
         else:
             base = ENEMY_TYPES[self.enemy_type]["dmg"]
             dmg_range = (base[0] + self.enemy_dmg_bonus, base[1] + self.enemy_dmg_bonus)
             atk_bonus = min(6, self.depth - 1)
             roll, dmg = self._attack(self.player_ac() - atk_bonus, dmg_range)
             if dmg and self.enemy_angry: dmg += 2
+            if dmg and self.enemy_slowed:
+                dmg = max(1, dmg - 3)
+                self.enemy_slowed = False
             if dmg and self.guarding:
                 dmg = max(1, dmg // 2)
                 self.guarding = False
@@ -279,7 +543,21 @@ class GameState:
                 self.finished = True
                 msg += (" Du fällst. Brumo zieht dich heraus. Durchlauf beendet – "
                         "neuer Durchlauf, neue Assets, neues Glück.")
+            msg += self._status_tick()
         self.log.append(msg); return msg
+
+    def _status_tick(self):
+        notes = ""
+        if self.enemy_poison_turns > 0 and self.enemy_hp > 0:
+            self.enemy_poison_turns -= 1
+            poison = 3 + self.depth
+            self.enemy_hp = max(0, self.enemy_hp - poison)
+            notes += f" Gift wirkt: -{poison} HP beim Gegner (HP {self.enemy_hp})."
+        if self.stone_skin_turns > 0:
+            self.stone_skin_turns -= 1
+        if self.flame_blade_turns > 0:
+            self.flame_blade_turns -= 1
+        return notes
 
     # --- loot: the gamemaster rolls, the state machine owns the result ---
     def _equip(self, item):
@@ -321,7 +599,14 @@ class GameState:
             parts.append("+1 Manatrank")
         item_chance = 100 if boss or source == "chest" else 65 if source == "kill" else 50
         if self._rng.randint(1, 100) <= item_chance:
-            parts.append(self._add_item(roll_item(self._rng, self.depth, boss=boss)))
+            parts.append(self._add_item(roll_item(self._rng, self.depth, boss=boss, chapter_prefix=self.chapter_loot_prefix)))
+        scroll_chance = 100 if boss else 50 if source == "chest" else 30 if source == "kill" else 15
+        if self._rng.randint(1, 100) <= scroll_chance:
+            skill_id = self._rng.choice(LEARNABLE_SKILLS)
+            scroll = f"Fertigkeitsrolle: {SKILLS[skill_id]['name']}"
+            self.inventory.append(scroll)
+            known = " (Level steigt beim Lesen)" if skill_id in self.skills else " (neue Fertigkeit!)"
+            parts.append(f"📜 {scroll}{known}")
         return "Loot: " + " · ".join(parts)
 
     def claim_loot(self):
@@ -372,7 +657,10 @@ class GameState:
         eq = " | ".join(f"{slot}: {item_text(self.equipment.get(slot))}"
                         for slot in ("weapon", "armor", "amulet"))
         bag = "; ".join(item_text(i) for i in self.items) or "leer"
-        return (f"Ebene {self.depth}, Gold {self.gold}, Ruf {self.reputation}, "
+        return (f"{self.chapter_title}. Ziel: {self.chapter_goal} "
+                f"Räume abgeschlossen: {self.rooms_completed} "
+                f"(nächstes Kapitel in {10 - self.rooms_completed % 10}). "
+                + self.skills_text() + f" Ebene {self.depth}, Gold {self.gold}, Ruf {self.reputation}, "
                 f"Siege {self.kills}. Ausrüstung: {eq}. "
                 f"Inventar: {self.inventory}. Loot-Beutel: {bag}.")
 
@@ -417,7 +705,7 @@ class GameState:
                 self.encounter = "combat"
                 self._spawn_enemy()
                 self.enemy_max_hp += 4; self.enemy_hp = self.enemy_max_hp
-                msg = (f"Links: {ENEMY_TYPES[self.enemy_type]['name']} "
+                msg = (f"Links: {self.enemy_display_name} "
                        f"(HP {self.enemy_hp}) versperrt den Weg. Kampf um besseren Loot!")
             elif "rechts" in a:
                 heal = min(6, self.player_max_hp - self.player_hp)
@@ -445,12 +733,21 @@ class GameState:
                 msg = self._buy(15, "Heiltrank")
             elif "manatrank" in a:
                 msg = self._buy(12, "Manatrank")
+            elif "rolle" in a or "fertigkeit" in a or "skill" in a:
+                if self.gold < 80:
+                    msg = f"Mira: „Fertigkeitsrolle kostet 80 Gold, du hast {self.gold}.“"
+                else:
+                    self.gold -= 80
+                    skill_id = self._rng.choice(LEARNABLE_SKILLS)
+                    scroll = f"Fertigkeitsrolle: {SKILLS[skill_id]['name']}"
+                    self.inventory.append(scroll)
+                    msg = f"Mira zieht eine Rolle hervor: 📜 {scroll}. Lies sie im Inventar."
             elif "item" in a or "ausrüstung" in a:
                 if self.gold < 60:
                     msg = f"Mira: „60 Gold fürs Item, du hast {self.gold}. Loot verkaufen hilft.“"
                 else:
                     self.gold -= 60
-                    msg = "Mira würfelt ein Item aus ihrem Karren: " + self._add_item(roll_item(self._rng, self.depth))
+                    msg = "Mira würfelt ein Item aus ihrem Karren: " + self._add_item(roll_item(self._rng, self.depth, chapter_prefix=self.chapter_loot_prefix))
             else:
                 msg = "Mira: „Heiltrank, Manatrank, Item – oder verkauf mir deinen Loot.“"
         elif self.encounter == "shrine":
@@ -513,6 +810,13 @@ class GameState:
         self.enemy_hp = self.enemy_max_hp
         self.enemy_ac_bonus = min(4, (self.depth - 1) // 2)
         self.enemy_dmg_bonus = min(5, self.depth - 1)
+        base_name = ENEMY_TYPES[self.enemy_type]["name"]
+        self.enemy_display_name = (f"{self.chapter_enemy_adj}-{base_name}"
+                                   if self.chapter > 1 and self.chapter_enemy_adj
+                                   else base_name)
+        if self.chapter > 1:
+            self.enemy_max_hp += (self.chapter - 1) * 3
+            self.enemy_hp = self.enemy_max_hp
         self.enemy_neutral = False
         self.enemy_angry = False
         self.loot_claimed = False
@@ -528,6 +832,11 @@ class GameState:
             prefix = ""
             if self.enemy_hp <= 0 and not self.loot_claimed:
                 prefix = self.claim_loot() + " "
+            self.rooms_completed += 1
+            if self.rooms_completed % 10 == 0:
+                self.chapter += 1
+                prefix += self._generate_chapter() + " "
+                prefix += "Kapitel-Belohnung: " + self.roll_loot("chest", boss=True) + " "
             if self.room >= len(ROOMS) - 1:
                 # Endless: throne room cleared -> next Ebene, new assets.
                 self.depth += 1
@@ -543,14 +852,14 @@ class GameState:
                        f"Ihr steigt hinab: Ebene {self.depth} – {theme}. {flavour} "
                        f"Du heilst {heal} HP, Brumo ist wieder fit. "
                        f"Neue Gegner, neuer Loot. {ROOMS[0][0]}: "
-                       + (f"Gegner {ENEMY_TYPES[self.enemy_type]['name']} HP {self.enemy_hp}."
+                       + (f"Gegner {self.enemy_display_name} HP {self.enemy_hp}."
                           if self.encounter == "combat" else self.encounter_text()))
             else:
                 self.room += 1
                 self._spawn_room()
                 msg = (prefix + f"Ebene {self.depth}, Raum {self.room+1}: {ROOMS[self.room][0]}. "
                        f"{ROOMS[self.room][1]} "
-                       + (f"Gegner: {ENEMY_TYPES[self.enemy_type]['name']} HP {self.enemy_hp}"
+                       + (f"Gegner: {self.enemy_display_name} HP {self.enemy_hp}"
                           if self.encounter == "combat" else self.encounter_text()))
                 if self.room == 3 and "Knochenschlüssel" in self.inventory:
                     self.inventory.remove("Knochenschlüssel")
@@ -602,6 +911,15 @@ class GameState:
 
     def parse_command(self, text):
         t = text.lower()
+        if "rolle" in t and any(w in t for w in ("lern", "les", "öffne", "benutz")):
+            return self.learn_scroll()
+        if any(w in t for w in ("fertigkeiten", "skills", "fähigkeiten")):
+            msg = "Brumo: " + self.skills_text()
+            self.log.append(msg); return msg
+        for skill_id in list(self.skills):
+            if SKILLS[skill_id]["name"].lower() in t and skill_id not in (
+                    "angriff", "verteidigen", "verhandeln", "heiltrank", "manatrank"):
+                return self.use_skill(skill_id)
         if self.encounter != "combat" and any(w in t for w in (
                 "links", "rechts", "geradeaus", "kauf", "beten", "opfern",
                 "dialog beenden", "verlassen", "weitergehen")):

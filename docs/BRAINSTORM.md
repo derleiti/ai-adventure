@@ -88,3 +88,30 @@ Szenenbild als Underlay passend zu Stimmung/Situation.
   „Dialog beenden“ führt zurück ins Spiel, Weiter erst nach Entscheidung.
 - **Mehrere NPCs:** Mira, Jorin, Luma und Gegner haben eigene Personas;
   Ansprache per Name im Prompt, Standard ist der aktuelle NPC.
+
+## Slice 1.8 (gebaut): Einheitliches Fähigkeitensystem + Fertigkeitsrollen
+Markus' Vorgabe: Skills wie Angreifen vereinheitlichen und scrollbar machen,
+durch Fertigkeitsrollen, die bei Gegnern droppen, neue Skills lernen –
+umfangreiches Fähigkeitensystem statt immer nur rostiges Schwert.
+
+- **Alles ist ein Skill:** Angriff, Verteidigen, Verhandeln, Brumos
+  Heilzauber, Heil-/Manatrank plus 12 lernbare Fertigkeiten laufen über
+  dieselbe `useSkill`-Engine mit Mana, Cooldown und Level.
+- **Scrollbare Skill-Leiste:** Horizontal wischbar über den Kontext-Buttons,
+  Chips mit Icon, Level, Mana/Cooldown, ausgegraut wenn nicht bereit,
+  lange drücken zeigt Beschreibung.
+- **Fertigkeitsrollen droppen:** 30 % bei Kills, 50 % Truhe, 100 % Boss,
+  15 % Verhandeln; Mira verkauft Rollen für 80 Gold. Rolle im Inventar
+  lernen; doppelte Rolle erhöht das Skill-Level (+Schaden/Heilung).
+- **Lernbare Skills:** Wirbelwind, Feuerball, Eislanze (Slow),
+  Schattenschritt (garantierter Crit), Blutrausch, Donnerfaust (Betäubung),
+  Giftpfeil (Gift über Züge), Honigregen, Schildwall, Steinhaut (+RK),
+  Flammenklinge (+Schaden), Bärensegen. Status-Effekte ticken in der
+  Zustandsmaschine, LLM erzählt nur.
+- **Kapitel alle 10 Räume:** Nach je 10 abgeschlossenen Räumen erweitert und
+  lost der Spielmeister die Tabellen neu aus: neue Gegner-Varianten
+  (z. B. Asche-Goblin, Frost-Skelett, stärker), neue Loot-Affixe in der
+  Loot-Tabelle, neue Geschichte mit Kapitel-Titel und Ziel-Artefakt,
+  Kapitel-Belohnung (Truhe + garantierte Fertigkeitsrolle) und ein neues
+  Interface-Bild: Palette und Silhouetten (Bogen/Kristalle/Bäume/Türme)
+  der Umgebung wechseln sichtbar. Fortschritt x/10 steht oben im Interface.
