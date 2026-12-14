@@ -122,6 +122,7 @@ public class MainActivity extends Activity {
         stage.addView(speakerView);
         stage.addView(subtitleView);
         stage.addView(stageHint);
+        stage.setMinimumHeight(dp(170));
         stage.setOnClickListener(v -> advanceSubtitle());
         stage.setOnLongClickListener(v -> { showHistory(); return true; });
         content.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -145,7 +146,7 @@ public class MainActivity extends Activity {
         actionScroll.setFillViewport(true);
         actionScroll.addView(actionArea);
         content.addView(actionScroll,
-            new LinearLayout.LayoutParams(-1, dp(330)));
+            new LinearLayout.LayoutParams(-1, dp(250)));
 
         // Prompt: always visible, speaking is never forbidden.
         LinearLayout inputRow = row();
