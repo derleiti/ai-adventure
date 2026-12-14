@@ -9,6 +9,10 @@ real state the LLM can narrate but never invent or change.
 from __future__ import annotations
 import json, random, re
 from dataclasses import dataclass, field, asdict
+try:
+    from dungeon import validate_dungeon, procedural_dungeon, room_line
+except ImportError:  # package-style import
+    from core.dungeon import validate_dungeon, procedural_dungeon, room_line
 
 ENEMY_TYPES = {
     "goblin": {"hp": 14, "ac": 11, "dmg": (1, 6), "name": "Goblin"},
@@ -239,6 +243,16 @@ class GameState:
     passage_trader: bool = False  # after a cleared 10-room passage
     demon_charge: int = 40  # soulbound demon power, charged by battle lines
     demon_form_turns: int = 0
+    # Dungeon asset schema v1 (core/dungeon.py): LLM or procedural
+    # producer, validated by the state machine, persisted in save/load.
+    dungeon: dict = field(default_factory=dict)
+    area_name: str = "Forgotten Crypt"
+    boss_name: str = "The Hollow Warden"
+    quest_text: str = "Find the Honey Crown"
+    party_quest: str = "Survive together"
+    dungeon_intrigue: str = ""
+    dungeon_palette: str = "crypt"
+    image_prompt: str = "dark fantasy crypt, torchlight, bear companion"
 
     def __post_init__(self):
         self._rng = random.Random(self.seed)
@@ -657,11 +671,11 @@ class GameState:
         return power
 
     def difficulty(self):
-        """undergeared / fair / elite, scaled to the chapter expectation."""
+        """gentle / fair / elite, scaled to the chapter expectation."""
         expected = 25 + (self.chapter - 1) * 18 + (self.depth - 1) * 10
         power = self.party_power()
         if power < expected * 0.75:
-            return "schonend"
+            return "gentle"
         if power > expected * 1.45:
             return "elite"
         return "fair"
@@ -698,6 +712,41 @@ class GameState:
                 f"{self.chapter_goal}."
                 + (f" Gegner-Kombination: {combo}." if combo else "")
                 + note)
+
+    def apply_dungeon(self, data):
+        """Apply a schema-v1 dungeon asset (LLM or procedural producer).
+
+        Validation/repair lives in core/dungeon.py; stats, loot and
+        outcomes stay in the state machine. A valid skill_scroll asset
+        grants exactly one scroll; unknown skills were already dropped
+        by the validator.
+        """
+        dungeon = validate_dungeon(data, seed=self.seed, chapter=self.chapter)
+        self.dungeon = dungeon
+        self.chapter_title = dungeon["title"]
+        self.area_name = dungeon["area"]
+        self.boss_name = dungeon["boss"]
+        self.quest_text = dungeon["quest"]
+        self.party_quest = dungeon["party_quest"]
+        self.dungeon_intrigue = dungeon["intrigue"]
+        self.dungeon_palette = dungeon["palette"]
+        self.image_prompt = dungeon["image_prompt"]
+        note = ""
+        if dungeon.get("skill_scroll"):
+            self.inventory.append(f"Skill Scroll: {dungeon['skill_scroll']}")
+            note = f" Gamemaster scroll: {dungeon['skill_scroll']}."
+        return (f"Dungeon generated: {dungeon['title']} · {dungeon['area']} "
+                f"· Boss {dungeon['boss']} · Quest: {dungeon['quest']} "
+                f"· Intrigue: {dungeon['intrigue']} "
+                f"· Rooms scripted: {len(dungeon['rooms'])}." + note)
+
+    def apply_procedural_dungeon(self):
+        """Offline fallback: same schema, seeded local tables."""
+        return self.apply_dungeon(
+            procedural_dungeon(self.seed, self.chapter, self.difficulty()))
+
+    def script_line_for_room(self):
+        return room_line(self.dungeon, self.rooms_completed)
 
     def enemies_alive(self):
         n = 1 if self.enemy_hp > 0 else 0

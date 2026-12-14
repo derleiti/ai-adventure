@@ -5,6 +5,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Corruption guard
+        run: |
+          if grep -rnE 'client/chas"|misral/minisral|Youngeon|roands|alreadyend|Cultis[^t]|Thunder Fis[^t]' app/src core tests | grep -v 'contains("/client/chas")'; then
+            echo 'Corrupted English-pass tokens found'; exit 1; fi
+          echo 'No corrupted tokens'
       - name: Core tests
         run: |
           python3 - <<'EOF'

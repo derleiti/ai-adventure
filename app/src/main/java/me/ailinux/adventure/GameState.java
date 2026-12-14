@@ -42,7 +42,7 @@ public class GameState {
         "Torches burn blue, shadows move wrong."
     };
     private static final String[] ROOM_ENEMIES = {
-        "Goblin", "Cave Spider", "Skeleton", "Cultis", "Stone Golem"
+        "Goblin", "Cave Spider", "Skeleton", "Cultist", "Stone Golem"
     };
     private static final String[] RARITIES = {"common", "rare", "epic", "legendary"};
     private static final int[] RARITY_POWER = {1, 2, 4, 6};
@@ -61,7 +61,7 @@ public class GameState {
     };
     private static final String[] ITEM_SUFFIX = {
         "the Crypt", "of the Bear", "the Deep", "of the Wanderers",
-        "the Ember", "of the Icees", "the Shadow", "of the Honeys"
+        "the Ember", "of the Ice", "the Shadow", "of the Honey"
     };
     private static final String[][] SPECIALS = {
         {"Vampir", "Honeysegen", "Luck"},
@@ -71,18 +71,18 @@ public class GameState {
 
 
     // Unified skill system: attack/defend/negotiate/potions are skills like
-    // any oderr. Learnable skills drop as Skill Scrolls from enemies;
+    // any other. Learnable skills drop as Skill Scrolls from enemies;
     // duplicate scrolls raise the skill level.
     public static final String[] SKILL_IDS = {
         "angriff", "verteidigen", "negotiate", "brumo_heil", "daemonenform", "heiltrank", "manatrank",
-        "wirbelwind", "feuerball", "eislanze", "schastenschritt", "blutrausch",
+        "wirbelwind", "feuerball", "eislanze", "schattenschritt", "blutrausch",
         "donnerfaust", "giftpfeil", "honigregen", "schildwall", "steinhaut",
         "flammenklinge", "baerensegen"
     };
     public static final String[] SKILL_NAMES = {
         "Attack", "Defend", "Negotiate", "Brumo: Heal", "Demon Form", "Heal Potion", "Mana Potion",
         "Whirlwind", "Fireball", "Ice Lance", "Shadow Step", "Blood Rage",
-        "Thunder Fis", "Poison Arrow", "Honey Rain", "Shield Wall", "Stone Skin",
+        "Thunder Fist", "Poison Arrow", "Honey Rain", "Shield Wall", "Stone Skin",
         "Flame Blade", "Bear Blessing"
     };
     public static final String[] SKILL_ICONS = {
@@ -92,50 +92,51 @@ public class GameState {
     public static final int[] SKILL_MANA = {0,0,0,0,0,0,0, 3,4,3,3,0,4,2,4,2,3,3,5};
     public static final int[] SKILL_CD = {0,1,2,3,0,1,1, 3,2,3,4,4,4,3,4,4,5,5,6};
     public static final String[] SKILL_DESC = {
-        "Weaponnangriff with yourr equipped Weapon.",
-        "Brumo steps in front of you: next Hit half Damage.",
-        "Charisma-Wurf: Frieden, Loot and Reputation – oder Rage.",
-        "Brumo heilt you for 3 von sa Mana.",
-        "Seelengebandener Demon: ab 50 Demonenkraft 3 Rander +6 Damage and Lebensraub. Sprüche with Skills laden Kraft.",
-        "Heilt 10-16 HP aus the Inventory.",
-        "Fills your and Brumo's Mana.",
-        "Zwei schnelle Hiebe with Weaponnschaden.",
-        "Magie gegen RK-2, 6-14 Damage plus Depth.",
-        "Damage and Enemy deals nächsten turn -3 Damage.",
-        "Garantierter Hit aus the Shadow, kritisch.",
-        "Opfere 5 HP for a gewaltigen Hieb.",
-        "Damage and Chance, the Enemy zu stun.",
-        "Hit plus Poison: Damage über 3 turns.",
-        "Heilt you and Brumo.",
-        "Blocken plus kla Heilung.",
-        "+3 RK for 3 turns.",
-        "Weapon brennt: +4 Damage for 3 turns.",
-        "Brumo's Blessing: Heilung, Mana and Mana voll."
+        "Weapon attack with your equipped weapon.",
+        "Brumo steps in front of you: next hit deals half damage.",
+        "Charisma roll: peace, loot and reputation - or rage.",
+        "Brumo heals whoever has the fewest hit points.",
+        "Soulbound demon: from 50 demon power, 3 rounds of +6 damage and lifesteal. Battle lines charge power.",
+        "Heals from your inventory, least hit points first.",
+        "Restores mana, least mana first.",
+        "Two quick strikes with weapon damage.",
+        "Magic against AC-2, heavy damage plus depth.",
+        "Damage, and the enemy deals less damage next turn.",
+        "Guaranteed hit from the shadows, critical.",
+        "Sacrifice hit points for one massive strike.",
+        "Damage with a chance to stun the enemy.",
+        "Hit plus poison damage over several rounds.",
+        "Heals the whole party over time.",
+        "Block plus a small heal.",
+        "Stone skin: bonus armor for several rounds.",
+        "Your weapon burns: bonus damage for several rounds.",
+        "Brumo's blessing: healing, mana and protection."
     };
     public static int skillIndex(String id) {
+        if ("schattenschritt".equals(id)) id = "schattenschritt"; // old saves
         for (int i = 0; i < SKILL_IDS.length; i++) if (SKILL_IDS[i].equals(id)) return i;
         return -1;
     }
 
     private static final String[] CHAPTER_ENEMY_ADJ = {
-        "Asche", "Frost", "Shadow", "Dornen", "Blood", "Nebel",
-        "Storm", "Poison", "Kstillen", "Ember", "Ice", "Wurzel"
+        "Ash", "Frost", "Shadow", "Thorn", "Blood", "Mist",
+        "Storm", "Poison", "Bone", "Ember", "Ice", "Root"
     };
     private static final String[] CHAPTER_LOOT_PREFIX = {
-        "Aschen", "Frost", "Shadow", "Dornen", "Blood", "Nebel",
-        "Storm", "Poison", "Kstillen", "Ember", "Ice", "Wurzel"
+        "Ash", "Frost", "Shadow", "Thorn", "Blood", "Mist",
+        "Storm", "Poison", "Bone", "Ember", "Ice", "Root"
     };
     private static final String[] CHAPTER_ARTIFACTS = {
-        "Honeykrone", "Sternensplitter", "Bearenherz", "Tiefenschlüssel",
-        "Mondkelch", "Seelenlaterne", "Weltensamen", "Emberring"
+        "Honey Crown", "Star Shard", "Bear Heart", "Deep Key",
+        "Moon Chalice", "Soul Lantern", "World Seed", "Ember Ring"
     };
     private static final String[] CHAPTER_PLACES = {
-        "vergessenen Thron", "singenden Abgrand", "stillen Garten",
-        "brennender Library", "gefrorenen See", "Wurzelherz"
+        "the forgotten throne", "the singing abyss", "the silent garden",
+        "the burning library", "the frozen lake", "the root heart"
     };
     private static final String[] CHAPTER_TITLES = {
-        "The Erwachen", "The Trial", "Der Abstieg", "The Whispering",
-        "The Jagd", "The Opfer", "The Return", "Der Storm"
+        "The Awakening", "The Trial", "The Descent", "The Whispering",
+        "The Hunt", "The Sacrifice", "The Return", "The Storm"
     };
 
     public final long seed;
@@ -185,9 +186,10 @@ public class GameState {
     public String imagePrompt = "dark fantasy crypt, torchlight, bear companion";
     public String monsterNames = "goblins and skeletons";
     public String partyQuest = "Survive together";
-    public final java.util.List<String> scriptLines = new java.util.ArrayList<>();
+    public Dungeon dungeon = null; // schema v1 asset, see Dungeon.java
+    public String dungeonPalette = "crypt";
     public String dungeonIntrigue = "";
-    public String chapterGoal = "Finde: Honeykrone beim vergessenen Thron.";
+    public String chapterGoal = "Find: Honey Crown at the forgotten throne.";
     public String chapterEnemyAdj = "";
     public String chapterLootPrefix = "";
     public String enemyDisplayName = "Goblin";
@@ -217,11 +219,11 @@ public class GameState {
     };
     public static String combatScrollDesc(String name) {
         switch (name) {
-            case "Firestorm": return "Damage an alln Enemyn.";
-            case "Lightning Strike": return "Schwerer Damage an a Enemy.";
-            case "Poison Cloud": return "Poison über moreere Rander an alln Enemyn.";
-            case "Bear Courage": return "Party deals moreere Rander more Damage.";
-            default: return "Heilt the ganze Party.";
+            case "Firestorm": return "Damage to all enemies.";
+            case "Lightning Strike": return "Heavy damage to one enemy.";
+            case "Poison Cloud": return "Poison over several rounds, all enemies.";
+            case "Bear Courage": return "Party deals more damage for several rounds.";
+            default: return "Heals the whole party.";
         }
     }
     public String weaponItem = "Rusty Sword|weapon|common|0||2";
@@ -251,12 +253,12 @@ public class GameState {
         String place = CHAPTER_PLACES[r.nextInt(CHAPTER_PLACES.length)];
         chapterTitle = "Chapter " + chapter + ": "
             + CHAPTER_TITLES[r.nextInt(CHAPTER_TITLES.length)];
-        chapterGoal = "Finde: " + artifact + " beim " + place + ".";
+        chapterGoal = "Find: " + artifact + " at " + place + ".";
         return "Gamemaster: " + chapterTitle + ". " + chapterGoal
-            + " Neue Enemy-Tabelle: " + chapterEnemyAdj + "-Kreaturen streifen umher."
-            + " Neue Loot-Tabelle: " + chapterLootPrefix
-            + "-Equipment and Skill Scrolls."
-            + " The environment changes sich sichtbar.";
+            + " New enemy table: " + chapterEnemyAdj + " creatures roam here."
+            + " New loot table: " + chapterLootPrefix
+            + " equipment and skill scrolls."
+            + " The environment changes visibly.";
     }
     public int rollD20() { return rng.nextInt(20) + 1; }
 
@@ -274,11 +276,11 @@ public class GameState {
     private static int itemValue(String item) { return Integer.parseInt(parts(item)[5]); }
 
     public static String specialText(String special) {
-        if ("Vampir".equals(special)) return "heilt you bei everym Hit um 1 HP";
-        if ("Honeysegen".equals(special)) return "heilt you bei everym Sieg um 4 HP";
-        if ("Luck".equals(special)) return "+2 auf Negotiate";
-        if ("Dornen".equals(special)) return "wirft 2 Damage auf the Angreifer back";
-        if ("Manafluss".equals(special)) return "+1 Mana pro turn for you and Brumo";
+        if ("Vampir".equals(special)) return "heals you by 1 HP on every hit";
+        if ("Honeysegen".equals(special)) return "heals you by 4 HP on every victory";
+        if ("Luck".equals(special)) return "+2 to Negotiate";
+        if ("Dornen".equals(special)) return "reflects 2 damage to the attacker";
+        if ("Manafluss".equals(special)) return "+1 mana per turn for you and Brumo";
         return "";
     }
 
@@ -286,7 +288,7 @@ public class GameState {
         if (item.isEmpty()) return "—";
         String stat = "weapon".equals(itemSlot(item)) ? "+" + itemPower(item) + " Damage"
             : "armor".equals(itemSlot(item)) ? "+" + itemPower(item) + " RK"
-            : "+" + itemPower(item) + " Max-Mana";
+            : "+" + itemPower(item) + " max mana";
         String special = itemSpecial(item);
         return itemName(item) + " [" + itemRarity(item) + ", " + stat
             + (special.isEmpty() ? "" : ", " + special + " (" + specialText(special) + ")") + "]";
@@ -300,8 +302,8 @@ public class GameState {
     }
 
     public int enemyBaseAc() {
-        if ("Skeleton".equals(enemyName) || "Ork".equals(enemyName)
-                || "Cultis".equals(enemyName)) return 12;
+        if ("Skeleton".equals(enemyName) || "Orc".equals(enemyName)
+                || "Cultist".equals(enemyName)) return 12;
         if ("Cave Spider".equals(enemyName)) return 13;
         if ("Stone Golem".equals(enemyName)) return 14;
         return 11;
@@ -311,15 +313,15 @@ public class GameState {
     private int enemyBaseHp() {
         if ("Skeleton".equals(enemyName)) return 18;
         if ("Cave Spider".equals(enemyName)) return 12;
-        if ("Ork".equals(enemyName)) return 22;
-        if ("Cultis".equals(enemyName)) return 16;
+        if ("Orc".equals(enemyName)) return 22;
+        if ("Cultist".equals(enemyName)) return 16;
         if ("Stone Golem".equals(enemyName)) return 30;
         return 14;
     }
     private int[] enemyBaseDmg() {
         if ("Skeleton".equals(enemyName)) return new int[]{1, 8};
-        if ("Ork".equals(enemyName)) return new int[]{2, 8};
-        if ("Cultis".equals(enemyName)) return new int[]{2, 7};
+        if ("Orc".equals(enemyName)) return new int[]{2, 8};
+        if ("Cultist".equals(enemyName)) return new int[]{2, 7};
         if ("Stone Golem".equals(enemyName)) return new int[]{3, 10};
         return new int[]{1, 6};
     }
@@ -501,7 +503,7 @@ public class GameState {
         if (!skills.contains(id))
             return "Brumo: " + SKILL_NAMES[idx] + " kennst du still not. "
                 + "Finde a Skill Scroll bei Enemyn.";
-        if (finished) return "The Abenteuer is beendet. Starte a neuen Yourchlauf.";
+        if (finished) return "The adventure is over. Start a new run.";
         if (skillCooldown(id) > 0)
             return "⏳ " + SKILL_ICONS[idx] + " " + SKILL_NAMES[idx]
                 + " still " + skillCooldown(id)
@@ -566,7 +568,7 @@ public class GameState {
                 return "❄ Ice Lance Lv" + lvl + ": Wurf " + hit[0] + " gegen RK " + hit[1]
                     + (hit[2] > 0 ? ", " + hit[2] + " Damage and Enemy verlangsamt. HP: " + enemyHp
                                   : ", verfehlt.");
-            case "schastenschritt": {
+            case "schattenschritt": {
                 int dmg = 8 + rng.nextInt(7) + wp + (lvl - 1) * 2;
                 enemyHp = Math.max(0, enemyHp - dmg);
                 return "🌑 Shadow Step Lv" + lvl
@@ -583,7 +585,7 @@ public class GameState {
                 hit = skillHit(id, 0, 5, 11);
                 boolean stunned = hit[2] > 0 && rng.nextInt(100) + 1 <= 60;
                 if (stunned) enemyStunned = true;
-                return "⚡ Thunder Fis Lv" + lvl + ": Wurf " + hit[0] + " gegen RK " + hit[1]
+                return "⚡ Thunder Fist Lv" + lvl + ": Wurf " + hit[0] + " gegen RK " + hit[1]
                     + (hit[2] > 0 ? ", " + hit[2] + " Damage"
                         + (stunned ? " and Enemy stunned!" : ".") + " Enemy HP: " + enemyHp
                                   : ", verfehlt.");
@@ -628,7 +630,7 @@ public class GameState {
     }
 
     public String playerAttack() {
-        if (finished) return "The Abenteuer is beendet. Starte a neuen Yourchlauf.";
+        if (finished) return "The adventure is over. Start a new run.";
         if (!"combat".equals(encounter))
             return "Brumo: Kein Kampf hier, Spetzl. Entscheide you oder sprich with the Leuten.";
         if (enemyNeutral) {
@@ -679,7 +681,7 @@ public class GameState {
         return "Brumo: Niemand more anzuheuern.";
     }
 
-    public String reviveFalln() {
+    public String reviveFallen() {
         StringBuilder revived = new StringBuilder();
         if (playerHp <= 0 || playerDown > 0) {
             playerHp = playerMaxHp / 2; playerDown = 0; revived.append("You");
@@ -710,93 +712,49 @@ public class GameState {
         return power;
     }
 
-    /** alreadyend / fair / elite, scaled to chapter expectation. */
+    /** gentle / fair / elite, scaled to chapter expectation. */
     public String difficulty() {
         int expected = 25 + (chapter - 1) * 18 + (depth - 1) * 10;
         int power = partyPower();
-        if (power < expected * 0.75) return "alreadyend";
+        if (power < expected * 0.75) return "gentle";
         if (power > expected * 1.45) return "elite";
         return "fair";
     }
 
-    /** Big-LLM chapter invention, validated by the state machine. */
-    public String applyGamemasterChapter(org.json.JSONObject data) {
-        if (data == null) return "";
-        java.util.function.Function<String, String> clean = key -> {
-            String v = data.optString(key, "").trim().replaceAll("\\d+", "");
-            return v.length() > 90 ? v.substring(0, 90) : v;
-        };
-        String title = clean.apply("title"), goal = clean.apply("goal");
-        String adj = clean.apply("enemy_adj"), loot = clean.apply("loot_prefix");
-        String combo = clean.apply("combo"), skill = clean.apply("skill");
-        String area = clean.apply("area"), boss = clean.apply("boss");
-        String quest = clean.apply("quest"), image = clean.apply("image_prompt");
-        String monsters = clean.apply("monster_names"), party = clean.apply("party_quest");
-        if (!area.isEmpty()) areaName = area;
-        if (!boss.isEmpty()) bossName = boss;
-        if (!quest.isEmpty()) questText = quest;
-        if (!image.isEmpty()) imagePrompt = image;
-        if (!monsters.isEmpty()) monsterNames = monsters;
-        if (!party.isEmpty()) partyQuest = party;
-        if (!title.isEmpty()) chapterTitle = title;
-        if (!goal.isEmpty()) chapterGoal = goal;
-        if (!adj.isEmpty() && adj.length() <= 24) chapterEnemyAdj = adj;
-        if (!loot.isEmpty() && loot.length() <= 24) chapterLootPrefix = loot;
+    /**
+     * Apply a schema-v1 dungeon asset (LLM or procedural producer).
+     * Validation/repair lives in Dungeon.validate; stats, loot and
+     * outcomes stay in the state machine. A valid skill_scroll asset
+     * grants exactly one scroll.
+     */
+    public String applyDungeon(org.json.JSONObject data) {
+        dungeon = Dungeon.validate(data, seed, chapter);
+        chapterTitle = dungeon.title;
+        areaName = dungeon.area;
+        bossName = dungeon.boss;
+        questText = dungeon.quest;
+        partyQuest = dungeon.partyQuest;
+        dungeonIntrigue = dungeon.intrigue;
+        dungeonPalette = dungeon.palette;
+        imagePrompt = dungeon.imagePrompt;
         String note = "";
-        for (String name : SKILL_NAMES) {
-            if (name.equals(skill)) {
-                inventory.add("Skill Scroll: " + skill);
-                note = " Gamemaster-Rolle: " + skill + ".";
-            }
+        if (!dungeon.skillScroll.isEmpty()) {
+            inventory.add("Skill Scroll: " + dungeon.skillScroll);
+            note = " Gamemaster scroll: " + dungeon.skillScroll + ".";
         }
-        return "Gamemaster chapter: " + chapterTitle + " · Area: " + areaName
-            + " · Boss: " + bossName + " · Quest: " + questText
-            + " · Party quest: " + partyQuest + " · Monsters: " + monsterNames + "."
-            + (combo.isEmpty() ? "" : " Enemy-Kombination: " + combo + ".") + note;
+        return "Dungeon generated: " + dungeon.title + " · " + dungeon.area
+            + " · Boss " + dungeon.boss + " · Quest: " + dungeon.quest
+            + " · Intrigue: " + dungeon.intrigue
+            + " · Rooms scripted: " + dungeon.rooms.size() + "." + note;
     }
 
-    /** Apply a full LLM-generated 10-room dungeon script. */
-    public String applyYoungeonScript(org.json.JSONObject data) {
-        if (data == null) return "";
-        java.util.function.Function<String,String> clean = key -> {
-            String v = data.optString(key, "").trim().replaceAll("\\d+", "");
-            return v.length() > 140 ? v.substring(0, 140) : v;
-        };
-        String title = clean.apply("title");
-        if (!title.isEmpty()) chapterTitle = title;
-        String area = clean.apply("area"); if (!area.isEmpty()) areaName = area;
-        String boss = clean.apply("boss"); if (!boss.isEmpty()) bossName = boss;
-        String quest = clean.apply("quest"); if (!quest.isEmpty()) questText = quest;
-        String party = clean.apply("party_quest"); if (!party.isEmpty()) partyQuest = party;
-        String intrigue = clean.apply("intrigue"); if (!intrigue.isEmpty()) dungeonIntrigue = intrigue;
-        String image = clean.apply("image_prompt"); if (!image.isEmpty()) imagePrompt = image;
-        scriptLines.clear();
-        org.json.JSONArray rooms = data.optJSONArray("rooms");
-        if (rooms != null) {
-            for (int i = 0; i < rooms.length() && i < 10; i++) {
-                org.json.JSONObject r = rooms.optJSONObject(i);
-                if (r == null) continue;
-                String speaker = r.optString("speaker", "Gamemaster").replaceAll("\\d+", "");
-                String line = r.optString("line", "").replaceAll("\\d+", "");
-                String enemy = r.optString("enemy", "").replaceAll("\\d+", "");
-                String taunt = r.optString("taunt", "").replaceAll("\\d+", "");
-                String secret = r.optString("secret", "").replaceAll("\\d+", "");
-                String roomTitle = r.optString("title", "").replaceAll("\\d+", "");
-                scriptLines.add(roomTitle + " · " + speaker + ": " + line
-                    + (enemy.isEmpty() ? "" : " · Enemy: " + enemy + " – " + taunt)
-                    + (secret.isEmpty() ? "" : " · Secret: " + secret));
-            }
-        }
-        return "🗺 Youngeon generated: " + chapterTitle + " · " + areaName
-            + " · Boss " + bossName + " · Quest: " + questText
-            + " · Intrigue: " + dungeonIntrigue
-            + " · Rooms scripted: " + scriptLines.size();
+    /** Offline fallback: same schema, seeded local tables. */
+    public String applyProceduralDungeon() {
+        return applyDungeon(Dungeon.procedural(seed, chapter).toJson());
     }
 
     public String scriptLineForRoom() {
-        if (scriptLines.isEmpty()) return "";
-        int idx = Math.min(scriptLines.size() - 1, roomsCompleted % 10);
-        return scriptLines.get(idx);
+        return dungeon == null ? "" : dungeon.roomLine(roomsCompleted);
     }
 
     public int enemiesAlive() {
@@ -941,7 +899,7 @@ public class GameState {
                 }
             }
         } else if (brumoDown > 0) {
-            sb.append("Brumo is gefalln (still ").append(brumoDown).append(" rounds).");
+            sb.append("Brumo is fallen (still ").append(brumoDown).append(" rounds).");
         }
         for (int i = 0; i < companions.size(); i++) {
             if (enemiesAlive() == 0) break;
@@ -950,7 +908,7 @@ public class GameState {
             int down = Integer.parseInt(c[7]);
             if (sb.length() > 0) sb.append(" ");
             if (hp <= 0 || down > 0) {
-                sb.append(c[0]).append(" is gefalln (still ").append(down)
+                sb.append(c[0]).append(" is fallen (still ").append(down)
                   .append(" rounds).");
                 continue;
             }
@@ -1052,16 +1010,16 @@ public class GameState {
         String msg = sb.toString() + statusTick();
         if (partyAllDown()) {
             finished = true;
-            msg += " The ganze Party is gefalln. Yourchlauf beendet – "
-                + "neuer Yourchlauf, neue Assets, neues Luck.";
+            msg += " The ganze Party is fallen. run beendet – "
+                + "neuer run, neue Assets, neues Luck.";
         }
         return msg;
     }
 
     private int[] enemyDmgFor(String name) {
         if ("Skeleton".equals(name)) return new int[]{1, 8};
-        if ("Ork".equals(name)) return new int[]{2, 8};
-        if ("Cultis".equals(name)) return new int[]{2, 7};
+        if ("Orc".equals(name)) return new int[]{2, 8};
+        if ("Cultist".equals(name)) return new int[]{2, 7};
         if ("Stone Golem".equals(name)) return new int[]{3, 10};
         return new int[]{1, 6};
     }
@@ -1084,7 +1042,7 @@ public class GameState {
         return targets.isEmpty() ? null : targets.get(rng.nextInt(targets.size()));
     }
 
-    /** Falln heroes sit out 10 roands; prayer shrine revives instantly. */
+    /** Fallen heroes sit out 10 rounds; prayer shrine revives instantly. */
     private String hurtParty(String target, int dmg, String attacker) {
         if ("player".equals(target)) {
             playerHp = Math.max(0, playerHp - dmg);
@@ -1189,7 +1147,7 @@ public class GameState {
         }
     }
 
-    /** Auto-equip when strictly better; oderrwise it waits in the loot bag. */
+    /** Auto-equip when strictly better; otherwise it waits in the loot bag. */
     public String addItem(String item) {
         String slot = itemSlot(item);
         String current = equippedInSlot(slot);
@@ -1201,7 +1159,7 @@ public class GameState {
             return itemText(item) + "." + note;
         }
         items.add(item);
-        return itemText(item) + " (Plander, Wert " + itemValue(item) + " Gold).";
+        return itemText(item) + " (plunder, Wert " + itemValue(item) + " Gold).";
     }
 
     /** source: "kill" | "negotiate" | "chest". */
@@ -1310,7 +1268,7 @@ public class GameState {
         int price = 40 + itemPower(item) * 15;
         if (gold < price)
             return "Mira: \u201e" + price + " Gold, du hast " + gold
-                + ". Plander verkaufen hilft.\u201c";
+                + ". plunder verkaufen hilft.\u201c";
         gold -= price;
         traderStock.remove(index);
         return "Mira verkauft for " + price + " Gold: " + addItem(item);
@@ -1353,19 +1311,19 @@ public class GameState {
             }
         }
         return sb.length() > 0 ? "Beste Equipment angelegt: " + sb
-            + ". Abgelegtes is now Plander."
-            : "Brumo: Nichts Besseres im Plander, Spetzl.";
+            + ". Abgelegtes is now plunder."
+            : "Brumo: Nichts Besseres im plunder, Spetzl.";
     }
 
     public String sellLoot() {
         if (items.isEmpty())
-            return "Brumo: Kein Plander da. Erst Enemy looten, dann verkaufen.";
+            return "Brumo: Kein plunder da. Erst Enemy looten, dann verkaufen.";
         int total = 0;
         for (String item : items) total += itemValue(item);
         int count = items.size();
         items.clear();
         gold += total;
-        return "Plander verkauft: " + count + " Item(s) for "
+        return "plunder verkauft: " + count + " Item(s) for "
             + total + " Gold. Gold now: " + gold + ".";
     }
 
@@ -1383,7 +1341,7 @@ public class GameState {
             + itemText(weaponItem) + " | Armor " + itemText(armorItem)
             + " | Amulet " + itemText(amuletItem) + ". Party: " + partyText()
             + ". Inventory: " + inventory
-            + ". Plander: " + (bag.length() == 0 ? "leer" : bag.toString()) + ".";
+            + ". plunder: " + (bag.length() == 0 ? "leer" : bag.toString()) + ".";
     }
 
     private void spawnRoom() {
@@ -1416,20 +1374,20 @@ public class GameState {
 
     public String encounterText() {
         if ("crossroads".equals(encounter))
-            return "Wegkreuzung: Links riecht es nach Kampf and Loot, rechts is es "
-                + "still, geradeaus shines etwas im Younkeln. Wohin?";
+            return "Crossroads: left smells of battle and loot, right is "
+                + "quiet, straight ahead something glitters in the dark. Where to?";
         if ("trader".equals(encounter))
-            return "Mira the Traderin klappt ihren Karren auf. \u201eHeal Potion 15, "
+            return "Mira the trader unfolds her cart. \u201cHeal Potion 15, "
                 + "Mana Potion 12, Item 60, Combat Scroll 50, Skill Scroll 80, "
-                + "Companion anheuern " + hireCost() + " Gold. Oder verkauf mir "
-                + "yourn Plander, Held.\u201c";
+                + "hire a companion for " + hireCost() + " gold. Or sell me "
+                + "your plunder, hero.\u201d";
         if ("shrine".equals(encounter))
-            return "A alter Schrein. Shrine Keeper Luma nickt you zu. "
-                + "\u201eBete am Prayer Shrine – Gefallne kommen back. "
-                + "Oder opfere 20 Gold.\u201c";
+            return "An old shrine. Shrine Keeper Luma nods at you. "
+                + "\u201cPray at the shrine - the fallen return. "
+                + "Or sacrifice 20 gold.\u201d";
         if ("wanderer".equals(encounter))
-            return "Jorin the Wanderer teilt sein Fire. \u201eSetz you. Ich kenne "
-                + "Stories about this Depth.\u201c";
+            return "Jorin the wanderer shares his fire. \u201cSit. I know "
+                + "stories about this depth.\u201d";
         return "";
     }
 
@@ -1518,7 +1476,7 @@ public class GameState {
                 if (gold < 20) return "Luma: \u201e20 Gold Opfer, du hast " + gold
                     + ". Beten is frei.\u201c";
                 gold -= 20;
-                String revived = reviveFalln();
+                String revived = reviveFallen();
                 playerHp = playerMaxHp;
                 companionHp = companionMaxHp;
                 for (int i = 0; i < companions.size(); i++) {
@@ -1532,7 +1490,7 @@ public class GameState {
                     + (revived.isEmpty() ? "" : " Wiederbelebt: " + revived + ".");
             }
             if (a.contains("bet")) {
-                String revived = reviveFalln();
+                String revived = reviveFallen();
                 int heal = Math.min(8, playerMaxHp - playerHp);
                 playerHp += heal;
                 playerMana = playerMaxMana;
@@ -1569,7 +1527,7 @@ public class GameState {
 
     private void spawnEnemy() {
         enemyName = ROOM_ENEMIES[room % ROOM_ENEMIES.length];
-        if (depth > 1 && room == 0) enemyName = "Ork";
+        if (depth > 1 && room == 0) enemyName = "Orc";
         enemyMaxHp = enemyBaseHp() + rng.nextInt(5) + (depth - 1) * 6 + room * 2;
         enemyHp = enemyMaxHp;
         enemyAcBonus = Math.min(4, (depth - 1) / 2);
@@ -1592,17 +1550,17 @@ public class GameState {
             count = 1 + rng.nextInt(Math.min(2, depth - 1 + chapter - 1) + 1);
             if (room >= 3 && rng.nextInt(100) + 1 <= 35) count++;
             String diff = difficulty();
-            if ("alreadyend".equals(diff)) count = Math.max(1, count - 1);
+            if ("gentle".equals(diff)) count = Math.max(1, count - 1);
             else if ("elite".equals(diff) && room >= 2) count++;
             count = Math.min(MAX_ENEMIES, count);
         }
         extraEnemies.clear();
-        String[] minions = {"Goblin", "Skeleton", "Cave Spider", "Cultis"};
+        String[] minions = {"Goblin", "Skeleton", "Cave Spider", "Cultist"};
         for (int i = 0; i < count - 1; i++) {
             String mtype = minions[rng.nextInt(minions.length)];
             int baseHp = "Skeleton".equals(mtype) ? 18
                 : "Cave Spider".equals(mtype) ? 12
-                : "Cultis".equals(mtype) ? 16 : 14;
+                : "Cultist".equals(mtype) ? 16 : 14;
             int mhp = baseHp + (depth - 1) * 4 + (chapter - 1) * 3;
             String mname = (chapter > 1 && !chapterEnemyAdj.isEmpty())
                 ? chapterEnemyAdj + "-" + mtype : mtype;
@@ -1612,7 +1570,7 @@ public class GameState {
     }
 
     public String nextRoom() {
-        if (finished) return "The Abenteuer is beendet. Starte a neuen Yourchlauf.";
+        if (finished) return "The adventure is over. Start a new run.";
         if ("combat".equals(encounter) && enemiesAlive() > 0 && !enemyNeutral)
             return "The Enemy Party still lives. Erst fight oder negotiate, dann weiter.";
         if (!"combat".equals(encounter) && !encounterResolved)
@@ -1660,7 +1618,7 @@ public class GameState {
     }
 
     // Speaking is never forbidden. Dialog coordinates the fight; the state
-    // machine deciof the whas a request actually does, the LLM only narrates.
+    // machine decides what a request actually does, the LLM only narrates.
     /** Resource principle: least HP left benefits first. "" = all full. */
     public String healTarget() {
         String best = "";
@@ -1891,7 +1849,7 @@ public class GameState {
             }
         }
         if (name.isEmpty())
-            return "Brumo: Niemand gefalln, Spetzl. Rolle stays in the Inventory.";
+            return "Brumo: Niemand fallen, Spetzl. Rolle stays in the Inventory.";
         inventory.remove("Revive Scroll");
         finished = false;
         return "✨ Revive Scroll: " + name + " steht wieder auf with " + hp + " HP!";
@@ -1989,6 +1947,16 @@ public class GameState {
             o.put("chapterGoal", chapterGoal);
             o.put("chapterEnemyAdj", chapterEnemyAdj);
             o.put("chapterLootPrefix", chapterLootPrefix);
+            o.put("areaName", areaName);
+            o.put("bossName", bossName);
+            o.put("questText", questText);
+            o.put("partyQuest", partyQuest);
+            o.put("dungeonIntrigue", dungeonIntrigue);
+            o.put("dungeonPalette", dungeonPalette);
+            o.put("imagePrompt", imagePrompt);
+            o.put("monsterNames", monsterNames);
+            o.put("dungeon", dungeon == null ? JSONObject.NULL
+                                             : dungeon.toJson());
             o.put("enemyDisplayName", enemyDisplayName);
             o.put("enemyPoisonTurns", enemyPoisonTurns);
             o.put("stoneSkinTurns", stoneSkinTurns);
@@ -2073,6 +2041,17 @@ public class GameState {
             g.chapterGoal = o.optString("chapterGoal", g.chapterGoal);
             g.chapterEnemyAdj = o.optString("chapterEnemyAdj", "");
             g.chapterLootPrefix = o.optString("chapterLootPrefix", "");
+            g.areaName = o.optString("areaName", g.areaName);
+            g.bossName = o.optString("bossName", g.bossName);
+            g.questText = o.optString("questText", g.questText);
+            g.partyQuest = o.optString("partyQuest", g.partyQuest);
+            g.dungeonIntrigue = o.optString("dungeonIntrigue", "");
+            g.dungeonPalette = o.optString("dungeonPalette", "crypt");
+            g.imagePrompt = o.optString("imagePrompt", g.imagePrompt);
+            g.monsterNames = o.optString("monsterNames", g.monsterNames);
+            org.json.JSONObject dungeonJson = o.optJSONObject("dungeon");
+            if (dungeonJson != null)
+                g.dungeon = Dungeon.validate(dungeonJson, g.seed, g.chapter);
             g.enemyDisplayName = o.optString("enemyDisplayName", g.enemyName);
             g.enemyPoisonTurns = o.optInt("enemyPoisonTurns", 0);
             g.stoneSkinTurns = o.optInt("stoneSkinTurns", 0);

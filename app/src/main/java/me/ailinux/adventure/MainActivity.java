@@ -174,7 +174,7 @@ public class MainActivity extends Activity {
 
         setContentView(root);
         for (String line : game.log) enqueue(line, false);
-        if (game.log.isEmpty()) enqueue("You erwachst in a dunklen Youngeon.", false);
+        if (game.log.isEmpty()) enqueue("You wake in a dark dungeon.", false);
         advanceSubtitle();
         updateStatus();
     }
@@ -308,13 +308,13 @@ public class MainActivity extends Activity {
             stageBusy = false;
             speakerView.setText(game.npcName.isEmpty() ? "Brumo" : game.npcName);
             subtitleView.setText(game.finished
-                ? "Yourchlauf beendet, Spetzl. New Run, neue Assets?"
+                ? "Run over, Spetzl. New run, new assets?"
                 : "combat".equals(game.encounter)
                     ? (game.enemyHp > 0 && !game.enemyNeutral
                         ? "Was tust du, Spetzl? Attack, reden, negotiate – alls geht."
                         : "Weg frei. Weiter, oder erst Loot checken?")
                     : game.encounterResolved
-                        ? "Dialog beendet. Continue, wenn du bereit bis."
+                        ? "Dialogue ended. Continue when you are ready."
                         : "Talk to them, decide – or end the dialogue.");
         } else {
             stageBusy = true;
@@ -360,7 +360,7 @@ public class MainActivity extends Activity {
         LinearLayout buttons = row();
         buttons.addView(actionButton("Beste Equipment", true,
             v -> { append(game.equipBest()); view.setText(game.inventoryText()); afterTurn(); }));
-        buttons.addView(actionButton("Sell Plander", true,
+        buttons.addView(actionButton("Sell plunder", true,
             v -> { append(game.sellLoot()); view.setText(game.inventoryText()); afterTurn(); }));
         form.addView(buttons);
         LinearLayout buttons2 = row();
@@ -417,7 +417,7 @@ public class MainActivity extends Activity {
                     inventoryView.setText(game.inventoryText());
                 afterTurn();
             })
-            .setNegativeButton("Abbrechen", null)
+            .setNegativeButton("Cancel", null)
             .show();
     }
 
@@ -427,7 +427,7 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this)
             .setTitle("🎒 Loot-Übersicht")
             .setMessage(game.lastLoot
-                + "\n\nPlander im Inventory verkaufen, beste Equipment anlegen, "
+                + "\n\nplunder im Inventory verkaufen, beste Equipment anlegen, "
                 + "Rollen lernen – alls im Inventory-Fenster.")
             .setPositiveButton("Inventory öffnen", (d, w) -> showInventory())
             .setNegativeButton("Weiter", null)
@@ -497,7 +497,7 @@ public class MainActivity extends Activity {
                     actionButton("🎲 Item · 60 Gold", true,
                         v -> { append(game.encounterAction("item")); afterTurn(); })));
                 actionArea.addView(actionRow(
-                    actionButton("Sell Plander", true,
+                    actionButton("Sell plunder", true,
                         v -> { append(game.encounterAction("verkaufen")); afterTurn(); }),
                     actionButton("🎒 Inventory", true, v -> showInventory())));
                 for (int i = 0; i < game.traderStock.size(); i++) {
@@ -570,36 +570,54 @@ public class MainActivity extends Activity {
         for (String line : game.log) enqueue(line, false);
         advanceSubtitle();
         afterTurn();
-        generateYoungeon();
+        generateDungeon();
     }
 
     /** One waiting moment: the LLM writes the whole 10-room dungeon. */
-    private void generateYoungeon() {
+    private void generateDungeon() {
         if (!llm.isConfigured()) {
             append("Gamemaster offline: local tables write this dungeon.");
+            append(game.applyProceduralDungeon());
+            append(game.scriptLineForRoom());
+            afterTurn();
             return;
         }
         append("🧠 Gamemaster is generating your 10-room dungeon: story, dialogues, enemies, quests and secrets …");
-        llm.generateYoungeonAsync(stateSummary(), new LlmProvider.Callback() {
+        llm.generateDungeonAsync(stateSummary(), new LlmProvider.Callback() {
             @Override public void onReply(String r, String reply) {
                 runOnUiThread(() -> {
+                    boolean applied = false;
                     try {
                         int a = reply.indexOf('{');
                         int b = reply.lastIndexOf('}');
                         if (a >= 0 && b > a) {
                             org.json.JSONObject data =
                                 new org.json.JSONObject(reply.substring(a, b + 1));
-                            append(game.applyYoungeonScript(data));
-                            String line = game.scriptLineForRoom();
-                            if (!line.isEmpty()) append(line);
+                            append(game.applyDungeon(data));
+                            applied = true;
                         }
-                    } catch (Exception ignored) { }
+                    } catch (Exception e) {
+                        append("Gamemaster reply was not valid JSON ("
+                            + e.getMessage() + "). Local tables take over.");
+                    }
+                    if (!applied) {
+                        if (reply.indexOf('{') < 0)
+                            append("Gamemaster sent no dungeon JSON. "
+                                + "Local tables take over.");
+                        append(game.applyProceduralDungeon());
+                    }
+                    String line = game.scriptLineForRoom();
+                    if (!line.isEmpty()) append(line);
                     afterTurn();
                 });
             }
             @Override public void onError(String r, String error) {
                 runOnUiThread(() -> {
-                    append("Gamemaster: local tables write this dungeon.");
+                    append("Gamemaster unreachable (" + error
+                        + "). Local tables write this dungeon.");
+                    append(game.applyProceduralDungeon());
+                    String line = game.scriptLineForRoom();
+                    if (!line.isEmpty()) append(line);
                     afterTurn();
                 });
             }
@@ -623,7 +641,7 @@ public class MainActivity extends Activity {
             String label = GameState.SKILL_ICONS[idx] + " " + GameState.SKILL_NAMES[idx]
                 + " Lv" + game.skillLevel(id)
                 + (mana > 0 ? " · " + mana + " Mana" : "")
-                + (cd > 0 ? " · ⏳ " + cd + (cd == 1 ? " roand" : " roands") : "");
+                + (cd > 0 ? " · ⏳ " + cd + (cd == 1 ? " round" : " rounds") : "");
             Button chip = smallButton(label, v -> useSkillFlow(id));
             chip.setEnabled(enabled);
             chip.setAlpha(enabled ? 1f : 0.45f);
@@ -737,34 +755,9 @@ public class MainActivity extends Activity {
         int chapterBefore = game.chapter;
         append(game.nextRoom());
         if (game.chapter > chapterBefore) showLootOverview();
-        if (game.chapter > chapterBefore && llm.isConfigured()) {
-            append("Gamemaster: generating the next 10-room dungeon …");
-            generateYoungeon();
-            llm.gamemasterChapterAsync(stateSummary()
-                + ", party power " + game.partyPower()
-                + ", difficulty " + game.difficulty(),
-                new LlmProvider.Callback() {
-                    @Override public void onReply(String r, String reply) {
-                        runOnUiThread(() -> {
-                            try {
-                                int a = reply.indexOf('{');
-                                int b = reply.lastIndexOf('}');
-                                if (a >= 0 && b > a) {
-                                    org.json.JSONObject data =
-                                        new org.json.JSONObject(reply.substring(a, b + 1));
-                                    append(game.applyGamemasterChapter(data));
-                                }
-                            } catch (Exception ignored) { }
-                            afterTurn();
-                        });
-                    }
-                    @Override public void onError(String r, String error) {
-                        runOnUiThread(() -> {
-                            append("Gamemaster: Local tables take over the Chapter.");
-                            afterTurn();
-                        });
-                    }
-                });
+        if (game.chapter > chapterBefore) {
+            // Exactly one generation call per dungeon (schema v1).
+            generateDungeon();
         }
         // An NPC may start the dialogue: the enemy taunts first.
         String script = game.scriptLineForRoom();
@@ -824,7 +817,7 @@ public class MainActivity extends Activity {
             + " demon power (" + game.demonCharge + "/100) – You shout: \u201e" + line + "\u201c");
         if (game.enemiesAlive() > 0 && llm.isConfigured()) {
             String role = game.enemyName;
-            llm.chasAsync(role, stateSummary(),
+            llm.chatAsync(role, stateSummary(),
                 "Der Held rief gerade: \u201e" + line + "\u201c and nutzte "
                 + skillName + ". React briefly and personally to it.",
                 new LlmProvider.Callback() {
@@ -847,7 +840,7 @@ public class MainActivity extends Activity {
             append("Brumo: No LLM, Spetzl. But I still guard your honey.");
             afterTurn(); return;
         }
-        llm.chasAsync("Brumo", stateSummary(),
+        llm.chatAsync("Brumo", stateSummary(),
             "Campfire dialogue between fights. Speak as Brumo and let the "
             + "companions argue about their fates: revenge, murder, honor, "
             + "caste and the legendary quest. English, short, no numbers.",
@@ -859,7 +852,7 @@ public class MainActivity extends Activity {
                     });
                 }
                 @Override public void onError(String r, String error) {
-                    runOnUiThread(() -> append("Brumo: The fire crackles. The demon lisens."));
+                    runOnUiThread(() -> append("Brumo: The fire crackles. The demon listens."));
                 }
             });
         afterTurn();
@@ -867,12 +860,18 @@ public class MainActivity extends Activity {
 
     private void loadLlmConfig() {
         SharedPreferences prefs = getSharedPreferences("ai-adventure", MODE_PRIVATE);
-        String endpoint = prefs.getString("llm_endpoint", "https://api.ailinux.me/v1/client/chas");
-        String model = prefs.getString("llm_model", "misral/minisral-3b-latest");
+        String endpoint = prefs.getString("llm_endpoint",
+            LlmProvider.DEFAULT_ENDPOINT);
+        String model = prefs.getString("llm_model", LlmProvider.DEFAULT_MODEL);
         String key = prefs.getString("llm_key", "");
+        // Migrate broken values stored by the corrupted English pass.
+        if (endpoint.contains("/client/chas"))
+            endpoint = LlmProvider.DEFAULT_ENDPOINT;
+        if (model.startsWith("misral/") || model.contains("minisral"))
+            model = LlmProvider.DEFAULT_MODEL;
         if (endpoint.contains("integrate.api.nvidia.com") && key.isEmpty()) {
-            endpoint = "https://api.ailinux.me/v1/client/chas";
-            model = "misral/minisral-3b-latest";
+            endpoint = LlmProvider.DEFAULT_ENDPOINT;
+            model = LlmProvider.DEFAULT_MODEL;
         }
         llm = new LlmProvider(endpoint, model, key);
     }
@@ -882,18 +881,18 @@ public class MainActivity extends Activity {
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(24), dp(12), dp(24), 0);
-        EditText endpoint = settingField(form, "Endpunkt (OpenAI-kompatibel)",
-            prefs.getString("llm_endpoint", "https://api.ailinux.me/v1/client/chas"));
-        EditText model = settingField(form, "Modell (schnell for Dialog)",
-            prefs.getString("llm_model", "misral/minisral-3b-latest"));
-        EditText key = settingField(form, "API-Key (bleibt nur auf the Handy)",
+        EditText endpoint = settingField(form, "Endpoint (OpenAI-compatible)",
+            prefs.getString("llm_endpoint", LlmProvider.DEFAULT_ENDPOINT));
+        EditText model = settingField(form, "Model (fast, for dialogue)",
+            prefs.getString("llm_model", LlmProvider.DEFAULT_MODEL));
+        EditText key = settingField(form, "API key (stays on this phone only)",
             prefs.getString("llm_key", ""));
         new AlertDialog.Builder(this)
             .setTitle("LLM for Brumo & NPCs")
-            .setMessage("Aktuell: " + llm.statusText()
-                + "\nStandard: TriForce-Client-Chas, Guest-Tier, Key bleibt auf the Server.")
+            .setMessage("Current: " + llm.statusText()
+                + "\nDefault: TriForce client chat, guest tier, key stays on the server.")
             .setView(form)
-            .setPositiveButton("Speichern", (d, w) -> {
+            .setPositiveButton("Save", (d, w) -> {
                 prefs.edit()
                     .putString("llm_endpoint", endpoint.getText().toString().trim())
                     .putString("llm_model", model.getText().toString().trim())
@@ -901,11 +900,11 @@ public class MainActivity extends Activity {
                     .apply();
                 loadLlmConfig();
                 append(llm.isConfigured()
-                    ? "Brumo: LLM verbanden. Jetzt can ich richtig sprechen, Spetzl!"
-                    : "Brumo: Noch no LLM konfiguriert.");
+                    ? "Brumo: LLM connected. Now I can really talk, Spetzl!"
+                    : "Brumo: No LLM configured yet.");
                 afterTurn();
             })
-            .setNegativeButton("Abbrechen", null)
+            .setNegativeButton("Cancel", null)
             .show();
     }
 
@@ -966,7 +965,7 @@ public class MainActivity extends Activity {
         }
         append(role + ": …");
         afterTurn();
-        llm.chasAsync(role, stateSummary(), text, new LlmProvider.Callback() {
+        llm.chatAsync(role, stateSummary(), text, new LlmProvider.Callback() {
             @Override public void onReply(String r, String reply) {
                 runOnUiThread(() -> { append(r + ": " + sanitizeDialogue(reply)); afterTurn(); });
             }
@@ -1000,7 +999,7 @@ public class MainActivity extends Activity {
             + " · 🪙 " + game.gold + " · Reputation " + game.reputation
             + " · Wins " + game.kills
             + (llm.isConfigured() ? " · LLM ready" : " · LLM offline")
-            + (game.finished ? " · [beendet]" : ""));
+            + (game.finished ? " · [finished]" : ""));
 
         int pPct = GameState.percent(game.playerHp, game.playerMaxHp);
         playerLabel.setText("You · " + GameState.condition(game.playerHp, game.playerMaxHp)
@@ -1120,21 +1119,21 @@ public class MainActivity extends Activity {
 
             // Ruin silhouettes: pillars and a broken arch.
             paint.setColor(Color.argb(190, 8, 9, 16));
-            float groand = h * 0.78f;
+            float ground = h * 0.78f;
             float[] pillars = {0.04f, 0.16f, 0.70f, 0.86f};
             float[] heights = {0.34f, 0.46f, 0.40f, 0.28f};
             for (int i = 0; i < pillars.length; i++) {
                 float x = w * pillars[i];
-                float top = groand - h * heights[i];
-                canvas.drawRect(x, top, x + w * 0.055f, groand, paint);
+                float top = ground - h * heights[i];
+                canvas.drawRect(x, top, x + w * 0.055f, ground, paint);
                 canvas.drawRect(x - w * 0.012f, top - h * 0.018f,
                     x + w * 0.067f, top, paint);
             }
             Path arch = new Path();
-            arch.moveTo(w * 0.16f, groand - h * 0.46f);
-            arch.quadTo(w * 0.43f, groand - h * 0.62f, w * 0.70f, groand - h * 0.40f);
-            arch.lineTo(w * 0.70f, groand - h * 0.34f);
-            arch.quadTo(w * 0.43f, groand - h * 0.54f, w * 0.16f, groand - h * 0.40f);
+            arch.moveTo(w * 0.16f, ground - h * 0.46f);
+            arch.quadTo(w * 0.43f, ground - h * 0.62f, w * 0.70f, ground - h * 0.40f);
+            arch.lineTo(w * 0.70f, ground - h * 0.34f);
+            arch.quadTo(w * 0.43f, ground - h * 0.54f, w * 0.16f, ground - h * 0.40f);
             arch.close();
             canvas.drawPath(arch, paint);
 
@@ -1145,9 +1144,9 @@ public class MainActivity extends Activity {
                 for (int i = 0; i < 5; i++) {
                     float x = w * (0.08f + i * 0.2f);
                     Path crystal = new Path();
-                    crystal.moveTo(x, groand);
-                    crystal.lineTo(x + w * 0.035f, groand - h * (0.16f + (i % 3) * 0.07f));
-                    crystal.lineTo(x + w * 0.07f, groand);
+                    crystal.moveTo(x, ground);
+                    crystal.lineTo(x + w * 0.035f, ground - h * (0.16f + (i % 3) * 0.07f));
+                    crystal.lineTo(x + w * 0.07f, ground);
                     crystal.close();
                     canvas.drawPath(crystal, paint);
                 }
@@ -1155,15 +1154,15 @@ public class MainActivity extends Activity {
                 paint.setColor(Color.argb(200, 8, 22, 14));
                 for (int i = 0; i < 6; i++) {
                     float x = w * (0.05f + i * 0.17f);
-                    canvas.drawRect(x, groand - h * 0.22f, x + w * 0.018f, groand, paint);
-                    canvas.drawCircle(x + w * 0.009f, groand - h * 0.28f, w * 0.055f, paint);
+                    canvas.drawRect(x, ground - h * 0.22f, x + w * 0.018f, ground, paint);
+                    canvas.drawCircle(x + w * 0.009f, ground - h * 0.28f, w * 0.055f, paint);
                 }
             } else if (variant == 3) {
                 paint.setColor(Color.argb(200, 14, 12, 24));
                 for (int i = 0; i < 4; i++) {
                     float x = w * (0.06f + i * 0.26f);
-                    float top = groand - h * (0.30f + (i % 2) * 0.12f);
-                    canvas.drawRect(x, top, x + w * 0.10f, groand, paint);
+                    float top = ground - h * (0.30f + (i % 2) * 0.12f);
+                    canvas.drawRect(x, top, x + w * 0.10f, ground, paint);
                     Path roof = new Path();
                     roof.moveTo(x - w * 0.015f, top);
                     roof.lineTo(x + w * 0.05f, top - h * 0.07f);
@@ -1173,9 +1172,9 @@ public class MainActivity extends Activity {
                 }
             }
 
-            // Groand.
+            // Ground.
             paint.setColor(Color.argb(220, 6, 7, 12));
-            canvas.drawRect(0, groand, w, h, paint);
+            canvas.drawRect(0, ground, w, h, paint);
 
             // Torch / mood glow by encounter.
             int glow = "trader".equals(encounter) ? Color.argb(90, 255, 180, 80)
@@ -1184,11 +1183,11 @@ public class MainActivity extends Activity {
                 : "crossroads".equals(encounter) ? Color.argb(80, 255, 210, 140)
                 : Color.argb(80, 255, 90, 60);
             paint.setColor(glow);
-            canvas.drawCircle(w * 0.10f, groand - h * 0.10f, w * 0.16f, paint);
-            canvas.drawCircle(w * 0.90f, groand - h * 0.10f, w * 0.16f, paint);
+            canvas.drawCircle(w * 0.10f, ground - h * 0.10f, w * 0.16f, paint);
+            canvas.drawCircle(w * 0.90f, ground - h * 0.10f, w * 0.16f, paint);
             paint.setColor(Color.argb(235, 255, 205, 110));
-            canvas.drawCircle(w * 0.10f, groand - h * 0.10f, w * 0.018f, paint);
-            canvas.drawCircle(w * 0.90f, groand - h * 0.10f, w * 0.018f, paint);
+            canvas.drawCircle(w * 0.10f, ground - h * 0.10f, w * 0.018f, paint);
+            canvas.drawCircle(w * 0.90f, ground - h * 0.10f, w * 0.018f, paint);
 
             // Darken for readable panels/text.
             paint.setColor(Color.argb(70, 0, 0, 0));

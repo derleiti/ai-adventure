@@ -388,9 +388,9 @@ def test_learn_all_scrolls_and_plunder():
 
 def test_difficulty_and_gamemaster_chapter():
     g = GameState(71)
-    assert g.difficulty() in ("schonend", "fair", "elite")
+    assert g.difficulty() in ("gentle", "fair", "elite")
     g.chapter = 6  # expectation grows, fresh group is undergeared
-    assert g.difficulty() == "schonend"
+    assert g.difficulty() == "gentle"
     msg = g.apply_gamemaster_chapter({
         "title": "Die Honigkrone 999", "goal": "Finde den Bienenstock",
         "enemy_adj": "Wachs", "loot_prefix": "Honig-",
@@ -506,3 +506,79 @@ def test_prompt_combo_originality():
         "Demon of my blood, tear their rage apart and burn every murder shadow")
     assert long > short
     assert tier2 in ("BRUTAL", "LEGENDARY")
+
+
+# --- Slice 1: dungeon asset schema v1 ---
+
+def test_dungeon_validator_repairs_broken_llm_output():
+    from dungeon import validate_dungeon, ROOM_TYPES
+    broken = {"title": "The Sunken Choir 9", "palette": "neon",
+              "skill_scroll": "Death Ray",
+              "rooms": [{"title": "Gate", "type": "trader",
+                         "speaker": "Mira", "line": "Deals, hero!",
+                         "enemy": {"archetype": "dragon", "name": "Puff 3",
+                                   "taunt": "Roar 99"},
+                         "secret": {"hint": "Loose brick",
+                                    "trigger": "explode",
+                                    "reward": "kingdom"}},
+                        {"type": "trader"}, {"type": "shrine"},
+                        {"type": "shrine"}]}
+    d = validate_dungeon(broken, seed=5, chapter=2)
+    assert d["schema"] == 1 and len(d["rooms"]) == 10
+    assert d["rooms"][4]["type"] == "elite" and d["rooms"][9]["type"] == "boss"
+    assert sum(1 for r in d["rooms"] if r["type"] == "trader") <= 1
+    assert sum(1 for r in d["rooms"] if r["type"] == "shrine") <= 1
+    assert sum(1 for r in d["rooms"]
+               if r["type"] in ("combat", "elite", "boss")) >= 5
+    assert all(r["type"] in ROOM_TYPES for r in d["rooms"])
+    assert d["palette"] in ("crypt", "ember", "frost", "swamp", "void", "honey")
+    assert d["skill_scroll"] == ""  # unknown skill rejected
+    assert not any(c.isdigit() for c in d["title"])
+    room = d["rooms"][0]
+    assert room["enemy"]["archetype"] != "dragon"
+    assert not any(c.isdigit() for c in room["enemy"]["taunt"])
+    assert room["secret"]["trigger"] in ("search", "negotiate", "kill",
+                                         "pray", "pay")
+    assert room["secret"]["reward"] in ("chest", "scroll", "potion",
+                                        "gold", "reputation", "none")
+
+
+def test_dungeon_validator_accepts_valid_llm_output():
+    from dungeon import validate_dungeon, procedural_dungeon
+    good = procedural_dungeon(7, 1)
+    good["title"] = "The Glass Labyrinth"
+    good["rooms"][0]["enemy"]["name"] = "Vex the Unpaid"
+    d = validate_dungeon(good, seed=7, chapter=1)
+    assert d["title"] == "The Glass Labyrinth"
+    assert d["rooms"][0]["enemy"]["name"] == "Vex the Unpaid"
+    assert d["skill_scroll"] == good["skill_scroll"]
+
+
+def test_procedural_dungeon_deterministic_and_varies():
+    from dungeon import procedural_dungeon, validate_dungeon
+    a = procedural_dungeon(42, 1)
+    b = procedural_dungeon(42, 1)
+    c = procedural_dungeon(43, 1)
+    assert a == b and a != c
+    assert validate_dungeon(a, seed=42, chapter=1)["rooms"][9]["type"] == "boss"
+    titles = {procedural_dungeon(seed, 1)["title"] for seed in range(20)}
+    assert len(titles) > 1  # not the same story every run
+
+
+def test_apply_dungeon_and_save_load_roundtrip():
+    g = GameState(21)
+    msg = g.apply_procedural_dungeon()
+    assert "Dungeon generated" in msg and len(g.dungeon["rooms"]) == 10
+    assert g.boss_name == g.dungeon["boss"]
+    assert any(i.startswith("Skill Scroll:") for i in g.inventory)
+    line = g.script_line_for_room()
+    assert line and "reward" not in line.lower()
+    h = GameState.load_json(g.save_json())
+    assert h.dungeon == g.dungeon and h.boss_name == g.boss_name
+    assert h.script_line_for_room() == line
+
+
+def test_apply_dungeon_garbage_falls_back():
+    g = GameState(3)
+    msg = g.apply_dungeon("not a dungeon")
+    assert "Dungeon generated" in msg and len(g.dungeon["rooms"]) == 10

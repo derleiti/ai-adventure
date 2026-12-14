@@ -26,3 +26,31 @@ Stand: 2026-12-14, Slice 1
 - APK noch nicht auf dem Pixel installiert und hardwaregetestet.
 - LLM-Anbindung (NVIDIA NIM schnell/groß), Szenenbilder, Sprache/Mikrofon und Autopilot sind Schnittstelle bzw. Konzept, noch nicht live verdrahtet.
 - Kein Tag/Release ohne Markus' Go. Lizenz noch zu entscheiden.
+
+## 2026-12-14 — Slice 0 + 1 (v0.5.0)
+
+Review finding (verified live): the shipped app never reached the LLM.
+Default endpoint was `https://api.ailinux.me/v1/client/chas` (HTTP 404)
+and every model name was misspelled `misral/minisral-*` (HTTP 403);
+the blind English word replacement had also corrupted code and text
+(`Youngeon`, `roands`, `Cultis`, `alreadyend`, gibberish personas) and
+`versionName` still said 0.1.8. The gamemaster therefore always fell
+back to local tables — the same lines every run.
+
+Slice 0 (truth): endpoint `.../client/chat`, models
+`mistral/ministral-3b-latest` / `mistral/mistral-medium-latest`
+(verified HTTP 200, guest tier), personas rewritten in clean English,
+corruption tokens fixed, stored broken settings migrated on load,
+exactly one generation call per dungeon, gamemaster errors shown in
+the game log instead of swallowed, honest `versionName 0.5.0`, CI
+corruption guard.
+
+Slice 1 (asset schema v1, `docs/DUNGEON_SCHEMA.md`): one dungeon
+structure, two producers — LLM gamemaster or procedural fallback.
+Validator/repair in `core/dungeon.py` (Python truth, 5 new tests,
+56 total) and Java mirror `Dungeon.java`; exactly 10 rooms, room 5
+elite, room 10 boss, caps for trader/shrine/wanderer, at least 5
+combat rooms, enum repair, digit-stripped dialogue, unknown skill
+scrolls rejected. Dungeon is structured state (no flattened script
+strings), secret shown as hint only, full asset persisted in
+save/load. Next: Slice 2 makes the asset drive encounters/enemies.
