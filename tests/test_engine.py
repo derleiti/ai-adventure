@@ -472,3 +472,15 @@ def test_enemy_always_drops_plunder_and_potions():
         assert 2 <= g.inventory.count("Manatrank") - mana_before <= 5
         # gear always drops: equipped or plunder grows
         assert len(g.items) >= before_items
+
+
+def test_soulbound_demon_form():
+    g = GameState(7)
+    assert "daemonenform" in g.skills
+    assert g.demon_charge == 40
+    msg = g.use_skill("daemonenform")
+    assert "Dämonenkraft 40/50" in msg
+    g.charge_demon(15)
+    msg = g.use_skill("daemonenform")
+    assert "DÄMONENFORM" in msg and g.demon_form_turns == 3
+    assert g.demon_charge == 5

@@ -92,6 +92,8 @@ SKILLS = {
                    "desc": "Charisma-Wurf: Frieden, Loot und Ruf – oder Wut."},
     "brumo_heil": {"name": "Brumo: Heilzauber", "icon": "🐻", "mana": 0, "cd": 3,
                    "desc": "Brumo heilt dich für 3 von seinem Mana."},
+    "daemonenform": {"name": "Dämonenform", "icon": "😈", "mana": 0, "cd": 0,
+                     "desc": "Seelengebundener Dämon: ab 50 Dämonenkraft 3 Runden +6 Schaden und Lebensraub. Sprüche mit Skills laden Kraft."},
     "heiltrank": {"name": "Heiltrank", "icon": "🧪", "mana": 0, "cd": 1,
                   "desc": "Heilt 10-16 HP aus dem Inventar."},
     "manatrank": {"name": "Manatrank", "icon": "🔮", "mana": 0, "cd": 1,
@@ -121,7 +123,7 @@ SKILLS = {
     "baerensegen": {"name": "Bärensegen", "icon": "✨", "mana": 5, "cd": 6,
                     "desc": "Brumos Segen: Heilung, Mana und Ruf-Schutz."},
 }
-STARTER_SKILLS = ["angriff", "verteidigen", "verhandeln", "brumo_heil",
+STARTER_SKILLS = ["angriff", "verteidigen", "verhandeln", "brumo_heil", "daemonenform",
                   "heiltrank", "manatrank"]
 LEARNABLE_SKILLS = [k for k in SKILLS if k not in STARTER_SKILLS]
 
@@ -235,6 +237,8 @@ class GameState:
     last_loot: str = ""
     trader_stock: list = field(default_factory=list)
     passage_trader: bool = False  # after a cleared 10-room passage
+    demon_charge: int = 40  # soulbound demon power, charged by battle lines
+    demon_form_turns: int = 0
 
     def __post_init__(self):
         self._rng = random.Random(self.seed)
@@ -339,6 +343,8 @@ class GameState:
             self.skill_cooldowns[skill_id] = max(0, self.skill_cooldowns[skill_id] - 1)
         if self.party_buff_turns > 0:
             self.party_buff_turns -= 1
+        if self.demon_form_turns > 0:
+            self.demon_form_turns -= 1
         if self.player_down > 0:
             self.player_down -= 1
             if self.player_down == 0 and self.player_hp <= 0:
@@ -414,6 +420,10 @@ class GameState:
             return roll, ac, dmg
         return roll, ac, 0
 
+    def charge_demon(self, amount):
+        self.demon_charge = min(100, self.demon_charge + amount)
+        return self.demon_charge
+
     def use_skill(self, skill_id):
         """Unified entry: every action is a skill with mana/cooldown/level."""
         if skill_id not in SKILLS:
@@ -449,6 +459,19 @@ class GameState:
                           and self.heal_target() is not None)
             if usable:
                 self.skill_cooldowns[skill_id] = sk["cd"]
+        if skill_id == "daemonenform":
+            if self.demon_form_turns > 0:
+                msg = f"😈 Dämon: Ich bin schon wach, Held. Noch {self.demon_form_turns} Runden."
+                self.log.append(msg); return msg
+            if self.demon_charge < 50:
+                msg = (f"😈 Dämon flüstert: Sprich mit mir, wirf Sprüche mit deinen Skills. "
+                       f"Dämonenkraft {self.demon_charge}/50.")
+                self.log.append(msg); return msg
+            self._begin_turn()
+            self.demon_charge -= 50
+            self.demon_form_turns = 3
+            msg = "😈 DÄMONENFORM! Dein innerer Dämon übernimmt: +6 Schaden und Lebensraub für 3 Runden."
+            self.log.append(msg); return msg
         if skill_id == "angriff":
             return self.player_attack()
         if skill_id == "verhandeln":
@@ -556,6 +579,11 @@ class GameState:
         roll, dmg = self._attack(ac, (3 + wp, 10 + wp))
         if dmg and self.flame_blade_turns > 0:
             dmg += 4
+        if dmg and self.demon_form_turns > 0:
+            dmg += 6
+            self.player_hp = min(self.player_max_hp, self.player_hp + 2)
+        if dmg:
+            self.charge_demon(8)
         self.enemy_hp = max(0, self.enemy_hp - dmg)
         msg = f"Du würfelst {roll} (gegen RK {ac})" + (
             f" und triffst für {dmg}. Gegner HP: {self.enemy_hp}" if dmg else " und verfehlst.")

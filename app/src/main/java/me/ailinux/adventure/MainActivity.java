@@ -159,7 +159,7 @@ public class MainActivity extends Activity {
         // Prompt: always visible, speaking is never forbidden.
         LinearLayout inputRow = row();
         input = new EditText(this);
-        input.setHint("Sprich Brumo oder Gegner beim Namen an …");
+        input.setHint("😈 Spruch an deinen Dämon / Satz für den Skill …");
         input.setTextColor(Color.WHITE);
         input.setHintTextColor(Color.rgb(170, 178, 195));
         input.setSingleLine(true);
@@ -766,7 +766,8 @@ public class MainActivity extends Activity {
         if (pendingLine.isEmpty()) return;
         String line = pendingLine;
         pendingLine = "";
-        append("Du rufst: \u201e" + line + "\u201c");
+        game.chargeDemon(15);
+        append("😈 Dämonenkraft " + game.demonCharge + "/100 – Du rufst: \u201e" + line + "\u201c");
         if (game.enemiesAlive() > 0 && llm.isConfigured()) {
             String role = game.enemyName;
             llm.chatAsync(role, stateSummary(),

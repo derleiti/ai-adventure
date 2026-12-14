@@ -74,28 +74,29 @@ public class GameState {
     // any other. Learnable skills drop as Fertigkeitsrollen from enemies;
     // duplicate scrolls raise the skill level.
     public static final String[] SKILL_IDS = {
-        "angriff", "verteidigen", "verhandeln", "brumo_heil", "heiltrank", "manatrank",
+        "angriff", "verteidigen", "verhandeln", "brumo_heil", "daemonenform", "heiltrank", "manatrank",
         "wirbelwind", "feuerball", "eislanze", "schattenschritt", "blutrausch",
         "donnerfaust", "giftpfeil", "honigregen", "schildwall", "steinhaut",
         "flammenklinge", "baerensegen"
     };
     public static final String[] SKILL_NAMES = {
-        "Angriff", "Verteidigen", "Verhandeln", "Brumo: Heilzauber", "Heiltrank", "Manatrank",
+        "Angriff", "Verteidigen", "Verhandeln", "Brumo: Heilzauber", "Dämonenform", "Heiltrank", "Manatrank",
         "Wirbelwind", "Feuerball", "Eislanze", "Schattenschritt", "Blutrausch",
         "Donnerfaust", "Giftpfeil", "Honigregen", "Schildwall", "Steinhaut",
         "Flammenklinge", "Bärensegen"
     };
     public static final String[] SKILL_ICONS = {
-        "⚔", "🛡", "🤝", "🐻", "🧪", "🔮",
+        "⚔", "🛡", "🤝", "🐻", "😈", "🧪", "🔮",
         "🌪", "🔥", "❄", "🌑", "🩸", "⚡", "☠", "🍯", "🧱", "🪨", "🗡", "✨"
     };
-    public static final int[] SKILL_MANA = {0,0,0,0,0,0, 3,4,3,3,0,4,2,4,2,3,3,5};
-    public static final int[] SKILL_CD = {0,1,2,3,1,1, 3,2,3,4,4,4,3,4,4,5,5,6};
+    public static final int[] SKILL_MANA = {0,0,0,0,0,0,0, 3,4,3,3,0,4,2,4,2,3,3,5};
+    public static final int[] SKILL_CD = {0,1,2,3,0,1,1, 3,2,3,4,4,4,3,4,4,5,5,6};
     public static final String[] SKILL_DESC = {
         "Waffenangriff mit deiner ausgerüsteten Waffe.",
         "Brumo stellt sich vor dich: nächster Treffer halber Schaden.",
         "Charisma-Wurf: Frieden, Loot und Ruf – oder Wut.",
         "Brumo heilt dich für 3 von seinem Mana.",
+        "Seelengebundener Dämon: ab 50 Dämonenkraft 3 Runden +6 Schaden und Lebensraub. Sprüche mit Skills laden Kraft.",
         "Heilt 10-16 HP aus dem Inventar.",
         "Füllt dein und Brumos Mana.",
         "Zwei schnelle Hiebe mit Waffenschaden.",
@@ -190,6 +191,8 @@ public class GameState {
     public int playerDown = 0;
     public int brumoDown = 0;
     public int partyBuffTurns = 0;
+    public int demonCharge = 40;
+    public int demonFormTurns = 0;
     public String lastLoot = "";
     public static final int MAX_PARTY = 5;
     public static final int MAX_ENEMIES = 5;
@@ -224,7 +227,7 @@ public class GameState {
         this.seed = seed;
         this.rng = new Random(seed);
         inventory.add("Heiltrank");
-        for (int i = 0; i < 6; i++) skills.add(SKILL_IDS[i]);
+        for (int i = 0; i < 7; i++) skills.add(SKILL_IDS[i]);
         log.add("Ebene 1: " + theme() + ". " + THEME_TEXTS[0] + " " + ROOM_TEXTS[0]
             + " Ein Goblin tritt aus dem Schatten. HP: " + enemyHp);
     }
@@ -358,6 +361,7 @@ public class GameState {
         for (String id : new ArrayList<>(skillCooldowns.keySet()))
             skillCooldowns.put(id, Math.max(0, skillCooldowns.get(id) - 1));
         if (partyBuffTurns > 0) partyBuffTurns--;
+        if (demonFormTurns > 0) demonFormTurns--;
         if (playerDown > 0 && --playerDown == 0 && playerHp <= 0)
             playerHp = playerMaxHp / 2;
         if (brumoDown > 0 && --brumoDown == 0 && companionHp <= 0)
@@ -464,6 +468,11 @@ public class GameState {
     }
 
     /** Unified entry: every action is a skill with mana/cooldown/level. */
+    public int chargeDemon(int amount) {
+        demonCharge = Math.min(100, demonCharge + amount);
+        return demonCharge;
+    }
+
     public String useSkill(String id) {
         int idx = skillIndex(id);
         if (idx < 0) return "Brumo: Diese Fertigkeit gibt es nicht.";
@@ -492,6 +501,16 @@ public class GameState {
             if (id.equals("manatrank")) usable = inventory.contains("Manatrank");
             if (id.equals("brumo_heil")) usable = companionMana >= 3 && healCooldown == 0 && !healTarget().isEmpty();
             if (usable) skillCooldowns.put(id, SKILL_CD[idx]);
+        }
+        if (id.equals("daemonenform")) {
+            if (demonFormTurns > 0)
+                return "😈 Dämon: Ich bin schon wach, Held. Noch " + demonFormTurns + " Runden.";
+            if (demonCharge < 50)
+                return "😈 Dämon flüstert: Sprich mit mir, wirf Sprüche mit deinen Skills. Dämonenkraft " + demonCharge + "/50.";
+            beginTurn();
+            demonCharge -= 50;
+            demonFormTurns = 3;
+            return "😈 DÄMONENFORM! Dein innerer Dämon übernimmt: +6 Schaden und Lebensraub für 3 Runden.";
         }
         if (id.equals("angriff")) return playerAttack();
         if (id.equals("verhandeln")) return negotiate();
@@ -1869,6 +1888,8 @@ public class GameState {
             o.put("playerDown", playerDown);
             o.put("brumoDown", brumoDown);
             o.put("partyBuffTurns", partyBuffTurns);
+            o.put("demonCharge", demonCharge);
+            o.put("demonFormTurns", demonFormTurns);
             o.put("lastLoot", lastLoot);
             o.put("traderStock", new JSONArray(traderStock));
             o.put("passageTrader", passageTrader);
@@ -1918,6 +1939,7 @@ public class GameState {
             if (sk != null && sk.length() > 0) {
                 g.skills.clear();
                 for (int i = 0; i < sk.length(); i++) g.skills.add(sk.optString(i));
+                if (!g.skills.contains("daemonenform")) g.skills.add(4, "daemonenform");
             }
             JSONObject levels = o.optJSONObject("skillLevels");
             if (levels != null) {
@@ -1954,6 +1976,8 @@ public class GameState {
             g.playerDown = o.optInt("playerDown", 0);
             g.brumoDown = o.optInt("brumoDown", 0);
             g.partyBuffTurns = o.optInt("partyBuffTurns", 0);
+            g.demonCharge = o.optInt("demonCharge", 40);
+            g.demonFormTurns = o.optInt("demonFormTurns", 0);
             g.lastLoot = o.optString("lastLoot", "");
             JSONArray stock = o.optJSONArray("traderStock");
             if (stock != null) for (int i = 0; i < stock.length(); i++)
