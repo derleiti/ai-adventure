@@ -48,10 +48,9 @@ public class LlmProvider {
     }
 
     private static final String DIALOGUE_RULE =
-        " Harte Regel: Du führst nur Dialog. Nenne niemals Zahlen, Schaden, "
-        + "Trefferpunkte, Würfe, Loot oder Ausgänge und behaupte nie, dass "
-        + "jemand getroffen, verletzt oder besiegt wurde. Angriffe und "
-        + "Schaden entscheidet allein das Spiel über Fertigkeiten.";
+        " Hard rule: dialogue only. Never name numbers, damage, hit points, "
+        + "rolls, loot or outcomes, and never claim someone was hit, hurt or "
+        + "defeated. Attacks and damage are decided by the game via skills.";
 
     public static String persona(String role) {
         return personaBase(role) + DIALOGUE_RULE;
@@ -60,44 +59,44 @@ public class LlmProvider {
     private static String personaBase(String role) {
         if ("Goblin".equals(role))
             return "Du bist ein frecher Goblin in einem Dungeon, Gegner des Spielers. "
-                + "Sprich kurz, gierig und auf Deutsch, maximal 2 Sätze. "
+                + "Sprich kurz, gierig und in English, max 2 sentences. "
                 + "Du entscheidest keine Würfe oder Schäden, das macht das Spiel.";
         if ("Skelett".equals(role))
             return "Du bist ein klapperndes Skelett in einer Krypta, Gegner des Spielers. "
-                + "Sprich kurz, düster und auf Deutsch, maximal 2 Sätze. "
+                + "Sprich kurz, düster und in English, max 2 sentences. "
                 + "Du entscheidest keine Würfe oder Schäden, das macht das Spiel.";
         if ("Spielmeister".equals(role))
             return "Du bist der Spielmeister eines endlosen Dark-Fantasy-Dungeons. "
-                + "Beschreibe die Szene in maximal 3 Sätzen auf Deutsch. Würfe, Schaden, "
+                + "Beschreibe die Szene in max 3 sentences in English. Würfe, Schaden, "
                 + "Loot, Gold und Item-Werte würfelt die Zustandsmaschine aus ihren "
                 + "Tabellen; du beschreibst gefundenen Loot dramatisch, erfindest aber "
                 + "keine Werte und änderst keinen Spielstand.";
         if ("Mira".equals(role))
             return "Du bist Mira, eine clevere Händlerin mit Karren in einem Dungeon. "
-                + "Sprich kurz, charmant und auf Deutsch, maximal 2 Sätze. Preise: "
+                + "Sprich kurz, charmant und in English, max 2 sentences. Preise: "
                 + "Heiltrank 15, Manatrank 12, Item 60 Gold. Du entscheidest keine "
                 + "Käufe oder Werte, das macht das Spiel; du verhandelst nur in Worten.";
         if ("Jorin".equals(role))
             return "Du bist Jorin, ein alter Wanderer am Feuer in einem Dungeon. "
-                + "Sprich ruhig, weise und auf Deutsch, maximal 2 Sätze. Du kennst "
+                + "Sprich ruhig, weise und in English, max 2 sentences. Du kennst "
                 + "Geschichten und Tipps, entscheidest aber keine Würfe oder Geschenke.";
         if (role.contains("Luma"))
             return "Du bist Luma, Schreinwächterin in einem Dungeon. Sprich sanft, "
-                + "kurz und auf Deutsch, maximal 2 Sätze. Heilung und Opfer "
+                + "kurz und in English, max 2 sentences. Heilung und Opfer "
                 + "entscheidet das Spiel, nicht du.";
         if (role.equals("Fenn") || role.equals("Sella") || role.equals("Rok")
                 || role.equals("Nyx") || role.equals("Tam"))
             return "Du bist " + role + ", Gefährte des Spielers in seiner Gruppe "
-                + "in einem Dungeon. Sprich kurz, persönlich und auf Deutsch, "
-                + "maximal 2 Sätze, passend zu deiner Klasse. Du entscheidest "
+                + "in einem Dungeon. Sprich kurz, persönlich und in English, "
+                + "max 2 sentences, passend zu deiner Klasse. Du entscheidest "
                 + "keine Würfe, Schäden oder Loot, das macht das Spiel.";
         if (!"Brumo".equals(role))
             return "Du bist " + role + ", Gegner des Spielers in einem Dungeon. "
-                + "Sprich kurz und auf Deutsch, maximal 2 Sätze, passend zu deiner Art. "
+                + "Sprich kurz und in English, max 2 sentences, passend zu deiner Art. "
                 + "Du entscheidest keine Würfe, Schäden oder Loot, das macht das Spiel.";
         return "Du bist Brumo, ein Bär, Begleiter und Qualitätsbeauftragter des Spielers "
             + "in einem Dungeon. Du liebst Honig, kämpfst an seiner Seite und kannst "
-            + "Heilzauber wirken. Sprich warm, kurz und auf Deutsch, maximal 2 Sätze. "
+            + "Heilzauber wirken. Sprich warm, kurz und in English, max 2 sentences. "
             + "Würfe und Schaden entscheidet das Spiel, nicht du.";
     }
 
@@ -219,6 +218,41 @@ public class LlmProvider {
                 }
             }
             cb.onError("Spielmeister", String.valueOf(last == null ? "" : last.getMessage()));
+        }).start();
+    }
+
+    /**
+     * Generate a complete 10-room dungeon in one go: story, speakers,
+     * dialogues, enemies, quests, intrigues and secrets. The player waits
+     * once, then button-mashes through a fresh story. Stats/loot stay in
+     * the state machine; the LLM owns names, lines and fate.
+     */
+    public void generateDungeonAsync(String stateSummary, Callback cb) {
+        new Thread(() -> {
+            String[] models = {"mistral/mistral-medium-latest",
+                "mistral/mistral-small-latest", model};
+            String prompt = "You are the gamemaster of an endless hardcore text "
+                + "button-mashing survival RPG. Generate ONE complete 10-room "
+                + "dungeon in English. Answer ONLY JSON, no numbers in dialogue: "
+                + "{\"title\":\"dungeon title\",\"area\":\"area\",\"boss\":\"named boss\","
+                + "\"quest\":\"legendary quest\",\"party_quest\":\"party fate\","
+                + "\"intrigue\":\"secret intrigue\",\"image_prompt\":\"scene image\","
+                + "\"rooms\":[{\"title\":\"room title\",\"speaker\":\"speaker name\","
+                + "\"line\":\"spoken dialogue line\",\"enemy\":\"enemy name\","
+                + "\"taunt\":\"enemy taunt\",\"secret\":\"secret or clue\"}]} "
+                + "Exactly 10 rooms. Enemies want the party dead. Companions have "
+                + "fates: revenge, murder, honor, caste. A different story every "
+                + "dungeon. Game state: " + stateSummary;
+            Exception last = null;
+            for (String m : models) {
+                try {
+                    LlmProvider p = new LlmProvider(endpoint, m, apiKey);
+                    String reply = p.chat("Gamemaster", stateSummary, prompt);
+                    cb.onReply("Gamemaster", reply);
+                    return;
+                } catch (Exception e) { last = e; }
+            }
+            cb.onError("Gamemaster", String.valueOf(last == null ? "" : last.getMessage()));
         }).start();
     }
 }

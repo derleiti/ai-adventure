@@ -185,6 +185,8 @@ public class GameState {
     public String imagePrompt = "dark fantasy crypt, torchlight, bear companion";
     public String monsterNames = "goblins and skeletons";
     public String partyQuest = "Survive together";
+    public final java.util.List<String> scriptLines = new java.util.ArrayList<>();
+    public String dungeonIntrigue = "";
     public String chapterGoal = "Finde: Honigkrone beim vergessenen Thron.";
     public String chapterEnemyAdj = "";
     public String chapterLootPrefix = "";
@@ -751,6 +753,50 @@ public class GameState {
             + " · Boss: " + bossName + " · Quest: " + questText
             + " · Party quest: " + partyQuest + " · Monsters: " + monsterNames + "."
             + (combo.isEmpty() ? "" : " Gegner-Kombination: " + combo + ".") + note;
+    }
+
+    /** Apply a full LLM-generated 10-room dungeon script. */
+    public String applyDungeonScript(org.json.JSONObject data) {
+        if (data == null) return "";
+        java.util.function.Function<String,String> clean = key -> {
+            String v = data.optString(key, "").trim().replaceAll("\\d+", "");
+            return v.length() > 140 ? v.substring(0, 140) : v;
+        };
+        String title = clean.apply("title");
+        if (!title.isEmpty()) chapterTitle = title;
+        String area = clean.apply("area"); if (!area.isEmpty()) areaName = area;
+        String boss = clean.apply("boss"); if (!boss.isEmpty()) bossName = boss;
+        String quest = clean.apply("quest"); if (!quest.isEmpty()) questText = quest;
+        String party = clean.apply("party_quest"); if (!party.isEmpty()) partyQuest = party;
+        String intrigue = clean.apply("intrigue"); if (!intrigue.isEmpty()) dungeonIntrigue = intrigue;
+        String image = clean.apply("image_prompt"); if (!image.isEmpty()) imagePrompt = image;
+        scriptLines.clear();
+        org.json.JSONArray rooms = data.optJSONArray("rooms");
+        if (rooms != null) {
+            for (int i = 0; i < rooms.length() && i < 10; i++) {
+                org.json.JSONObject r = rooms.optJSONObject(i);
+                if (r == null) continue;
+                String speaker = r.optString("speaker", "Gamemaster").replaceAll("\\d+", "");
+                String line = r.optString("line", "").replaceAll("\\d+", "");
+                String enemy = r.optString("enemy", "").replaceAll("\\d+", "");
+                String taunt = r.optString("taunt", "").replaceAll("\\d+", "");
+                String secret = r.optString("secret", "").replaceAll("\\d+", "");
+                String roomTitle = r.optString("title", "").replaceAll("\\d+", "");
+                scriptLines.add(roomTitle + " · " + speaker + ": " + line
+                    + (enemy.isEmpty() ? "" : " · Enemy: " + enemy + " – " + taunt)
+                    + (secret.isEmpty() ? "" : " · Secret: " + secret));
+            }
+        }
+        return "🗺 Dungeon generated: " + chapterTitle + " · " + areaName
+            + " · Boss " + bossName + " · Quest: " + questText
+            + " · Intrigue: " + dungeonIntrigue
+            + " · Rooms scripted: " + scriptLines.size();
+    }
+
+    public String scriptLineForRoom() {
+        if (scriptLines.isEmpty()) return "";
+        int idx = Math.min(scriptLines.size() - 1, roomsCompleted % 10);
+        return scriptLines.get(idx);
     }
 
     public int enemiesAlive() {
