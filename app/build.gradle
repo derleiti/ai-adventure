@@ -1,3 +1,14 @@
 apply plugin: 'com.android.application'
-android { namespace 'me.ailinux.adventure'; compileSdk 34
-    defaultConfig { applicationId 'me.ailinux.adventure'; minSdk 26; targetSdk 34; versionCode 1; versionName '0.1.0' } }
+
+android {
+    namespace 'me.ailinux.adventure'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'me.ailinux.adventure'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '0.1.0'
+    }
+}
