@@ -7,7 +7,7 @@ loot tables live here and are rolled with dice in code, so item stats are
 real state the LLM can narrate but never invent or change.
 """
 from __future__ import annotations
-import json, random
+import json, random, re
 from dataclasses import dataclass, field, asdict
 
 ENEMY_TYPES = {
@@ -921,6 +921,12 @@ class GameState:
 
     def parse_command(self, text):
         t = text.lower()
+        # Damage numbers from dialogue are ignored: only skills hurt mobs.
+        if re.search(r"\d+\s*(schaden|hp|treffer|punkte)|"
+                     r"(schaden|hp|treffer)\D{0,12}\d+", t):
+            msg = ("Brumo: Schadenszahlen aus dem Dialog zählen nicht, Spetzl. "
+                   "Nur Fertigkeiten wie Angriff machen Schaden am Gegner.")
+            self.log.append(msg); return msg
         if "rolle" in t and any(w in t for w in ("lern", "les", "öffne", "benutz")):
             return self.learn_scroll()
         if any(w in t for w in ("fertigkeiten", "skills", "fähigkeiten")):
@@ -998,14 +1004,24 @@ class GameState:
 
     @staticmethod
     def addressee(text, enemy_name, npc_name=""):
-        t = text.lower().strip()
-        if t.startswith("brumo"):
-            return "Brumo"
-        if npc_name and any(w.lower() in t for w in npc_name.split()):
-            return npc_name
-        if enemy_name.lower() in t or "feind" in t or "gegner" in t:
-            return enemy_name
-        return npc_name if npc_name else "Brumo"
+        """Dialogue only by name: Brumo, active enemy or active NPC.
+
+        The earliest mentioned name wins ('Brumo, das Skelett ...' -> Brumo).
+        No name -> no dialogue at all (empty string), never a default NPC.
+        """
+        t = text.lower()
+        candidates = [("Brumo", t.find("brumo"))]
+        if npc_name:
+            candidates.append((npc_name, t.find(npc_name.split()[0].lower())))
+        if enemy_name:
+            # Match display name or its base part ('Asche-Goblin' -> 'goblin').
+            base = enemy_name.split("-")[-1].lower()
+            idx = t.find(enemy_name.lower())
+            if idx < 0:
+                idx = t.find(base)
+            candidates.append((enemy_name, idx))
+        named = [(idx, name) for name, idx in candidates if idx >= 0]
+        return min(named)[1] if named else ""
 
     def save_json(self):
         return json.dumps(asdict(self), ensure_ascii=False)

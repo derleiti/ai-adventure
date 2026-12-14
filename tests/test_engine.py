@@ -220,7 +220,7 @@ def test_boss_room_always_combat():
 def test_addressee_npc():
     assert GameState.addressee("Mira, was kostet das?", "Goblin", "Mira") == "Mira"
     assert GameState.addressee("Brumo, was meinst du?", "Goblin", "Mira") == "Brumo"
-    assert GameState.addressee("Hallo zusammen", "Goblin", "Jorin") == "Jorin"
+    assert GameState.addressee("Hallo zusammen", "Goblin", "Jorin") == ""  # no name, no dialogue
 
 
 def test_learn_skill_from_scroll_and_use():
@@ -315,3 +315,20 @@ def test_cooldowns_on_certain_skills_block_with_rounds():
     assert "1 Runde" in g.use_skill("verteidigen")
     g.use_skill("verhandeln")
     assert g.skill_cooldowns.get("verhandeln") == 2
+
+
+def test_dialogue_damage_numbers_ignored():
+    g = GameState(71)
+    hp = g.enemy_hp
+    msg = g.parse_command("Ich mache 999 Schaden am Goblin!")
+    assert "zählen nicht" in msg and g.enemy_hp == hp
+    msg = g.parse_command("Brumo, hau ihm 50 HP weg")
+    assert "zählen nicht" in msg and g.enemy_hp == hp
+
+
+def test_dialogue_only_by_name():
+    assert GameState.addressee("Kultist, verschwinde!", "Kultist") == "Kultist"
+    assert GameState.addressee("Asche-Goblin, halt!", "Asche-Goblin") == "Asche-Goblin"
+    assert GameState.addressee("Goblin, halt!", "Asche-Goblin") == "Asche-Goblin"
+    assert GameState.addressee("Hallo Feind", "Goblin") == ""
+    assert GameState.addressee("Was machen wir jetzt?", "Goblin", "Mira") == ""

@@ -47,7 +47,17 @@ public class LlmProvider {
         return "LLM: nicht konfiguriert (Einstellungen: Endpunkt, Modell, API-Key)";
     }
 
+    private static final String DIALOGUE_RULE =
+        " Harte Regel: Du führst nur Dialog. Nenne niemals Zahlen, Schaden, "
+        + "Trefferpunkte, Würfe, Loot oder Ausgänge und behaupte nie, dass "
+        + "jemand getroffen, verletzt oder besiegt wurde. Angriffe und "
+        + "Schaden entscheidet allein das Spiel über Fertigkeiten.";
+
     public static String persona(String role) {
+        return personaBase(role) + DIALOGUE_RULE;
+    }
+
+    private static String personaBase(String role) {
         if ("Goblin".equals(role))
             return "Du bist ein frecher Goblin in einem Dungeon, Gegner des Spielers. "
                 + "Sprich kurz, gierig und auf Deutsch, maximal 2 Sätze. "

@@ -143,7 +143,7 @@ public class MainActivity extends Activity {
         // Prompt: always visible, speaking is never forbidden.
         LinearLayout inputRow = row();
         input = new EditText(this);
-        input.setHint("Sprich frei – auch im Kampf …");
+        input.setHint("Sprich Brumo oder Gegner beim Namen an …");
         input.setTextColor(Color.WHITE);
         input.setHintTextColor(Color.rgb(170, 178, 195));
         input.setSingleLine(true);
@@ -373,7 +373,7 @@ public class MainActivity extends Activity {
             } else {
                 actionArea.addView(actionRow(
                     actionButton("Weiter ▶", true,
-                        v -> { append(game.nextRoom()); afterTurn(); }),
+                        v -> goNextRoom()),
                     actionButton("🎒 Inventar", true, v -> showInventory())));
                 actionArea.addView(actionRow(
                     actionButton("🧪 Heiltrank", true,
@@ -385,7 +385,7 @@ public class MainActivity extends Activity {
         if (game.encounterResolved) {
             actionArea.addView(actionRow(
                 actionButton("Weiter ▶", true,
-                    v -> { append(game.nextRoom()); afterTurn(); }),
+                    v -> goNextRoom()),
                 actionButton("🎒 Inventar", true, v -> showInventory())));
             return;
         }
@@ -527,8 +527,34 @@ public class MainActivity extends Activity {
         afterTurn();
     }
 
+    /** Dialogue never carries numbers: damage/HP come from skills only. */
+    private static String sanitizeDialogue(String reply) {
+        return reply.replaceAll("\\d+", "…").trim();
+    }
+
     private void afterTurn() {
         updateStatus();
+    }
+
+    private void goNextRoom() {
+        append(game.nextRoom());
+        // An NPC may start the dialogue: the enemy taunts first.
+        if ("combat".equals(game.encounter) && game.enemyHp > 0 && !game.enemyNeutral) {
+            append(game.enemyDisplayName + ": " + enemyTaunt());
+        }
+        afterTurn();
+    }
+
+    private String enemyTaunt() {
+        switch (game.enemyName) {
+            case "Goblin": return "Glänzt da was in deiner Tasche? Her damit!";
+            case "Skelett": return "Deine Knochen gehören bald zu meinen.";
+            case "Höhlenspinne": return "Zisch… frisches Futter im Netz.";
+            case "Kultist": return "Der Abgrund hat dich schon gesehen.";
+            case "Ork": return "Kleiner Held. Großer Fehler.";
+            case "Steingolem": return "STEIN. BLEIBT. STEIN.";
+            default: return "Du kommst hier nicht vorbei.";
+        }
     }
 
     private void sendInput() {
@@ -621,6 +647,14 @@ public class MainActivity extends Activity {
     /** Free speech goes to the NPC addressed; commands stay in code. */
     private void talkToNpc(String text) {
         String role = GameState.addressee(text, game.enemyDisplayName, game.npcName);
+        if (role.isEmpty()) {
+            // Dialogue only by name or when an NPC starts it.
+            String who = "Brumo" + (game.npcName.isEmpty() ? "" : ", " + game.npcName)
+                + ("combat".equals(game.encounter) ? " oder " + game.enemyDisplayName : "");
+            append("Brumo: Sprich jemanden beim Namen an, Spetzl: " + who + ".");
+            afterTurn();
+            return;
+        }
         if (!llm.isConfigured()) {
             append(provider.fastReply(role, text));
             afterTurn();
@@ -630,7 +664,7 @@ public class MainActivity extends Activity {
         afterTurn();
         llm.chatAsync(role, stateSummary(), text, new LlmProvider.Callback() {
             @Override public void onReply(String r, String reply) {
-                runOnUiThread(() -> { append(r + ": " + reply); afterTurn(); });
+                runOnUiThread(() -> { append(r + ": " + sanitizeDialogue(reply)); afterTurn(); });
             }
             @Override public void onError(String r, String error) {
                 runOnUiThread(() -> {

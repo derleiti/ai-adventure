@@ -993,6 +993,11 @@ public class GameState {
     /** Returns null for free speech: provider/LLM narrates, no state change. */
     public String parseCommand(String text) {
         String t = text.toLowerCase();
+        // Damage numbers from dialogue are ignored: only skills hurt mobs.
+        if (t.matches(".*\\d+\\s*(schaden|hp|treffer|punkte).*")
+                || t.matches(".*(schaden|hp|treffer)\\D{0,12}\\d+.*"))
+            return "Brumo: Schadenszahlen aus dem Dialog zählen nicht, Spetzl. "
+                + "Nur Fertigkeiten wie Angriff machen Schaden am Gegner.";
         if (t.contains("rolle") && (t.contains("lern") || t.contains("les")
                 || t.contains("öffne") || t.contains("benutz")))
             return learnScroll();
@@ -1072,16 +1077,29 @@ public class GameState {
         return addressee(text, enemyName, "");
     }
 
+    /**
+     * Dialogue only by name: Brumo, active enemy or active NPC.
+     * Earliest mentioned name wins; no name -> no dialogue ("").
+     */
     public static String addressee(String text, String enemyName, String npcName) {
-        String t = text.toLowerCase().trim();
-        if (t.startsWith("brumo")) return "Brumo";
-        if (!npcName.isEmpty()) {
-            for (String w : npcName.split(" "))
-                if (t.contains(w.toLowerCase())) return npcName;
+        String t = text.toLowerCase();
+        String best = "";
+        int bestIdx = Integer.MAX_VALUE;
+        int idx = t.indexOf("brumo");
+        if (idx >= 0 && idx < bestIdx) { bestIdx = idx; best = "Brumo"; }
+        if (npcName != null && !npcName.isEmpty()) {
+            idx = t.indexOf(npcName.split(" ")[0].toLowerCase());
+            if (idx >= 0 && idx < bestIdx) { bestIdx = idx; best = npcName; }
         }
-        if (t.contains(enemyName.toLowerCase()) || t.contains("feind") || t.contains("gegner"))
-            return enemyName;
-        return npcName.isEmpty() ? "Brumo" : npcName;
+        if (enemyName != null && !enemyName.isEmpty()) {
+            idx = t.indexOf(enemyName.toLowerCase());
+            if (idx < 0) {
+                String[] parts = enemyName.split("-");
+                idx = t.indexOf(parts[parts.length - 1].toLowerCase());
+            }
+            if (idx >= 0 && idx < bestIdx) { bestIdx = idx; best = enemyName; }
+        }
+        return best;
     }
 
     public String usePotion() {
