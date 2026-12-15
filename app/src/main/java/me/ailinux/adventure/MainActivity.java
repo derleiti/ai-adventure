@@ -1717,7 +1717,23 @@ public class MainActivity extends Activity {
             {Color.rgb(44, 28, 6), Color.rgb(150, 96, 20)},    // Honey
         };
 
+        private static final String[] ART = {"crypt","ember","frost","swamp","void","honey"};
+        private android.graphics.Bitmap background;
+        private int loadedTheme = -1;
+
         SceneView(Context context) { super(context); }
+
+        private void loadBackground() {
+            int index = Math.floorMod(theme, ART.length);
+            if (loadedTheme == index) return;
+            loadedTheme = index;
+            background = null;
+            try (java.io.InputStream in = getContext().getAssets().open("backgrounds/" + ART[index] + ".webp")) {
+                background = android.graphics.BitmapFactory.decodeStream(in);
+            } catch (java.io.IOException ignored) {
+                // Keep the procedural scene when the optional art pack is absent.
+            }
+        }
 
         void setScene(int theme, String encounter, int chapter) {
             if (this.theme != theme || !this.encounter.equals(encounter)
@@ -1733,6 +1749,17 @@ public class MainActivity extends Activity {
             super.onDraw(canvas);
             int w = getWidth();
             int h = getHeight();
+            loadBackground();
+            if (background != null && w > 0 && h > 0) {
+                float scale = Math.max((float)w/background.getWidth(), (float)h/background.getHeight());
+                float bw = background.getWidth()*scale, bh = background.getHeight()*scale;
+                paint.setColor(Color.WHITE);
+                paint.setFilterBitmap(true);
+                canvas.drawBitmap(background, null, new android.graphics.RectF((w-bw)/2,(h-bh)/2,(w+bw)/2,(h+bh)/2), paint);
+                paint.setColor(Color.argb(108,0,0,0));
+                canvas.drawRect(0,0,w,h,paint);
+                return;
+            }
             // Every chapter repaints the environment: palette rotates.
             int[] sky = SKIES[Math.abs(theme) % SKIES.length];
             paint.setShader(new LinearGradient(0, 0, 0, h, sky[0], sky[1], Shader.TileMode.CLAMP));
