@@ -23,6 +23,28 @@ public class EquipmentTest {
     g.equipBest(new String[]{"Balanced","Offensive","Defensive"}[i%3]);
     check(before.equals(all(g)),"gear lost or duplicated");
    }
+   GameState.EquipmentPreview preview=g.previewEquipment("Offensive");
+   check(before.equals(all(g)),"preview mutated equipment");
+   check(g.confirmEquipment(preview),"profile confirmation");
+   GameState.SalePreview sale=g.previewSale();
+   int gold=g.gold;
+   check(before.equals(all(g)),"sale preview mutated gear");
+   g.sellLoot();check(before.equals(all(g))&&gold==g.gold,"unconfirmed sale");
+   g.gold++;check(!g.confirmSale(sale),"stale sale accepted");g.gold--;
+   sale=g.previewSale();
+   if(sale.count>0){
+    List<String> protectedGear=new ArrayList<>();
+    for(String profile:new String[]{"Balanced","Offensive","Defensive"}){
+     GameState copy=GameState.fromJson(g.toJson());copy.equipBest(profile);
+     protectedGear.addAll(copy.partyGear.values());
+     protectedGear.addAll(Arrays.asList(copy.weaponItem,copy.armorItem,copy.amuletItem));
+    }
+    check(g.confirmSale(sale),"sale confirmation");
+    check(g.gold==gold+sale.total&&all(g).size()==before.size()-sale.count,"sale conservation");
+    check(!g.confirmSale(sale),"duplicate sale");
+    check(all(g).containsAll(protectedGear),"protected equipment sold");
+   }
+   before=all(g);
    GameState restored=SaveTransfer.parse(SaveTransfer.export(g));
    check(before.equals(all(restored))&&g.equipmentProfile.equals(restored.equipmentProfile),"save gear");
   }

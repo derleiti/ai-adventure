@@ -682,6 +682,39 @@ public class MainActivity extends Activity {
         return result;
     }
 
+    private void chooseEquipmentProfile(Runnable refresh){
+        new AlertDialog.Builder(this).setTitle("Equip Best — profile")
+            .setItems(new String[]{"Balanced","Offensive","Defensive"},(d,i)->{
+                String profile=new String[]{"Balanced","Offensive","Defensive"}[i];
+                GameState.EquipmentPreview plan=game.previewEquipment(profile);
+                new AlertDialog.Builder(this).setTitle("Equipment preview").setMessage(plan.text)
+                    .setNegativeButton("Cancel",null).setPositiveButton("Apply",(x,w)->{
+                        boolean ok=game.confirmEquipment(plan);
+                        String message=ok?"Equipment applied: "+profile:"Equipment changed. Preview again.";
+                        append(message,Journal.LOOT);
+                        android.widget.Toast.makeText(this,message,android.widget.Toast.LENGTH_LONG).show();
+                        if(ok&&audio!=null)audio.play("loot");
+                        refresh.run();afterTurn();
+                    }).show();
+            }).setNegativeButton("Cancel",null).show();
+    }
+
+    private void showSalePreview(Runnable refresh){
+        GameState.SalePreview plan=game.previewSale();
+        AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle("Sell surplus plunder")
+            .setMessage(plan.text+"\nAll three profiles and equipped items are protected.")
+            .setNegativeButton("Cancel",null);
+        if(plan.count>0)b.setPositiveButton("Confirm sale",(d,w)->{
+            boolean ok=game.confirmSale(plan);
+            String message=ok?"Sold "+plan.count+" items for "+plan.total+" Gold.":"Inventory changed. Preview again.";
+            append(message,Journal.LOOT);
+            android.widget.Toast.makeText(this,message,android.widget.Toast.LENGTH_LONG).show();
+            if(ok&&audio!=null)audio.play("loot");
+            refresh.run();afterTurn();
+        });
+        b.show();
+    }
+
     private void showInventory() {
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
@@ -696,14 +729,8 @@ public class MainActivity extends Activity {
             .setPositiveButton("Close", null)
             .create();
         LinearLayout buttons = row();
-        buttons.addView(actionButton("Equip Best", true,
-            v -> new AlertDialog.Builder(this).setTitle("Equip Best — profile")
-                .setItems(new String[]{"Balanced","Offensive","Defensive"},(d,i)->{
-                    append(game.equipBest(new String[]{"Balanced","Offensive","Defensive"}[i]),Journal.LOOT);
-                    view.setText(coloredItems(game.inventoryText())); afterTurn();
-                }).setNegativeButton("Cancel",null).show()));
-        buttons.addView(actionButton("Sell plunder", true,
-            v -> { append(game.sellLoot()); view.setText(coloredItems(game.inventoryText())); afterTurn(); }));
+        buttons.addView(actionButton("Equip Best",true,v->chooseEquipmentProfile(()->view.setText(coloredItems(game.inventoryText())))));
+        buttons.addView(actionButton("Sell plunder",true,v->showSalePreview(()->view.setText(coloredItems(game.inventoryText())))));
         form.addView(buttons);
         LinearLayout buttons2 = row();
         buttons2.addView(actionButton("Heal Potion", true,
@@ -1067,8 +1094,7 @@ public class MainActivity extends Activity {
             offer("Hire Companion", game.partySize() + "/" + GameState.MAX_PARTY + " party members",
                 game.hireCost() + " Gold", game.gold >= game.hireCost() && game.partySize() < GameState.MAX_PARTY,
                 () -> game.encounterAction("hire"));
-            offer("Sell plunder", game.items.size() + " unequipped items", "Sell all",
-                !game.items.isEmpty(), () -> game.encounterAction("sell"));
+            offers.addView(actionButton("Review surplus sale", !game.items.isEmpty(), v -> showSalePreview(() -> refresh())));
             offer("Learn all skill scrolls", "Read the scrolls in your bag", "Learn",
                 game.inventory.stream().anyMatch(x -> x.startsWith("Skill Scroll: ")), () -> game.learnAllScrolls());
             scroll.post(() -> scroll.scrollTo(0, y));
@@ -1397,6 +1423,12 @@ public class MainActivity extends Activity {
         String text = input.getText().toString().trim();
         if (text.isEmpty()) return;
         input.setText("");
+        if(text.matches("(?i)/?(sell|sell plunder|verkaufen|plunder verkaufen)")){
+            showSalePreview(()->{});return;
+        }
+        if(text.matches("(?i)/?(equip|equip best)")){
+            chooseEquipmentProfile(()->{});return;
+        }
         if (text.startsWith("/") && game.fighting()) {
             String name = text.substring(1).trim();
             for (int i = 0; i < GameState.SKILL_NAMES.length; i++) {
