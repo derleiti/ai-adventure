@@ -10,7 +10,7 @@
 - Guest model availability filter, heuristic role preferences and honest cost labels.
 - Existing music retained.
 
-OpenRouter/NVIDIA public access remains restricted pending verified provider entitlement and budget controls. Hardware acceptance pending.
+OpenRouter/NVIDIA public access remains restricted pending verified provider entitlement and budget controls. Hardware acceptance pending. Candidate build 37 passed CI run 49458719903 and was signed with the permanent release certificate; private test APK SHA256: 458664f2a526574a02f8a156a1c9e066598c948750ac5e7db287ce20c13f30ab.
 
 ## 0.6.6 (build 36) — release candidate, unpublished
 
