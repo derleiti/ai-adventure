@@ -26,17 +26,17 @@ public class SnapshotTest {
    boolean rejected=false;try{SaveTransfer.parse(bad);}catch(Exception e){rejected=true;}
    check(rejected,"bad import accepted");
   }
-  java.util.List<GuestCatalog.Entry> catalog=GuestCatalog.parse("{\"tier\":\"guest\",\"models\":[\"a\",\"a\",\"b\"],\"model_details\":[{\"id\":\"b\",\"eligible_for_tier\":false}]}");
+  java.util.List<CuratedCatalog.Entry> catalog=CuratedCatalog.parse("{\"tier\":\"app\",\"curated\":true,\"models\":[\"a\",\"a\",\"b\"],\"model_details\":[{\"id\":\"a\",\"availability\":\"ok\",\"curated\":true,\"verified_capabilities\":[\"chat\"]},{\"id\":\"b\",\"eligible_for_tier\":false}]}");
   check(catalog.size()==1 && catalog.get(0).id.equals("a"),"catalog filtering");
   boolean denied=false;
-  try { GuestCatalog.parse("{\"tier\":\"admin\",\"models\":[\"a\"]}"); } catch(Exception e) { denied=true; }
-  check(denied,"non guest catalog accepted");
-  java.util.List<GuestCatalog.Entry> models=GuestCatalog.parse("{\"tier\":\"guest\",\"models\":[\"flash\",\"large\",\"paid\",\"image\",\"unknown\"],\"model_details\":[{\"id\":\"flash\",\"availability\":\"ok\"},{\"id\":\"large\",\"availability\":\"ok\"},{\"id\":\"paid\",\"free_status\":\"paid\"},{\"id\":\"image\",\"capabilities\":[\"image\"]}]}");
+  try { CuratedCatalog.parse("{\"tier\":\"admin\",\"curated\":true,\"models\":[\"a\"]}"); } catch(Exception e) { denied=true; }
+  check(denied,"non curated catalog accepted");
+  java.util.List<CuratedCatalog.Entry> models=CuratedCatalog.parse("{\"tier\":\"app\",\"curated\":true,\"models\":[\"flash\",\"large\",\"paid\",\"image\",\"unknown\"],\"model_details\":[{\"id\":\"flash\",\"availability\":\"ok\",\"curated\":true,\"verified_capabilities\":[\"chat\"]},{\"id\":\"large\",\"availability\":\"ok\",\"curated\":true,\"verified_capabilities\":[\"chat\"]},{\"id\":\"paid\",\"availability\":\"ok\",\"curated\":true,\"verified_capabilities\":[\"chat\"]},{\"id\":\"image\",\"availability\":\"ok\",\"capabilities\":[\"image\"],\"verified_capabilities\":[\"vision\"]}]}");
   check(models.size()==3,"paid/nonchat model accepted");
-  check(GuestCatalog.select(models,"Dialog",true).size()==2,"availability filter");
-  check(GuestCatalog.select(models,"Dialog",true).get(0).id.equals("flash"),"dialog role");
-  check(GuestCatalog.select(models,"Gamemaster",true).get(0).id.equals("large"),"GM role");
-  check(models.get(0).toString().contains("cost unverified"),"unverified cost label");
+  check(CuratedCatalog.select(models,"Dialog",true).size()==3,"curated filter");
+  check(CuratedCatalog.select(models,"Dialog",true).get(0).id.equals("flash"),"dialog role");
+  check(CuratedCatalog.select(models,"Gamemaster",true).get(0).id.equals("large"),"GM role");
+  check(models.get(0).toString().contains("curated HTTP 200"),"curated label");
   System.out.println("Snapshot checks PASS: RNG parity, exact resume, dungeon, dedup, corruption recovery, invalid imports");
  }
 }

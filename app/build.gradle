@@ -4,11 +4,14 @@ android {
     namespace 'me.ailinux.adventure'
     compileSdk 34
 
+    buildFeatures { buildConfig true }
     defaultConfig {
+        def appKey = (project.findProperty('aiAdventureAppKey') ?: System.getenv('AI_ADVENTURE_APP_KEY') ?: '').toString()
+        buildConfigField 'String', 'AI_ADVENTURE_APP_KEY', '"' + appKey.replace('\\','\\\\').replace('"','\\"') + '"'
         applicationId 'me.ailinux.adventure'
         minSdk 26
         targetSdk 34
-        versionCode 37
-        versionName '0.6.7'
+        versionCode 38
+        versionName '0.6.8'
     }
 }

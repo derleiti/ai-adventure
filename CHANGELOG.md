@@ -1,6 +1,15 @@
 # Changelog
 
-## 0.6.7 (build 37) — candidate, unpublished
+## 0.6.8 (build 38)
+
+- TriForce curated HTTP-200 model list only; the old guest catalogue with unverified models is gone.
+- AI Adventure uses its revocable app key for the curated list and inference, with no AILinux/TriForce login.
+- Model picker shows only models whose chat capability was verified by a real inference probe.
+- On startup, a stored model that is no longer curated is replaced once with a verified dialogue model.
+- Update dialogs stay single-instance with scrollable content and fixed actions.
+- Existing music and game state format retained.
+
+## 0.6.7 (build 37)
 
 - Optional fantasy gamertag settings, native rankings, and calendar-month name reservation (server deployment pending).
 - Original adaptive launcher icon and packaged resource checks.

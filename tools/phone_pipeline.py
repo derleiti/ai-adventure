@@ -19,7 +19,7 @@ SOCKET_PATH = "/tmp/triforce-mcp.sock"
 SRC = Path(__file__).resolve().parent.parent
 FILES = [
     "app/src/main/java/me/ailinux/adventure/GithubUpdater.java",
-    "app/src/main/java/me/ailinux/adventure/GuestCatalog.java",
+    "app/src/main/java/me/ailinux/adventure/CuratedCatalog.java",
     "app/src/main/java/me/ailinux/adventure/LeaderboardClient.java",
     "app/src/main/java/me/ailinux/adventure/RunRandom.java",
     "app/src/main/java/me/ailinux/adventure/SaveTransfer.java",

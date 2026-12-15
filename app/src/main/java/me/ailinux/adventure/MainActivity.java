@@ -411,6 +411,7 @@ public class MainActivity extends Activity {
         updateStatus();
         checkpoint();
         resumeCheckpointWork();
+        syncCuratedModelOnStartup();
     }
 
     @Override protected void onResume() {
@@ -1528,27 +1529,69 @@ public class MainActivity extends Activity {
         llm = new LlmProvider(endpoint, model, key);
     }
 
-    private void chooseGuestRole(java.util.List<GuestCatalog.Entry> entries,EditText endpoint,EditText model,EditText key){
+    // The curated list is the only inference list now. If an update leaves a
+    // stored model outside it, move once to a verified dialogue model instead
+    // of letting every request fail with model_not_curated.
+    private void syncCuratedModelOnStartup() {
+        if (llm == null || !llm.endpoint.contains("api.ailinux.me")
+                || !llm.endpoint.contains("/client/chat")) return;
+        final String current = llm.model;
+        new Thread(() -> {
+            try {
+                java.util.List<CuratedCatalog.Entry> entries = CuratedCatalog.fetch();
+                for (CuratedCatalog.Entry entry : entries)
+                    if (entry.id.equals(current)) return;
+                String replacement = null;
+                for (String preferred : new String[]{
+                        "mistral/ministral-3b-latest",
+                        "mistral/mistral-medium-latest"}) {
+                    for (CuratedCatalog.Entry entry : entries)
+                        if (entry.id.equals(preferred)) replacement = preferred;
+                    if (replacement != null) break;
+                }
+                if (replacement == null) {
+                    java.util.List<CuratedCatalog.Entry> choices =
+                        CuratedCatalog.select(entries, "Dialog", true);
+                    if (!choices.isEmpty()) replacement = choices.get(0).id;
+                }
+                if (replacement == null || replacement.equals(current)) return;
+                final String chosen = replacement;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (llm == null || !current.equals(llm.model)) return;
+                    getSharedPreferences("ai-adventure", MODE_PRIVATE).edit()
+                        .putString("llm_endpoint", LlmProvider.DEFAULT_ENDPOINT)
+                        .putString("llm_model", chosen)
+                        .apply();
+                    loadLlmConfig();
+                    append("Brumo: Curated model list synced. " + current
+                        + " is not verified right now, so I switched to " + chosen + ".");
+                    checkpoint();
+                });
+            } catch (Exception ignored) {
+                // Offline start: keep the stored model and the offline fallback.
+            }
+        }).start();
+    }
+
+    private void chooseCuratedRole(java.util.List<CuratedCatalog.Entry> entries,EditText endpoint,EditText model,EditText key){
         String[] roles={"Dialog","Gamemaster","Companion","All"};
         new AlertDialog.Builder(this).setTitle("Model preference (heuristic)")
-            .setItems(roles,(d,i)->chooseGuestAvailability(entries,roles[i],endpoint,model,key))
+            .setItems(roles,(d,i)->chooseCuratedModel(entries,roles[i],endpoint,model,key))
             .setNegativeButton("Cancel",null).show();
     }
-    private void chooseGuestAvailability(java.util.List<GuestCatalog.Entry> entries,String role,EditText endpoint,EditText model,EditText key){
-        new AlertDialog.Builder(this).setTitle("Availability filter")
-            .setItems(new String[]{"Catalog OK only","Include unverified"},(d,i)->{
-                java.util.List<GuestCatalog.Entry> choices=GuestCatalog.select(entries,role,i==0);
-                if(choices.isEmpty()){
-                    new AlertDialog.Builder(this).setMessage("No matching models. Current model unchanged; offline fallback remains available.").setPositiveButton("OK",null).show();
-                    return;
-                }
-                String[] labels=new String[choices.size()];
-                for(int j=0;j<labels.length;j++)labels[j]=choices.get(j).toString();
-                new AlertDialog.Builder(this).setTitle(role+" — cost not guaranteed")
-                    .setItems(labels,(x,j)->{
-                        endpoint.setText(LlmProvider.DEFAULT_ENDPOINT);
-                        model.setText(choices.get(j).id);key.setText("");
-                    }).setNegativeButton("Cancel",null).show();
+    private void chooseCuratedModel(java.util.List<CuratedCatalog.Entry> entries,String role,EditText endpoint,EditText model,EditText key){
+        java.util.List<CuratedCatalog.Entry> choices=CuratedCatalog.select(entries,role,true);
+        if(choices.isEmpty()){
+            new AlertDialog.Builder(this).setMessage("No matching models. Current model unchanged; offline fallback remains available.").setPositiveButton("OK",null).show();
+            return;
+        }
+        String[] labels=new String[choices.size()];
+        for(int j=0;j<labels.length;j++)labels[j]=choices.get(j).toString();
+        new AlertDialog.Builder(this).setTitle(role+" — curated HTTP 200")
+            .setItems(labels,(x,j)->{
+                endpoint.setText(LlmProvider.DEFAULT_ENDPOINT);
+                model.setText(choices.get(j).id);key.setText("");
             }).setNegativeButton("Cancel",null).show();
     }
 
@@ -1564,25 +1607,25 @@ public class MainActivity extends Activity {
         EditText key = settingField(form, "API key (stays on this phone only)",
             prefs.getString("llm_key", ""));
         key.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        TextView catalogStatus = text("TriForce guest catalog: tap to load", 13, Color.LTGRAY);
+        TextView catalogStatus = text("TriForce curated models: tap to load", 13, Color.LTGRAY);
         form.addView(catalogStatus);
-        Button catalogButton = smallButton("Choose TriForce guest model", v -> {
+        Button catalogButton = smallButton("Choose TriForce curated model", v -> {
             v.setEnabled(false);
-            catalogStatus.setText("Loading guest models…");
+            catalogStatus.setText("Loading curated models…");
             new Thread(() -> {
                 try {
-                    java.util.List<GuestCatalog.Entry> entries = GuestCatalog.fetch();
+                    java.util.List<CuratedCatalog.Entry> entries = CuratedCatalog.fetch();
                     runOnUiThread(() -> {
                         if (isFinishing() || isDestroyed()) return;
                         v.setEnabled(true);
-                        catalogStatus.setText(entries.size() + " guest models · status from TriForce");
-                        chooseGuestRole(entries,endpoint,model,key);
+                        catalogStatus.setText(entries.size() + " curated HTTP-200 models");
+                        chooseCuratedRole(entries,endpoint,model,key);
                     });
                 } catch(Exception e) {
                     runOnUiThread(() -> {
                         if (isFinishing() || isDestroyed()) return;
                         v.setEnabled(true);
-                        catalogStatus.setText("Guest catalog unavailable. Retry; current model unchanged.");
+                        catalogStatus.setText("Curated catalog unavailable. Retry; current model unchanged.");
                     });
                 }
             }).start();
@@ -1600,7 +1643,7 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this)
             .setTitle("Game settings")
             .setMessage("Current: " + llm.statusText()
-                + "\nDefault: TriForce client chat, guest tier, key stays on the server.")
+                + "\nDefault: TriForce curated HTTP-200 models via AI Adventure app key, no login.")
             .setView(settingsScroll)
             .setPositiveButton("Save", (d, w) -> {
                 audio.musicVolume = music.getProgress()/100f;

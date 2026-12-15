@@ -12,10 +12,10 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * Real LLM provider: OpenAI-compatible chat completions.
- * Default endpoint is the TriForce client chat (guest tier, key stays
- * server-side in triforce.env); NVIDIA NIM direct or local Ollama also
- * work. Endpoint, model and key are configured in the app, never in
- * code. The state machine stays truth: the model only narrates, talks
+ * Default endpoint is the TriForce client chat with the curated
+ * HTTP-200 model list and a revocable AI Adventure app key; NVIDIA NIM direct or local Ollama also
+ * work. A custom endpoint/model/key can still be configured in settings.
+ * The state machine stays truth: the model only narrates, talks
  * and proposes dungeon assets that Dungeon.validate repairs.
  */
 public class LlmProvider {
@@ -26,7 +26,7 @@ public class LlmProvider {
 
     public static final String DEFAULT_ENDPOINT =
         "https://api.ailinux.me/v1/client/chat";
-    public static final String DEFAULT_MODEL = "mistral/ministral-3b-latest";
+    public static final String DEFAULT_MODEL = "mistral/mistral-medium-latest";
     public static final String GAMEMASTER_MODEL = "mistral/mistral-medium-latest";
     public static final String GAMEMASTER_FALLBACK_MODEL =
         "mistral/mistral-small-latest";
@@ -43,7 +43,7 @@ public class LlmProvider {
 
     public boolean isConfigured() {
         if (endpoint.isEmpty() || model.isEmpty()) return false;
-        // Local/LAN Ollama and the TriForce guest tier need no key.
+        // Local/LAN Ollama needs no key; TriForce uses the built-in app key.
         boolean local = endpoint.contains("localhost")
             || endpoint.contains("127.0.0.1")
             || endpoint.contains("10.10.") || endpoint.contains("192.168.")
@@ -170,9 +170,14 @@ public class LlmProvider {
         conn.setReadTimeout(60000);
         conn.setDoOutput(true);
         conn.setRequestProperty("Content-Type", "application/json");
-        conn.setRequestProperty("User-Agent", "AIAdventure/0.6.6 Android");
+        conn.setRequestProperty("User-Agent", "AIAdventure/0.6.8 Android");
         if (bearer && !apiKey.isEmpty())
             conn.setRequestProperty("Authorization", "Bearer " + apiKey);
+        if (url.contains("api.ailinux.me") && url.contains("/client/chat")) {
+            String appKey = CuratedCatalog.appKey();
+            if (!appKey.isEmpty())
+                conn.setRequestProperty("X-AILinux-App-Key", appKey);
+        }
         try (OutputStream os = conn.getOutputStream()) {
             os.write(body.toString().getBytes(StandardCharsets.UTF_8));
         }

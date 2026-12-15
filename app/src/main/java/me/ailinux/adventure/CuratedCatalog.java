@@ -4,7 +4,7 @@ import java.util.*;
 import java.net.*;
 import java.io.*;
 
-final class GuestCatalog {
+final class CuratedCatalog {
     static final String URL = "https://api.ailinux.me/v1/client/models";
     static final class Entry {
         final String id, availability, freeStatus;
@@ -15,14 +15,13 @@ final class GuestCatalog {
         int roleScore(String role){
             String name=id.toLowerCase(Locale.ROOT);
             int score=available()?100:0;
-            if("Dialog".equals(role)&&(name.contains("flash")||name.contains("mini")||name.contains("small")||name.contains("nano")))score+=20;
-            if("Gamemaster".equals(role)&&(name.contains("large")||name.contains("pro")||name.contains("397b")||name.contains("120b")||name.contains("medium")))score+=20;
+            if("Dialog".equals(role)&&(name.contains("flash")||name.contains("mini")||name.contains("small")||name.contains("nano")||name.contains("ministral")))score+=20;
+            if("Gamemaster".equals(role)&&(name.contains("large")||name.contains("pro")||name.contains("397b")||name.contains("120b")||name.contains("medium")||name.contains("sonnet")||name.contains("gpt-5")||name.contains("ultra")))score+=20;
             if("Companion".equals(role)&&(name.contains("gemma")||name.contains("small")||name.contains("kimi")||name.contains("ministral")))score+=20;
             return score;
         }
         @Override public String toString(){
-            return id+" ["+(available()?"catalog OK":"unverified: "+availability)+
-                "; "+("catalog_free".equals(freeStatus)?"catalog free, quota unverified":"cost unverified")+"]";
+            return id+" [curated HTTP 200]";
         }
     }
     static List<Entry> select(List<Entry> entries,String role,boolean availableOnly){
@@ -33,7 +32,12 @@ final class GuestCatalog {
     }
     static List<Entry> parse(String json)throws Exception {
         JSONObject root=new JSONObject(json);
-        if(!"guest".equals(root.getString("tier")))throw new IOException("Not a guest catalog");
+        String tier=root.optString("tier","");
+        if(!root.optBoolean("curated",false)&&!"curated".equals(root.optString("backend")))
+            throw new IOException("Not a curated catalog");
+        if(!("app".equals(tier)||"guest".equals(tier)||"registered".equals(tier)
+                ||"pro".equals(tier)||"enterprise".equals(tier)))
+            throw new IOException("Unexpected catalog tier");
         JSONArray ids=root.getJSONArray("models"),details=root.optJSONArray("model_details");
         Map<String,JSONObject> byId=new HashMap<>();
         if(details!=null)for(int i=0;i<details.length();i++){
@@ -44,24 +48,40 @@ final class GuestCatalog {
             String id=ids.getString(i);
             if(id.isEmpty()||id.length()>250||!seen.add(id))continue;
             JSONObject d=byId.get(id);
-            if(d!=null&&!d.optBoolean("eligible_for_tier",true))continue;
-            String state=d==null?"unknown":d.optString("availability","unknown");
-            if(d!=null&&"paid".equals(d.optString("free_status")))continue;
-            JSONArray capabilities=d==null?null:d.optJSONArray("capabilities");
+            if(d==null||!d.optBoolean("eligible_for_tier",true))continue;
+            String state=d.optString("availability","unknown");
+            if(!"ok".equals(state)||!d.optBoolean("curated",false))continue;
+            JSONArray verified=d.optJSONArray("verified_capabilities");
+            boolean verifiedChat=false;
+            if(verified!=null)for(int j=0;j<verified.length();j++)
+                if("chat".equals(verified.optString(j)))verifiedChat=true;
+            if(!verifiedChat)continue;
+            JSONArray capabilities=d.optJSONArray("capabilities");
             if(capabilities!=null){
                 boolean chat=false;
                 for(int j=0;j<capabilities.length();j++)if("chat".equals(capabilities.optString(j)))chat=true;
                 if(!chat)continue;
             }
-            result.add(new Entry(id,state,d==null?"unknown":d.optString("free_status","unknown")));
+            result.add(new Entry(id,state,d.optString("free_status","unknown")));
         }
-        if(result.isEmpty())throw new IOException("Empty guest catalog");
+        if(result.isEmpty())throw new IOException("Empty curated catalog");
         return result;
+    }
+    static String appKey(){
+        try{
+            Object value=Class.forName("me.ailinux.adventure.BuildConfig")
+                .getField("AI_ADVENTURE_APP_KEY").get(null);
+            if(value instanceof String&&!((String)value).isEmpty())return (String)value;
+        }catch(Exception ignored){}
+        String env=System.getenv("AI_ADVENTURE_APP_KEY");
+        return env==null?"":env;
     }
     static List<Entry> fetch()throws Exception{
         HttpURLConnection c=(HttpURLConnection)new URL(URL).openConnection();
         c.setInstanceFollowRedirects(false);c.setConnectTimeout(10000);c.setReadTimeout(15000);
         c.setRequestProperty("User-Agent","AIAdventure");
+        String key=appKey();
+        if(!key.isEmpty())c.setRequestProperty("X-AILinux-App-Key",key);
         try{
             if(c.getResponseCode()!=200)throw new IOException("Catalog unavailable");
             try(InputStream in=c.getInputStream()){return parse(SaveTransfer.read(in));}
