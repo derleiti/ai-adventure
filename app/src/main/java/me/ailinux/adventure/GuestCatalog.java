@@ -7,9 +7,29 @@ import java.io.*;
 final class GuestCatalog {
     static final String URL = "https://api.ailinux.me/v1/client/models";
     static final class Entry {
-        final String id, availability;
-        Entry(String id,String availability){this.id=id;this.availability=availability;}
-        @Override public String toString(){return id+"  ["+availability+"]";}
+        final String id, availability, freeStatus;
+        Entry(String id,String availability,String freeStatus){
+            this.id=id;this.availability=availability;this.freeStatus=freeStatus;
+        }
+        boolean available(){return "ok".equals(availability);}
+        int roleScore(String role){
+            String name=id.toLowerCase(Locale.ROOT);
+            int score=available()?100:0;
+            if("Dialog".equals(role)&&(name.contains("flash")||name.contains("mini")||name.contains("small")||name.contains("nano")))score+=20;
+            if("Gamemaster".equals(role)&&(name.contains("large")||name.contains("pro")||name.contains("397b")||name.contains("120b")||name.contains("medium")))score+=20;
+            if("Companion".equals(role)&&(name.contains("gemma")||name.contains("small")||name.contains("kimi")||name.contains("ministral")))score+=20;
+            return score;
+        }
+        @Override public String toString(){
+            return id+" ["+(available()?"catalog OK":"unverified: "+availability)+
+                "; "+("catalog_free".equals(freeStatus)?"catalog free, quota unverified":"cost unverified")+"]";
+        }
+    }
+    static List<Entry> select(List<Entry> entries,String role,boolean availableOnly){
+        List<Entry> result=new ArrayList<>();
+        for(Entry entry:entries)if(!availableOnly||entry.available())result.add(entry);
+        result.sort((a,b)->Integer.compare(b.roleScore(role),a.roleScore(role)));
+        return result;
     }
     static List<Entry> parse(String json)throws Exception {
         JSONObject root=new JSONObject(json);
@@ -26,7 +46,14 @@ final class GuestCatalog {
             JSONObject d=byId.get(id);
             if(d!=null&&!d.optBoolean("eligible_for_tier",true))continue;
             String state=d==null?"unknown":d.optString("availability","unknown");
-            result.add(new Entry(id,"ok".equals(state)?"ok":state));
+            if(d!=null&&"paid".equals(d.optString("free_status")))continue;
+            JSONArray capabilities=d==null?null:d.optJSONArray("capabilities");
+            if(capabilities!=null){
+                boolean chat=false;
+                for(int j=0;j<capabilities.length();j++)if("chat".equals(capabilities.optString(j)))chat=true;
+                if(!chat)continue;
+            }
+            result.add(new Entry(id,state,d==null?"unknown":d.optString("free_status","unknown")));
         }
         if(result.isEmpty())throw new IOException("Empty guest catalog");
         return result;

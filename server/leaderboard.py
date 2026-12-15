@@ -1,5 +1,7 @@
 """Standalone opt-in leaderboard, no account/password or personal data required."""
 from urllib.parse import urlsplit
+import calendar
+from datetime import datetime, timezone
 import hashlib
 import html
 import json
@@ -12,7 +14,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import os
 
-RETENTION = 90 * 86400
+def reserve_until(now):
+    # Three calendar months in UTC, never shorter than the previous 90-day policy.
+    start = datetime.fromtimestamp(now, timezone.utc)
+    year, month = divmod(start.year * 12 + start.month - 1 + 3, 12)
+    month += 1
+    end = start.replace(year=year, month=month,
+                        day=min(start.day, calendar.monthrange(year, month)[1]))
+    return max(now + 90 * 86400, int(end.timestamp()))
+
 ACTIVE = 30 * 86400
 METRICS = {"rooms": 1000000, "monsters": 10000000, "chapter": 100001,
            "party": 5, "power": 1000000}
@@ -60,7 +70,7 @@ class Store:
                     "SELECT 1 FROM reserved WHERE name_key=?",(key,)).fetchone():
                 raise ValueError("Name unavailable")
             if old:
-                c.execute("INSERT OR REPLACE INTO reserved VALUES (?,?)",(old["name_key"],now+RETENTION))
+                c.execute("INSERT OR REPLACE INTO reserved VALUES (?,?)",(old["name_key"],reserve_until(now)))
                 c.execute("UPDATE players SET name=?,name_key=?,seen=?,stats='{}' WHERE id=?",(name,key,now,identity))
             else:
                 c.execute("INSERT INTO players VALUES (?,?,?,?,?)",(identity,name,key,now,"{}"))
@@ -89,7 +99,7 @@ class Store:
             c.execute("BEGIN IMMEDIATE")
             old=c.execute("SELECT name_key FROM players WHERE id=?",(identity,)).fetchone()
             if not old: raise PermissionError("Unknown device credential")
-            c.execute("INSERT OR REPLACE INTO reserved VALUES (?,?)",(old[0],now+RETENTION))
+            c.execute("INSERT OR REPLACE INTO reserved VALUES (?,?)",(old[0],reserve_until(now)))
             c.execute("DELETE FROM players WHERE id=?",(identity,))
         return {"ok":True}
     def ranking(self,now=None):

@@ -1621,17 +1621,80 @@ public class GameState {
         return "Equipment optimized: "+profile+". Party gear redistributed; "+items.size()+" spare items.";
     }
 
+    private static final String[] PROFILES={"Balanced","Offensive","Defensive"};
+    private String equipmentStamp(){
+        return new org.json.JSONArray(java.util.Arrays.asList(
+            new org.json.JSONArray(items),weaponItem,armorItem,amuletItem,
+            new org.json.JSONObject(new java.util.TreeMap<>(partyGear)),
+            new org.json.JSONArray(gearRecipients()),equipmentProfile,gold,
+            playerMana,playerMaxMana)).toString();
+    }
+    private GameState equipmentCopy(){
+        return fromJson(toJson());
+    }
+    private String equipmentStats(){
+        return "Party power: "+partyPower()+" | Damage bonus: "+weaponPower()
+            +" | Armor bonus: "+armorPower()+" | Max mana: "+playerMaxMana
+            +"\n"+partyGearText()+"\nHero: "+itemText(weaponItem)+" | "+itemText(armorItem)+" | "+itemText(amuletItem);
+    }
+    public static final class EquipmentPreview {
+        private final GameState owner;
+        private final String stamp,profile;
+        public final String text;
+        private EquipmentPreview(GameState owner,String stamp,String profile,String text){
+            this.owner=owner;this.stamp=stamp;this.profile=profile;this.text=text;
+        }
+    }
+    public EquipmentPreview previewEquipment(String profile){
+        if(!java.util.Arrays.asList(PROFILES).contains(profile))throw new IllegalArgumentException("Invalid profile");
+        GameState copy=equipmentCopy();copy.equipBest(profile);
+        return new EquipmentPreview(this,equipmentStamp(),profile,
+            "BEFORE\n"+equipmentStats()+"\n\nAFTER — "+profile+"\n"+copy.equipmentStats());
+    }
+    public boolean confirmEquipment(EquipmentPreview p){
+        if(p==null||p.owner!=this||!equipmentStamp().equals(p.stamp))return false;
+        equipBest(p.profile);return true;
+    }
+    public static final class SalePreview {
+        private final GameState owner;
+        private final String stamp;
+        private final List<String> candidates;
+        public final int count,total;
+        public final String text;
+        private SalePreview(GameState owner,String stamp,List<String> candidates,int total,String text){
+            this.owner=owner;this.stamp=stamp;this.candidates=new ArrayList<>(candidates);
+            this.count=candidates.size();this.total=total;this.text=text;
+        }
+    }
+    public SalePreview previewSale(){
+        // Identical serialized items are indistinguishable: conservatively protect every copy.
+        java.util.Set<String> protectedItems=new java.util.HashSet<>(partyGear.values());
+        for(String slot:SLOTS)protectedItems.add(equippedInSlot(slot));
+        for(String profile:PROFILES){
+            GameState copy=equipmentCopy();copy.equipBest(profile);
+            protectedItems.addAll(copy.partyGear.values());
+            for(String slot:SLOTS)protectedItems.add(copy.equippedInSlot(slot));
+        }
+        List<String> candidates=new ArrayList<>();
+        int total=0;StringBuilder detail=new StringBuilder();
+        for(String item:items)if(!protectedItems.contains(item)){
+            candidates.add(item);total=Math.addExact(total,itemValue(item));
+            detail.append(itemText(item)).append(" — ").append(itemValue(item)).append(" Gold\n");
+        }
+        return new SalePreview(this,equipmentStamp(),candidates,total,
+            candidates.size()+" surplus items — "+total+" Gold\n\n"+detail);
+    }
+    public boolean confirmSale(SalePreview p){
+        if(p==null||p.owner!=this||!equipmentStamp().equals(p.stamp)||p.count==0)return false;
+        SalePreview fresh=previewSale();
+        if(!fresh.candidates.equals(p.candidates)||fresh.total!=p.total)return false;
+        List<String> remaining=new ArrayList<>(items);
+        for(String item:p.candidates)if(!remaining.remove(item))return false;
+        int balance=Math.addExact(gold,p.total);
+        items.clear();items.addAll(remaining);gold=balance;return true;
+    }
     public String sellLoot() {
-        equipBest();
-        if (items.isEmpty())
-            return "Brumo: No plunder. Loot enemies first, then sell.";
-        int total = 0;
-        for (String item : items) total += itemValue(item);
-        int count = items.size();
-        items.clear();
-        gold += total;
-        return "plunder verkauft: " + count + " Item(s) for "
-            + total + " Gold. Gold now: " + gold + ".";
+        return "Sale requires confirmation. Open Sell plunder to review protected equipment and gold.";
     }
 
     public String inventoryText() {

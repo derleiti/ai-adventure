@@ -213,6 +213,7 @@ public class MainActivity extends Activity {
     private int journalFilter = Journal.ALL;
     private Button mainFilterButton;
     private boolean followJournal = true;
+    private Button mainLatestButton, fullLatestButton;
     private ListView fullJournalView;
     private JournalAdapter fullJournalAdapter;
     private boolean followFullJournal = true;
@@ -350,10 +351,8 @@ public class MainActivity extends Activity {
         LinearLayout filters = row();
         mainFilterButton = smallButton(journalFilter == Journal.ALL ? "All" : journalFilter == 16 ? "None" : "Filters (" + Integer.bitCount(journalFilter) + ")", v -> chooseJournalFilter((Button) v, false));
         filters.addView(mainFilterButton, new LinearLayout.LayoutParams(0, -2, 1));
-        filters.addView(smallButton("Latest", v -> {
-            followJournal = true;
-            refreshJournal();
-        }));
+        mainLatestButton=smallButton("Latest", v -> jumpJournal(false));
+        filters.addView(mainLatestButton);
         filters.addView(smallButton("Full screen", v -> showHistory()));
         stage.addView(filters);
         journalView = new ListView(this);
@@ -548,14 +547,16 @@ public class MainActivity extends Activity {
     private final class JournalAdapter extends BaseAdapter {
         private final List<Integer> positions = new ArrayList<>();
         private int indexed = 0;
+        private int unread = 0;
         private int filter = -1;
         private int requestedFilter = Journal.ALL;
         private GameState source;
 
-        boolean sync() {
+        boolean sync(boolean follow) {
             boolean changed = source != game || filter != requestedFilter || indexed > game.log.size();
             if (changed) {
                 positions.clear();
+                unread=0;
                 indexed = 0;
                 source = game;
                 filter = requestedFilter;
@@ -563,10 +564,12 @@ public class MainActivity extends Activity {
             while (indexed < game.log.size()) {
                 if (Journal.matches(game.journalKind(indexed), filter)) {
                     positions.add(indexed);
+                    if(!follow)unread++;
                     changed = true;
                 }
                 indexed++;
             }
+            if(follow)unread=0;
             if (changed) notifyDataSetChanged();
             return changed;
         }
@@ -590,32 +593,49 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void jumpJournal(boolean full){
+        if(full)followFullJournal=true;else followJournal=true;
+        JournalAdapter adapter=full?fullJournalAdapter:journalAdapter;
+        ListView list=full?fullJournalView:journalView;
+        if(adapter!=null&&list!=null){
+            adapter.sync(true);
+            if(adapter.getCount()>0)list.setSelection(adapter.getCount()-1);
+        }
+        refreshJournal();
+    }
     private void watchJournalScroll(ListView list, boolean full) {
         list.setOnScrollListener(new android.widget.AbsListView.OnScrollListener() {
             @Override public void onScrollStateChanged(android.widget.AbsListView view, int state) {
-                if (state == SCROLL_STATE_TOUCH_SCROLL) {
-                    if (full) followFullJournal = false;
-                    else followJournal = false;
+                if(state==SCROLL_STATE_TOUCH_SCROLL){
+                    if(full)followFullJournal=false;else followJournal=false;
+                }
+                if(state==SCROLL_STATE_IDLE&&!list.canScrollVertically(1)){
+                    if(full)followFullJournal=true;else followJournal=true;
+                    JournalAdapter adapter=full?fullJournalAdapter:journalAdapter;
+                    if(adapter!=null)adapter.unread=0;
+                    Button button=full?fullLatestButton:mainLatestButton;
+                    if(button!=null)button.setText("Latest");
                 }
             }
-            @Override public void onScroll(android.widget.AbsListView view, int first, int visible, int total) {}
+            @Override public void onScroll(android.widget.AbsListView view,int first,int visible,int total){}
         });
     }
 
     private void syncJournal(ListView list, JournalAdapter adapter, boolean follow) {
-        int first = list.getFirstVisiblePosition();
-        View firstView = list.getChildAt(0);
-        int offset = firstView == null ? 0 : firstView.getTop();
-        boolean changed = adapter.sync();
-        if (adapter.getCount() == 0) return;
-        if (follow) {
-            list.setSelection(adapter.getCount() - 1);
-            list.post(() -> {
-                if (list.getAdapter() == adapter && (list == journalView ? followJournal : followFullJournal)
-                        && adapter.getCount() > 0) list.setSelection(adapter.getCount() - 1);
+        int first=list.getFirstVisiblePosition();
+        View firstView=list.getChildAt(0);
+        int offset=firstView==null?0:firstView.getTop();
+        boolean changed=adapter.sync(follow);
+        Button button=list==journalView?mainLatestButton:fullLatestButton;
+        if(button!=null)button.setText(adapter.unread>0?adapter.unread+" new events":"Latest");
+        if(!changed||adapter.getCount()==0)return;
+        if(follow){
+            list.setSelection(adapter.getCount()-1);
+            list.post(()->{
+                if(list.getAdapter()==adapter&&(list==journalView?followJournal:followFullJournal)&&adapter.getCount()>0)
+                    list.setSelection(adapter.getCount()-1);
             });
-        }
-        else if (changed) list.setSelectionFromTop(Math.min(first, adapter.getCount()-1), offset);
+        }else list.setSelectionFromTop(Math.min(first,adapter.getCount()-1),offset);
     }
 
     private void refreshJournal() {
@@ -635,10 +655,8 @@ public class MainActivity extends Activity {
         controls.addView(smallButton("Close", v -> dialog.dismiss()));
         Button filter = smallButton("All", v -> chooseJournalFilter((Button) v, true));
         controls.addView(filter, new LinearLayout.LayoutParams(0, -2, 1));
-        controls.addView(smallButton("Latest", v -> {
-            followFullJournal = true;
-            refreshJournal();
-        }));
+        fullLatestButton=smallButton("Latest", v -> jumpJournal(true));
+        controls.addView(fullLatestButton);
         fullJournalView = new ListView(this);
         fullJournalAdapter = new JournalAdapter();
         fullJournalView.setAdapter(fullJournalAdapter);
@@ -682,6 +700,39 @@ public class MainActivity extends Activity {
         return result;
     }
 
+    private void chooseEquipmentProfile(Runnable refresh){
+        new AlertDialog.Builder(this).setTitle("Equip Best — profile")
+            .setItems(new String[]{"Balanced","Offensive","Defensive"},(d,i)->{
+                String profile=new String[]{"Balanced","Offensive","Defensive"}[i];
+                GameState.EquipmentPreview plan=game.previewEquipment(profile);
+                new AlertDialog.Builder(this).setTitle("Equipment preview").setMessage(plan.text)
+                    .setNegativeButton("Cancel",null).setPositiveButton("Apply",(x,w)->{
+                        boolean ok=game.confirmEquipment(plan);
+                        String message=ok?"Equipment applied: "+profile:"Equipment changed. Preview again.";
+                        append(message,Journal.LOOT);
+                        android.widget.Toast.makeText(this,message,android.widget.Toast.LENGTH_LONG).show();
+                        if(ok&&audio!=null)audio.play("loot");
+                        refresh.run();afterTurn();
+                    }).show();
+            }).setNegativeButton("Cancel",null).show();
+    }
+
+    private void showSalePreview(Runnable refresh){
+        GameState.SalePreview plan=game.previewSale();
+        AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle("Sell surplus plunder")
+            .setMessage(plan.text+"\nAll three profiles and equipped items are protected.")
+            .setNegativeButton("Cancel",null);
+        if(plan.count>0)b.setPositiveButton("Confirm sale",(d,w)->{
+            boolean ok=game.confirmSale(plan);
+            String message=ok?"Sold "+plan.count+" items for "+plan.total+" Gold.":"Inventory changed. Preview again.";
+            append(message,Journal.LOOT);
+            android.widget.Toast.makeText(this,message,android.widget.Toast.LENGTH_LONG).show();
+            if(ok&&audio!=null)audio.play("loot");
+            refresh.run();afterTurn();
+        });
+        b.show();
+    }
+
     private void showInventory() {
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
@@ -696,14 +747,8 @@ public class MainActivity extends Activity {
             .setPositiveButton("Close", null)
             .create();
         LinearLayout buttons = row();
-        buttons.addView(actionButton("Equip Best", true,
-            v -> new AlertDialog.Builder(this).setTitle("Equip Best — profile")
-                .setItems(new String[]{"Balanced","Offensive","Defensive"},(d,i)->{
-                    append(game.equipBest(new String[]{"Balanced","Offensive","Defensive"}[i]),Journal.LOOT);
-                    view.setText(coloredItems(game.inventoryText())); afterTurn();
-                }).setNegativeButton("Cancel",null).show()));
-        buttons.addView(actionButton("Sell plunder", true,
-            v -> { append(game.sellLoot()); view.setText(coloredItems(game.inventoryText())); afterTurn(); }));
+        buttons.addView(actionButton("Equip Best",true,v->chooseEquipmentProfile(()->view.setText(coloredItems(game.inventoryText())))));
+        buttons.addView(actionButton("Sell plunder",true,v->showSalePreview(()->view.setText(coloredItems(game.inventoryText())))));
         form.addView(buttons);
         LinearLayout buttons2 = row();
         buttons2.addView(actionButton("Heal Potion", true,
@@ -1067,8 +1112,7 @@ public class MainActivity extends Activity {
             offer("Hire Companion", game.partySize() + "/" + GameState.MAX_PARTY + " party members",
                 game.hireCost() + " Gold", game.gold >= game.hireCost() && game.partySize() < GameState.MAX_PARTY,
                 () -> game.encounterAction("hire"));
-            offer("Sell plunder", game.items.size() + " unequipped items", "Sell all",
-                !game.items.isEmpty(), () -> game.encounterAction("sell"));
+            offers.addView(actionButton("Review surplus sale", !game.items.isEmpty(), v -> showSalePreview(() -> refresh())));
             offer("Learn all skill scrolls", "Read the scrolls in your bag", "Learn",
                 game.inventory.stream().anyMatch(x -> x.startsWith("Skill Scroll: ")), () -> game.learnAllScrolls());
             scroll.post(() -> scroll.scrollTo(0, y));
@@ -1397,6 +1441,12 @@ public class MainActivity extends Activity {
         String text = input.getText().toString().trim();
         if (text.isEmpty()) return;
         input.setText("");
+        if(text.matches("(?i)/?(sell|sell plunder|verkaufen|plunder verkaufen)")){
+            showSalePreview(()->{});return;
+        }
+        if(text.matches("(?i)/?(equip|equip best)")){
+            chooseEquipmentProfile(()->{});return;
+        }
         if (text.startsWith("/") && game.fighting()) {
             String name = text.substring(1).trim();
             for (int i = 0; i < GameState.SKILL_NAMES.length; i++) {
@@ -1478,6 +1528,30 @@ public class MainActivity extends Activity {
         llm = new LlmProvider(endpoint, model, key);
     }
 
+    private void chooseGuestRole(java.util.List<GuestCatalog.Entry> entries,EditText endpoint,EditText model,EditText key){
+        String[] roles={"Dialog","Gamemaster","Companion","All"};
+        new AlertDialog.Builder(this).setTitle("Model preference (heuristic)")
+            .setItems(roles,(d,i)->chooseGuestAvailability(entries,roles[i],endpoint,model,key))
+            .setNegativeButton("Cancel",null).show();
+    }
+    private void chooseGuestAvailability(java.util.List<GuestCatalog.Entry> entries,String role,EditText endpoint,EditText model,EditText key){
+        new AlertDialog.Builder(this).setTitle("Availability filter")
+            .setItems(new String[]{"Catalog OK only","Include unverified"},(d,i)->{
+                java.util.List<GuestCatalog.Entry> choices=GuestCatalog.select(entries,role,i==0);
+                if(choices.isEmpty()){
+                    new AlertDialog.Builder(this).setMessage("No matching models. Current model unchanged; offline fallback remains available.").setPositiveButton("OK",null).show();
+                    return;
+                }
+                String[] labels=new String[choices.size()];
+                for(int j=0;j<labels.length;j++)labels[j]=choices.get(j).toString();
+                new AlertDialog.Builder(this).setTitle(role+" — cost not guaranteed")
+                    .setItems(labels,(x,j)->{
+                        endpoint.setText(LlmProvider.DEFAULT_ENDPOINT);
+                        model.setText(choices.get(j).id);key.setText("");
+                    }).setNegativeButton("Cancel",null).show();
+            }).setNegativeButton("Cancel",null).show();
+    }
+
     private void showLlmSettings() {
         SharedPreferences prefs = getSharedPreferences("ai-adventure", MODE_PRIVATE);
         LinearLayout form = new LinearLayout(this);
@@ -1492,7 +1566,7 @@ public class MainActivity extends Activity {
         key.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
         TextView catalogStatus = text("TriForce guest catalog: tap to load", 13, Color.LTGRAY);
         form.addView(catalogStatus);
-        Button catalogButton = smallButton("Choose free TriForce model", v -> {
+        Button catalogButton = smallButton("Choose TriForce guest model", v -> {
             v.setEnabled(false);
             catalogStatus.setText("Loading guest models…");
             new Thread(() -> {
@@ -1502,14 +1576,7 @@ public class MainActivity extends Activity {
                         if (isFinishing() || isDestroyed()) return;
                         v.setEnabled(true);
                         catalogStatus.setText(entries.size() + " guest models · status from TriForce");
-                        String[] labels = new String[entries.size()];
-                        for (int i=0;i<labels.length;i++) labels[i]=entries.get(i).toString();
-                        new AlertDialog.Builder(this).setTitle("TriForce guest models")
-                            .setItems(labels,(d,i) -> {
-                                endpoint.setText(LlmProvider.DEFAULT_ENDPOINT);
-                                model.setText(entries.get(i).id);
-                                key.setText("");
-                            }).setNegativeButton("Cancel",null).show();
+                        chooseGuestRole(entries,endpoint,model,key);
                     });
                 } catch(Exception e) {
                     runOnUiThread(() -> {

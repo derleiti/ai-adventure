@@ -31,6 +31,12 @@ public class SnapshotTest {
   boolean denied=false;
   try { GuestCatalog.parse("{\"tier\":\"admin\",\"models\":[\"a\"]}"); } catch(Exception e) { denied=true; }
   check(denied,"non guest catalog accepted");
+  java.util.List<GuestCatalog.Entry> models=GuestCatalog.parse("{\"tier\":\"guest\",\"models\":[\"flash\",\"large\",\"paid\",\"image\",\"unknown\"],\"model_details\":[{\"id\":\"flash\",\"availability\":\"ok\"},{\"id\":\"large\",\"availability\":\"ok\"},{\"id\":\"paid\",\"free_status\":\"paid\"},{\"id\":\"image\",\"capabilities\":[\"image\"]}]}");
+  check(models.size()==3,"paid/nonchat model accepted");
+  check(GuestCatalog.select(models,"Dialog",true).size()==2,"availability filter");
+  check(GuestCatalog.select(models,"Dialog",true).get(0).id.equals("flash"),"dialog role");
+  check(GuestCatalog.select(models,"Gamemaster",true).get(0).id.equals("large"),"GM role");
+  check(models.get(0).toString().contains("cost unverified"),"unverified cost label");
   System.out.println("Snapshot checks PASS: RNG parity, exact resume, dungeon, dedup, corruption recovery, invalid imports");
  }
 }

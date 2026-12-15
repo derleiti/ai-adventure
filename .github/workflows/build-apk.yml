@@ -47,6 +47,7 @@ jobs:
           fi
           python3 tools/check_release_manifest.py /tmp/adventure-badging.txt
           AAPT2="$(dirname "$AAPT")/aapt2" python3 tools/check_release_assets.py "$APK"
+          AAPT2="$(dirname "$AAPT")/aapt2" python3 tools/check_icon.py "$APK"
       - uses: actions/upload-artifact@v4
         with:
           name: ai-adventure-release-unsigned
