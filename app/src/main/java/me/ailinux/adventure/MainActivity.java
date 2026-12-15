@@ -1528,6 +1528,30 @@ public class MainActivity extends Activity {
         llm = new LlmProvider(endpoint, model, key);
     }
 
+    private void chooseGuestRole(java.util.List<GuestCatalog.Entry> entries,EditText endpoint,EditText model,EditText key){
+        String[] roles={"Dialog","Gamemaster","Companion","All"};
+        new AlertDialog.Builder(this).setTitle("Model preference (heuristic)")
+            .setItems(roles,(d,i)->chooseGuestAvailability(entries,roles[i],endpoint,model,key))
+            .setNegativeButton("Cancel",null).show();
+    }
+    private void chooseGuestAvailability(java.util.List<GuestCatalog.Entry> entries,String role,EditText endpoint,EditText model,EditText key){
+        new AlertDialog.Builder(this).setTitle("Availability filter")
+            .setItems(new String[]{"Catalog OK only","Include unverified"},(d,i)->{
+                java.util.List<GuestCatalog.Entry> choices=GuestCatalog.select(entries,role,i==0);
+                if(choices.isEmpty()){
+                    new AlertDialog.Builder(this).setMessage("No matching models. Current model unchanged; offline fallback remains available.").setPositiveButton("OK",null).show();
+                    return;
+                }
+                String[] labels=new String[choices.size()];
+                for(int j=0;j<labels.length;j++)labels[j]=choices.get(j).toString();
+                new AlertDialog.Builder(this).setTitle(role+" — cost not guaranteed")
+                    .setItems(labels,(x,j)->{
+                        endpoint.setText(LlmProvider.DEFAULT_ENDPOINT);
+                        model.setText(choices.get(j).id);key.setText("");
+                    }).setNegativeButton("Cancel",null).show();
+            }).setNegativeButton("Cancel",null).show();
+    }
+
     private void showLlmSettings() {
         SharedPreferences prefs = getSharedPreferences("ai-adventure", MODE_PRIVATE);
         LinearLayout form = new LinearLayout(this);
@@ -1542,7 +1566,7 @@ public class MainActivity extends Activity {
         key.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
         TextView catalogStatus = text("TriForce guest catalog: tap to load", 13, Color.LTGRAY);
         form.addView(catalogStatus);
-        Button catalogButton = smallButton("Choose free TriForce model", v -> {
+        Button catalogButton = smallButton("Choose TriForce guest model", v -> {
             v.setEnabled(false);
             catalogStatus.setText("Loading guest models…");
             new Thread(() -> {
@@ -1552,14 +1576,7 @@ public class MainActivity extends Activity {
                         if (isFinishing() || isDestroyed()) return;
                         v.setEnabled(true);
                         catalogStatus.setText(entries.size() + " guest models · status from TriForce");
-                        String[] labels = new String[entries.size()];
-                        for (int i=0;i<labels.length;i++) labels[i]=entries.get(i).toString();
-                        new AlertDialog.Builder(this).setTitle("TriForce guest models")
-                            .setItems(labels,(d,i) -> {
-                                endpoint.setText(LlmProvider.DEFAULT_ENDPOINT);
-                                model.setText(entries.get(i).id);
-                                key.setText("");
-                            }).setNegativeButton("Cancel",null).show();
+                        chooseGuestRole(entries,endpoint,model,key);
                     });
                 } catch(Exception e) {
                     runOnUiThread(() -> {
