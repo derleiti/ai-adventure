@@ -30,6 +30,23 @@ jobs:
         run: bash tools/test_java.sh
       - uses: gradle/actions/setup-gradle@v3
         with: { gradle-version: '8.7' }
-      - run: gradle assembleDebug
+      - name: Install release verification tools
+        run: sdkmanager "build-tools;34.0.0"
+      - run: gradle assembleDebug assembleRelease
       - uses: actions/upload-artifact@v4
         with: { name: ai-adventure-debug-apk, path: app/build/outputs/apk/debug/*.apk }
+
+      - name: Verify release artifact
+        run: |
+          APK=app/build/outputs/apk/release/app-release-unsigned.apk
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$APK" > /tmp/adventure-badging.txt
+          if grep -q '^application-debuggable' /tmp/adventure-badging.txt; then
+            echo "Release APK is debuggable"; exit 1
+          fi
+          python3 tools/check_release_assets.py "$APK"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ai-adventure-release-unsigned
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
