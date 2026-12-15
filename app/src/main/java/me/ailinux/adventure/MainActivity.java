@@ -213,6 +213,7 @@ public class MainActivity extends Activity {
     private int journalFilter = Journal.ALL;
     private Button mainFilterButton;
     private boolean followJournal = true;
+    private Button mainLatestButton, fullLatestButton;
     private ListView fullJournalView;
     private JournalAdapter fullJournalAdapter;
     private boolean followFullJournal = true;
@@ -350,10 +351,8 @@ public class MainActivity extends Activity {
         LinearLayout filters = row();
         mainFilterButton = smallButton(journalFilter == Journal.ALL ? "All" : journalFilter == 16 ? "None" : "Filters (" + Integer.bitCount(journalFilter) + ")", v -> chooseJournalFilter((Button) v, false));
         filters.addView(mainFilterButton, new LinearLayout.LayoutParams(0, -2, 1));
-        filters.addView(smallButton("Latest", v -> {
-            followJournal = true;
-            refreshJournal();
-        }));
+        mainLatestButton=smallButton("Latest", v -> jumpJournal(false));
+        filters.addView(mainLatestButton);
         filters.addView(smallButton("Full screen", v -> showHistory()));
         stage.addView(filters);
         journalView = new ListView(this);
@@ -548,14 +547,16 @@ public class MainActivity extends Activity {
     private final class JournalAdapter extends BaseAdapter {
         private final List<Integer> positions = new ArrayList<>();
         private int indexed = 0;
+        private int unread = 0;
         private int filter = -1;
         private int requestedFilter = Journal.ALL;
         private GameState source;
 
-        boolean sync() {
+        boolean sync(boolean follow) {
             boolean changed = source != game || filter != requestedFilter || indexed > game.log.size();
             if (changed) {
                 positions.clear();
+                unread=0;
                 indexed = 0;
                 source = game;
                 filter = requestedFilter;
@@ -563,10 +564,12 @@ public class MainActivity extends Activity {
             while (indexed < game.log.size()) {
                 if (Journal.matches(game.journalKind(indexed), filter)) {
                     positions.add(indexed);
+                    if(!follow)unread++;
                     changed = true;
                 }
                 indexed++;
             }
+            if(follow)unread=0;
             if (changed) notifyDataSetChanged();
             return changed;
         }
@@ -590,32 +593,49 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void jumpJournal(boolean full){
+        if(full)followFullJournal=true;else followJournal=true;
+        JournalAdapter adapter=full?fullJournalAdapter:journalAdapter;
+        ListView list=full?fullJournalView:journalView;
+        if(adapter!=null&&list!=null){
+            adapter.sync(true);
+            if(adapter.getCount()>0)list.setSelection(adapter.getCount()-1);
+        }
+        refreshJournal();
+    }
     private void watchJournalScroll(ListView list, boolean full) {
         list.setOnScrollListener(new android.widget.AbsListView.OnScrollListener() {
             @Override public void onScrollStateChanged(android.widget.AbsListView view, int state) {
-                if (state == SCROLL_STATE_TOUCH_SCROLL) {
-                    if (full) followFullJournal = false;
-                    else followJournal = false;
+                if(state==SCROLL_STATE_TOUCH_SCROLL){
+                    if(full)followFullJournal=false;else followJournal=false;
+                }
+                if(state==SCROLL_STATE_IDLE&&!list.canScrollVertically(1)){
+                    if(full)followFullJournal=true;else followJournal=true;
+                    JournalAdapter adapter=full?fullJournalAdapter:journalAdapter;
+                    if(adapter!=null)adapter.unread=0;
+                    Button button=full?fullLatestButton:mainLatestButton;
+                    if(button!=null)button.setText("Latest");
                 }
             }
-            @Override public void onScroll(android.widget.AbsListView view, int first, int visible, int total) {}
+            @Override public void onScroll(android.widget.AbsListView view,int first,int visible,int total){}
         });
     }
 
     private void syncJournal(ListView list, JournalAdapter adapter, boolean follow) {
-        int first = list.getFirstVisiblePosition();
-        View firstView = list.getChildAt(0);
-        int offset = firstView == null ? 0 : firstView.getTop();
-        boolean changed = adapter.sync();
-        if (adapter.getCount() == 0) return;
-        if (follow) {
-            list.setSelection(adapter.getCount() - 1);
-            list.post(() -> {
-                if (list.getAdapter() == adapter && (list == journalView ? followJournal : followFullJournal)
-                        && adapter.getCount() > 0) list.setSelection(adapter.getCount() - 1);
+        int first=list.getFirstVisiblePosition();
+        View firstView=list.getChildAt(0);
+        int offset=firstView==null?0:firstView.getTop();
+        boolean changed=adapter.sync(follow);
+        Button button=list==journalView?mainLatestButton:fullLatestButton;
+        if(button!=null)button.setText(adapter.unread>0?adapter.unread+" new events":"Latest");
+        if(!changed||adapter.getCount()==0)return;
+        if(follow){
+            list.setSelection(adapter.getCount()-1);
+            list.post(()->{
+                if(list.getAdapter()==adapter&&(list==journalView?followJournal:followFullJournal)&&adapter.getCount()>0)
+                    list.setSelection(adapter.getCount()-1);
             });
-        }
-        else if (changed) list.setSelectionFromTop(Math.min(first, adapter.getCount()-1), offset);
+        }else list.setSelectionFromTop(Math.min(first,adapter.getCount()-1),offset);
     }
 
     private void refreshJournal() {
@@ -635,10 +655,8 @@ public class MainActivity extends Activity {
         controls.addView(smallButton("Close", v -> dialog.dismiss()));
         Button filter = smallButton("All", v -> chooseJournalFilter((Button) v, true));
         controls.addView(filter, new LinearLayout.LayoutParams(0, -2, 1));
-        controls.addView(smallButton("Latest", v -> {
-            followFullJournal = true;
-            refreshJournal();
-        }));
+        fullLatestButton=smallButton("Latest", v -> jumpJournal(true));
+        controls.addView(fullLatestButton);
         fullJournalView = new ListView(this);
         fullJournalAdapter = new JournalAdapter();
         fullJournalView.setAdapter(fullJournalAdapter);
