@@ -60,6 +60,7 @@ public class MainActivity extends Activity {
     private JournalAdapter fullJournalAdapter;
     private boolean followFullJournal = true;
     private TextView supplies;
+    private GameAudio audio;
     private LinearLayout actionArea;
     private ShopWindow shopWindow;
     private GameState openedShopRun;
@@ -134,7 +135,10 @@ public class MainActivity extends Activity {
         game = (saved == null)
             ? new GameState(System.currentTimeMillis())
             : GameState.fromJson(saved);
+        audio = new GameAudio(this, prefs);
         loadLlmConfig();
+        journalFilter = prefs.getInt("journal_filter", Journal.ALL);
+        if (journalFilter < 0 || journalFilter > 16) journalFilter = Journal.ALL;
 
         FrameLayout root = new FrameLayout(this);
         sceneView = new SceneView(this);
@@ -175,7 +179,7 @@ public class MainActivity extends Activity {
 
         LinearLayout stage = panel();
         LinearLayout filters = row();
-        mainFilterButton = smallButton("All", v -> chooseJournalFilter((Button) v, false));
+        mainFilterButton = smallButton(journalFilter == Journal.ALL ? "All" : journalFilter == 16 ? "None" : "Filters (" + Integer.bitCount(journalFilter) + ")", v -> chooseJournalFilter((Button) v, false));
         filters.addView(mainFilterButton, new LinearLayout.LayoutParams(0, -2, 1));
         filters.addView(smallButton("Latest", v -> {
             followJournal = true;
@@ -188,11 +192,7 @@ public class MainActivity extends Activity {
         journalView.setTranscriptMode(ListView.TRANSCRIPT_MODE_DISABLED);
         journalAdapter = new JournalAdapter();
         journalView.setAdapter(journalAdapter);
-        journalView.setOnTouchListener((v, event) -> {
-            if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN)
-                followJournal = false;
-            return false;
-        });
+        watchJournalScroll(journalView, false);
         stage.addView(journalView, new LinearLayout.LayoutParams(-1, 0, 1));
         supplies = text("", 12, Color.rgb(190, 220, 190));
         stage.addView(supplies);
@@ -243,7 +243,16 @@ public class MainActivity extends Activity {
         updateStatus();
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        if (audio != null) audio.resume(game);
+    }
+    @Override protected void onDestroy() {
+        if (audio != null) { audio.close(); audio = null; }
+        super.onDestroy();
+    }
     @Override protected void onPause() {
+        if (audio != null) audio.pause();
         super.onPause();
         getSharedPreferences("ai-adventure", MODE_PRIVATE)
             .edit().putString("save", game.toJson()).apply();
@@ -302,7 +311,7 @@ public class MainActivity extends Activity {
         b.setText(label);
         b.setTextSize(14);
         b.setAllCaps(false);
-        b.setOnClickListener(listener);
+        b.setOnClickListener(v -> { if (audio != null) audio.play("click"); if (listener != null) listener.onClick(v); });
         return b;
     }
 
@@ -314,7 +323,7 @@ public class MainActivity extends Activity {
         b.setEnabled(enabled);
         b.setAlpha(enabled ? 1f : 0.45f);
         b.setMinHeight(dp(52));
-        b.setOnClickListener(listener);
+        b.setOnClickListener(v -> { if (audio != null) audio.play("click"); if (listener != null) listener.onClick(v); });
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
         p.setMargins(dp(4), dp(4), dp(4), dp(4));
         b.setLayoutParams(p);
@@ -329,20 +338,32 @@ public class MainActivity extends Activity {
     private void appendCombat(String line) { append(line, Journal.withRewards(Journal.COMBAT, line)); }
 
     private void chooseJournalFilter(Button button, boolean full) {
-        String[] names = {"All", "Dialogue", "Combat", "Loot", "Story"};
-        int[] kinds = {Journal.ALL, Journal.DIALOGUE, Journal.COMBAT, Journal.LOOT, Journal.STORY};
-        new AlertDialog.Builder(this).setTitle("Journal filter")
-            .setItems(names, (dialog, which) -> {
-                button.setText(names[which]);
-                if (full && fullJournalAdapter != null) {
-                    fullJournalAdapter.requestedFilter = kinds[which];
-                    followFullJournal = true;
-                } else {
-                    journalFilter = kinds[which];
-                    followJournal = true;
-                }
-                refreshJournal();
+        String[] names = {"Dialogue", "Combat", "Loot", "Story"};
+        int[] kinds = {Journal.DIALOGUE, Journal.COMBAT, Journal.LOOT, Journal.STORY};
+        int selected = full && fullJournalAdapter != null ? fullJournalAdapter.requestedFilter : journalFilter;
+        boolean[] checked = new boolean[4];
+        for (int i = 0; i < 4; i++) checked[i] = selected == Journal.ALL || (selected & kinds[i]) != 0;
+        new AlertDialog.Builder(this).setTitle("Journal filters")
+            .setMultiChoiceItems(names, checked, (dialog, which, enabled) -> checked[which] = enabled)
+            .setNeutralButton("All", (d, w) -> applyJournalFilter(button, full, Journal.ALL))
+            .setPositiveButton("Apply", (d, w) -> {
+                int mask = 0;
+                for (int i = 0; i < 4; i++) if (checked[i]) mask |= kinds[i];
+                applyJournalFilter(button, full, mask == 15 ? Journal.ALL : mask == 0 ? 16 : mask);
             }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void applyJournalFilter(Button button, boolean full, int mask) {
+        button.setText(mask == Journal.ALL ? "All" : mask == 16 ? "None" : "Filters (" + Integer.bitCount(mask) + ")");
+        if (full && fullJournalAdapter != null) {
+            fullJournalAdapter.requestedFilter = mask;
+            followFullJournal = true;
+        } else {
+            journalFilter = mask;
+            followJournal = true;
+            getSharedPreferences("ai-adventure", MODE_PRIVATE).edit().putInt("journal_filter", mask).apply();
+        }
+        refreshJournal();
     }
 
     private void append(String line, int kind) {
@@ -395,13 +416,31 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void watchJournalScroll(ListView list, boolean full) {
+        list.setOnScrollListener(new android.widget.AbsListView.OnScrollListener() {
+            @Override public void onScrollStateChanged(android.widget.AbsListView view, int state) {
+                if (state == SCROLL_STATE_TOUCH_SCROLL) {
+                    if (full) followFullJournal = false;
+                    else followJournal = false;
+                }
+            }
+            @Override public void onScroll(android.widget.AbsListView view, int first, int visible, int total) {}
+        });
+    }
+
     private void syncJournal(ListView list, JournalAdapter adapter, boolean follow) {
         int first = list.getFirstVisiblePosition();
         View firstView = list.getChildAt(0);
         int offset = firstView == null ? 0 : firstView.getTop();
         boolean changed = adapter.sync();
         if (adapter.getCount() == 0) return;
-        if (follow) list.setSelectionFromTop(adapter.getCount() - 1, 0);
+        if (follow) {
+            list.setSelection(adapter.getCount() - 1);
+            list.post(() -> {
+                if (list.getAdapter() == adapter && (list == journalView ? followJournal : followFullJournal)
+                        && adapter.getCount() > 0) list.setSelection(adapter.getCount() - 1);
+            });
+        }
         else if (changed) list.setSelectionFromTop(Math.min(first, adapter.getCount()-1), offset);
     }
 
@@ -429,11 +468,7 @@ public class MainActivity extends Activity {
         fullJournalView = new ListView(this);
         fullJournalAdapter = new JournalAdapter();
         fullJournalView.setAdapter(fullJournalAdapter);
-        fullJournalView.setOnTouchListener((v, event) -> {
-            if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN)
-                followFullJournal = false;
-            return false;
-        });
+        watchJournalScroll(fullJournalView, true);
         followFullJournal = true;
         form.addView(controls);
         form.addView(fullJournalView, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -550,8 +585,13 @@ public class MainActivity extends Activity {
             boolean fighting = game.enemiesAlive() > 0 && !game.enemyNeutral;
             if (fighting) {
                 actionArea.addView(actionRow(
-                    actionButton("🎒 Inventory", true, v -> showInventory()),
-                    actionButton("Next ▶ (clear the enemy first)", false, null)));
+                    actionButton("Heal ×" + countItem("Heal Potion"), countItem("Heal Potion") > 0
+                        && !game.healTarget().isEmpty(), v -> { append(game.usePotion(), Journal.COMBAT); if (audio != null) audio.play("heal"); afterTurn(); }),
+                    actionButton("Mana ×" + countItem("Mana Potion"), countItem("Mana Potion") > 0
+                        && !game.manaTarget().isEmpty(), v -> { append(game.useManaPotion(), Journal.COMBAT); if (audio != null) audio.play("heal"); afterTurn(); })));
+                actionArea.addView(actionRow(
+                    actionButton("Brumo: Heal", game.skillRejection("brumo_heil") == null, v -> useSkillFlow("brumo_heil")),
+                    actionButton("Bag", true, v -> showInventory())));
             } else {
                 actionArea.addView(actionRow(
                     actionButton("Next ▶", true,
@@ -856,8 +896,6 @@ public class MainActivity extends Activity {
         dialogueQueue.clear();
         activeDialogue = null;
         game = new GameState(System.currentTimeMillis());
-        journalFilter = Journal.ALL;
-        mainFilterButton.setText("All");
         followJournal = true;
         afterTurn();
         generateDungeon();
@@ -1028,8 +1066,13 @@ public class MainActivity extends Activity {
         boolean freeAction = id.equals("brumo_heil");
         if (wasFighting && !freeAction)
             throwPendingLine(GameState.SKILL_NAMES[GameState.skillIndex(id)]);
+        int before = game.monstersDefeated;
+        int hp = game.enemyHp;
         appendCombat(game.useSkill(id));
+        if (audio != null) audio.play(freeAction ? "heal" : game.enemyHp < hp
+            ? ("schattenschritt".equals(id) ? "critical" : "hit") : "miss");
         if (wasFighting && !freeAction) resolveCombatRound();
+        if (audio != null && game.monstersDefeated > before) audio.play("loot");
         afterTurn();
     }
 
@@ -1042,7 +1085,7 @@ public class MainActivity extends Activity {
 
     /** Dialogue never carries numbers: damage/HP come from skills only. */
     private static String sanitizeDialogue(String reply) {
-        return reply.replaceAll("\\d+", "…").trim();
+        return reply.trim();
     }
 
     private void afterTurn() {
@@ -1089,6 +1132,7 @@ public class MainActivity extends Activity {
     }
 
     private void goNextRoom() {
+        if (audio != null) audio.play("room");
         int chapterBefore = game.chapter;
         String roomResult = game.nextRoom();
         append(roomResult, Journal.withRewards(Journal.STORY, roomResult));
@@ -1223,12 +1267,20 @@ public class MainActivity extends Activity {
             prefs.getString("llm_model", LlmProvider.DEFAULT_MODEL));
         EditText key = settingField(form, "API key (stays on this phone only)",
             prefs.getString("llm_key", ""));
+        android.widget.SeekBar music = volumeField(form, "Music volume", audio.musicVolume);
+        android.widget.SeekBar effects = volumeField(form, "Sound effects", audio.effectsVolume);
+        ScrollView settingsScroll = new ScrollView(this);
+        settingsScroll.addView(form);
         new AlertDialog.Builder(this)
-            .setTitle("LLM for Brumo & NPCs")
+            .setTitle("Game settings")
             .setMessage("Current: " + llm.statusText()
                 + "\nDefault: TriForce client chat, guest tier, key stays on the server.")
-            .setView(form)
+            .setView(settingsScroll)
             .setPositiveButton("Save", (d, w) -> {
+                audio.musicVolume = music.getProgress()/100f;
+                audio.effectsVolume = effects.getProgress()/100f;
+                prefs.edit().putFloat("music_volume",audio.musicVolume)
+                    .putFloat("effects_volume",audio.effectsVolume).apply();
                 prefs.edit()
                     .putString("llm_endpoint", endpoint.getText().toString().trim())
                     .putString("llm_model", model.getText().toString().trim())
@@ -1242,6 +1294,15 @@ public class MainActivity extends Activity {
             })
             .setNegativeButton("Cancel", null)
             .show();
+    }
+
+    private android.widget.SeekBar volumeField(LinearLayout form, String label, float value) {
+        form.addView(text(label, 14, Color.WHITE));
+        android.widget.SeekBar bar = new android.widget.SeekBar(this);
+        bar.setMax(100);
+        bar.setProgress(Math.round(value*100));
+        form.addView(bar);
+        return bar;
     }
 
     private EditText settingField(LinearLayout form, String hint, String value) {
@@ -1300,11 +1361,14 @@ public class MainActivity extends Activity {
     }
 
     private void updateStatus() {
+        if (audio != null) audio.update(game);
         sceneView.setScene(paletteIndex(game.dungeonPalette), game.encounter, game.chapter);
         statusLine.setText("Dungeon " + game.chapter + " · Rooms " + game.roomsCompleted
             + " (" + (game.roomsCompleted % 10) + "/10)"
             + " · " + (game.currentScriptIndex >= 0
-                ? (game.currentScriptIndex + 1) + "/10" : "passage")
+                ? (game.currentScriptIndex + 1) + "/10" : ("trader".equals(game.encounter)
+                    && game.roomsCompleted > 0 && game.roomsCompleted % 10 == 0 ? "passage"
+                    : (game.roomsCompleted % 10 + 1) + "/10"))
             + " · 🪙 " + game.gold + " · Reputation " + game.reputation
             + " · Wins " + game.kills
             + (llm.isConfigured() ? " · LLM ready" : " · LLM offline")

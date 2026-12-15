@@ -18,7 +18,8 @@ from pathlib import Path
 SOCKET_PATH = "/tmp/triforce-mcp.sock"
 SRC = Path(__file__).resolve().parent.parent
 FILES = [
-    "README.md", "STATUS.md", ".gitignore",
+    "README.md", "STATUS.md", ".gitignore", "docs/ASSETS.md",
+    "app/src/main/java/me/ailinux/adventure/GameAudio.java",
     "build.gradle", "settings.gradle",
     "app/build.gradle", "app/src/main/AndroidManifest.xml",
     "app/src/main/java/me/ailinux/adventure/MainActivity.java",
@@ -59,6 +60,9 @@ def call(name, arguments):
 
 def main():
     tracked = set(subprocess.check_output(["git", "ls-files"], cwd=SRC, text=True).splitlines())
+    binary = {p for p in tracked if p.startswith("app/src/main/res/raw/") and p.endswith(".ogg")}
+    tracked -= binary
+    print("Binary audio assets require a Git checkout:", len(binary))
     if tracked != set(FILES):
         raise RuntimeError(f"Sync manifest differs: missing={tracked-set(FILES)}, extra={set(FILES)-tracked}")
     print("== workspace_info")

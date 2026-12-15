@@ -132,3 +132,11 @@ services. Bag and journal remain accessible; closing the shop for dialogue
 does not end the visit. Existing economy rules unchanged. Server core tests
 (74 Python and Java regression harness) passed; Android build and device
 layout validation remain separate gates. Background art and audio remain open.
+
+## 0.6.5 — Gameplay feedback and audio
+Multi-select journal filters, latest-follow behavior, quick combat potions
+and Brumo healing, local room numbering, six music tracks and seven effects.
+Independent persistent audio volumes. 74 Python tests and Java harness pass.
+All Ogg files decode successfully. Android CI and physical playback pending.
+Binary audio assets are in Git; the text-only phone sync does not copy them.
+Generated background art is not yet transferred or integrated.
