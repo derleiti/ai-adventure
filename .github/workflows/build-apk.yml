@@ -22,6 +22,8 @@ jobs:
               getattr(test_engine, n)(); print(n, 'PASS')
           print(len(names), 'tests PASS')
           EOF
+      - name: Update dialog layout contract
+        run: python3 tests/test_update_dialog.py
       - name: Leaderboard tests
         run: python3 tests/test_leaderboard.py
       - uses: actions/setup-java@v4

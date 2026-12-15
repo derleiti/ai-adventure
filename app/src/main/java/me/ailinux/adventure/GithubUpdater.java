@@ -2,6 +2,8 @@ package me.ailinux.adventure;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.widget.ScrollView;
+import android.widget.TextView;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -25,13 +27,41 @@ final class GithubUpdater {
     private final Runnable saveBeforeInstall;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private boolean busy, closed;
+    private AlertDialog activeDialog;
     GithubUpdater(Activity activity,Runnable saveBeforeInstall){
         this.activity=activity;this.saveBeforeInstall=saveBeforeInstall;
     }
     private boolean alive(){return !closed&&!activity.isFinishing()&&!activity.isDestroyed();}
-    void close(){closed=true;worker.shutdownNow();}
+    void close(){closed=true;worker.shutdownNow();if(activeDialog!=null){activeDialog.dismiss();activeDialog=null;}}
+    // Exactly one updater dialog at a time. Only the body scrolls; native
+    // AlertDialog buttons remain outside the scrollable content.
+    private void showDialog(String title,String message,String negative,
+                            String positive,Runnable action){
+        if(!alive())return;
+        if(activeDialog!=null){activeDialog.dismiss();activeDialog=null;}
+        ScrollView scroll=new ScrollView(activity);
+        scroll.setFillViewport(false);
+        TextView body=new TextView(activity);
+        int pad=(int)(20*activity.getResources().getDisplayMetrics().density);
+        body.setPadding(pad,pad,pad,pad);
+        body.setTextSize(16);
+        body.setText(message);
+        body.setTextIsSelectable(true);
+        scroll.addView(body,new ScrollView.LayoutParams(-1,-2));
+        AlertDialog.Builder builder=new AlertDialog.Builder(activity)
+            .setTitle(title).setView(scroll);
+        if(negative!=null)builder.setNegativeButton(negative,null);
+        builder.setPositiveButton(positive,(d,w)->{
+            d.dismiss();
+            if(action!=null&&alive())action.run();
+        });
+        AlertDialog dialog=builder.create();
+        activeDialog=dialog;
+        dialog.setOnDismissListener(d->{if(activeDialog==dialog)activeDialog=null;});
+        dialog.show();
+    }
     private void notice(String title,String message){
-        if(alive())new AlertDialog.Builder(activity).setTitle(title).setMessage(message).setPositiveButton("OK",null).show();
+        showDialog(title,message,null,"OK",null);
     }
     private long installedCode() throws Exception {
         return code(activity.getPackageManager().getPackageInfo(activity.getPackageName(),0));
@@ -68,7 +98,7 @@ final class GithubUpdater {
         }finally{c.disconnect();}
     }
     void check(){
-        if(busy||!alive())return;
+        if(busy||!alive()||activeDialog!=null)return;
         busy=true;
         worker.execute(()->{
             try{
@@ -82,9 +112,9 @@ final class GithubUpdater {
                     if(!info.newer(current)){notice("Updates","You already have the latest version.");return;}
                     String notes=release.optString("body","");
                     if(notes.length()>4000)notes=notes.substring(0,4000)+"…";
-                    new AlertDialog.Builder(activity).setTitle("Update "+info.version)
-                        .setMessage("Build "+current+" → "+info.code+"\nDownload "+String.format(java.util.Locale.ROOT,"%.1f MiB",info.size/1048576.0)+"\n\n"+notes)
-                        .setNegativeButton("Cancel",null).setPositiveButton("Download",(d,w)->download(info)).show();
+                    showDialog("Update "+info.version,
+                        "Build "+current+" → "+info.code+"\nDownload "+String.format(java.util.Locale.ROOT,"%.1f MiB",info.size/1048576.0)+"\n\n"+notes,
+                        "Cancel","Download",()->download(info));
                 });
             }catch(Exception e){activity.runOnUiThread(()->{busy=false;notice("Update check","No verified release available. "+safeError(e));});}
         });
@@ -95,10 +125,10 @@ final class GithubUpdater {
     private void download(UpdateInfo info){
         if(busy||!alive())return;
         if(!activity.getPackageManager().canRequestPackageInstalls()){
-            new AlertDialog.Builder(activity).setTitle("Allow app updates")
-                .setMessage("Android requires permission to install updates from AI Adventure. Enable it, then check for updates again.")
-                .setNegativeButton("Cancel",null).setPositiveButton("Settings",(d,w)->activity.startActivity(
-                    new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+activity.getPackageName())))).show();
+            showDialog("Allow app updates",
+                "Android requires permission to install updates from AI Adventure. Enable it, then check for updates again.",
+                "Cancel","Settings",()->activity.startActivity(
+                    new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+activity.getPackageName()))));
             return;
         }
         busy=true;
@@ -125,9 +155,9 @@ final class GithubUpdater {
                 Files.move(temp.toPath(),UpdateApkProvider.file(activity).toPath(),StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);
                 activity.runOnUiThread(()->{
                     busy=false;if(!alive())return;
-                    new AlertDialog.Builder(activity).setTitle("Update verified")
-                        .setMessage("Install "+info.version+"? Your adventure is saved before Android opens the installer.")
-                        .setNegativeButton("Later",null).setPositiveButton("Install",(d,w)->install()).show();
+                    showDialog("Update verified",
+                        "Install "+info.version+"? Your adventure is saved before Android opens the installer.",
+                        "Later","Install",()->install());
                 });
             }catch(Exception e){activity.runOnUiThread(()->{busy=false;notice("Update failed",safeError(e));});}
             finally{if(temp!=null)temp.delete();}
