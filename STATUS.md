@@ -140,3 +140,12 @@ Independent persistent audio volumes. 74 Python tests and Java harness pass.
 All Ogg files decode successfully. Android CI and physical playback pending.
 Binary audio assets are in Git; the text-only phone sync does not copy them.
 Generated background art is not yet transferred or integrated.
+
+## 0.6.6 / build 36 — integration candidate
+Snapshots, RNG resume, save transfer, GitHub updater client, guest model
+catalog, five rarities, party equipment profiles and scaling, companion
+affixes and optional leaderboard client/server. 74 Python tests, Java
+combat/journal/snapshot/equipment suites and leaderboard tests passed.
+Public deployment, stable signing, background art and physical device
+verification remain pending. This is a debug integration candidate,
+not the final signed release.

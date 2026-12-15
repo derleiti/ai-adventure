@@ -44,9 +44,9 @@ public class GameState {
     private static final String[] ROOM_ENEMIES = {
         "Goblin", "Cave Spider", "Skeleton", "Cultist", "Stone Golem"
     };
-    private static final String[] RARITIES = {"common", "rare", "epic", "legendary"};
-    private static final int[] RARITY_POWER = {1, 2, 4, 6};
-    private static final int[] RARITY_VALUE = {8, 25, 80, 220};
+    private static final String[] RARITIES = {"common", "uncommon", "rare", "epic", "legendary"};
+    private static final int[] RARITY_POWER = {1, 2, 3, 5, 7};
+    private static final int[] RARITY_VALUE = {8, 20, 45, 100, 220};
     private static final String[] SLOTS = {"weapon", "armor", "amulet"};
     private static final String[][] ITEM_BASES = {
         {"Sword", "Axe", "Dagger", "Mace", "Spear", "War Axe"},
@@ -55,6 +55,7 @@ public class GameState {
     };
     private static final String[][] ITEM_PREFIX = {
         {"Old", "Iron", "Grey", "Wanderer"},
+        {"Fine", "Steel", "Forest", "Guardian"},
         {"Rune", "Silver", "Moon", "Crystal"},
         {"Dragon", "Star", "Storm", "Soul"},
         {"God", "World", "Eternity", "Mythic"}
@@ -140,7 +141,7 @@ public class GameState {
     };
 
     public final long seed;
-    private Random rng;
+    private RunRandom rng;
     public int room = 0;
     public int depth = 1;
     public int playerHp = 30;
@@ -203,6 +204,66 @@ public class GameState {
     public String enemyDisplayName = "Goblin";
     // Party: hero + Brumo + hired companions, max 5 heroes. Encoded strings.
     public final List<String> companions = new ArrayList<>();
+    public final Map<String,String> partyGear = new java.util.LinkedHashMap<>();
+
+    private String gearKey(String name,String slot) { return name + ":" + slot; }
+    public boolean companionSpecial(String name,String special) {
+        for(String slot:SLOTS)if(special.equals(itemSpecial(partyGear.getOrDefault(gearKey(name,slot),""))))return true;
+        return false;
+    }
+    private void healLivingCompanion(String name,int amount) {
+        if("Brumo".equals(name)){
+            if(companionHp>0)companionHp=Math.min(companionMaxHp,companionHp+amount);
+            return;
+        }
+        for(int i=0;i<companions.size();i++){
+            String[] c=companions.get(i).split("\\|",-1);
+            if(name.equals(c[0])&&Integer.parseInt(c[2])>0){
+                c[2]=String.valueOf(Math.min(Integer.parseInt(c[3]),Integer.parseInt(c[2])+amount));
+                companions.set(i,String.join("|",c));
+            }
+        }
+    }
+    public int companionGearPower(String name,String slot) {
+        return itemPower(partyGear.getOrDefault(gearKey(name,slot),""));
+    }
+    private List<String> gearRecipients() {
+        List<String> names = new ArrayList<>();
+        names.add("Brumo");
+        for(String c:companions) names.add(c.split("\\|",-1)[0]);
+        return names;
+    }
+    private String distributeGear(String item) {
+        String slot=itemSlot(item);
+        // Hired actors have no separate mana capacity in the legacy encoding.
+        // Amulets improve their healing/damage focus rather than mutate that encoding.
+        String target=null;
+        int weakest=itemPower(item);
+        for(String name:gearRecipients()) {
+            int power=companionGearPower(name,slot);
+            if(power<weakest){weakest=power;target=name;}
+        }
+        if(target==null)return "";
+        String old=partyGear.put(gearKey(target,slot),item);
+        if(old!=null&&!old.isEmpty())items.add(old);
+        return target;
+    }
+    private void equipPartyBag() {
+        List<String> remaining=new ArrayList<>(items);
+        remaining.sort((a,b)->Integer.compare(itemPower(b),itemPower(a)));
+        for(String item:remaining) {
+            if(!items.remove(item))continue;
+            if(distributeGear(item).isEmpty())items.add(item);
+        }
+    }
+    public String partyGearText() {
+        StringBuilder text=new StringBuilder();
+        for(String name:gearRecipients()){
+            text.append("\n").append(name).append(": ");
+            for(String slot:SLOTS)text.append(slot).append(" ").append(itemText(partyGear.getOrDefault(gearKey(name,slot),""))).append(" · ");
+        }
+        return text.toString();
+    }
     public final List<String> extraEnemies = new ArrayList<>();
     public final List<String> traderStock = new ArrayList<>();
     public boolean passageTrader = false;
@@ -320,7 +381,7 @@ public class GameState {
 
     public GameState(long seed) {
         this.seed = seed;
-        this.rng = new Random(seed);
+        this.rng = new RunRandom(seed);
         inventory.add("Heal Potion");
         for (int i = 0; i < 7; i++) skills.add(SKILL_IDS[i]);
         log.add("Depth 1: " + theme() + ". " + THEME_TEXTS[0] + " " + ROOM_TEXTS[0]
@@ -351,7 +412,8 @@ public class GameState {
     private static String[] parts(String item) { return item.split("\\|", -1); }
     public static String itemName(String item) { return item.isEmpty() ? "—" : parts(item)[0]; }
     private static String itemSlot(String item) { return parts(item)[1]; }
-    private static String itemRarity(String item) { return parts(item)[2]; }
+    public static String itemRarity(String item) { return item.isEmpty() ? "common" : parts(item)[2]; }
+    public static int shopPrice(String item) { return 40 + itemPower(item)*15 + Math.max(0,itemValue(item)-11)*2; }
     public static int itemPower(String item) {
         return item.isEmpty() ? 0 : Integer.parseInt(parts(item)[3]);
     }
@@ -484,7 +546,13 @@ public class GameState {
         }
         int regen = hasSpecial("Manafluss") ? 2 : 1;
         playerMana = Math.min(playerMaxMana, playerMana + regen);
-        companionMana = Math.min(companionMaxMana, companionMana + regen);
+        companionMana = Math.min(companionMaxMana, companionMana + Math.max(regen,companionSpecial("Brumo","Manafluss")?2:1));
+        for(int i=0;i<companions.size();i++){
+            String[] c=companions.get(i).split("\\|",-1);
+            if(Integer.parseInt(c[2])<=0||!companionSpecial(c[0],"Manafluss"))continue;
+            for(String[] base:COMPANION_POOL)if(base[0].equals(c[0]))c[4]=String.valueOf(Math.min(Integer.parseInt(base[3]),Integer.parseInt(c[4])+1));
+            companions.set(i,String.join("|",c));
+        }
     }
 
     public int skillLevel(String id) {
@@ -830,6 +898,7 @@ public class GameState {
                 gold -= cost;
                 companions.add(cand[0] + "|" + cand[1] + "|" + cand[2] + "|" + cand[2]
                     + "|" + cand[3] + "|" + cand[4] + "|" + cand[5] + "|0");
+                equipBest();
                 return "🎉 " + cand[0] + " (" + cand[1] + ") joins for "
                     + cost + " Gold! Party now " + partySize() + "/" + MAX_PARTY + ".";
             }
@@ -869,6 +938,7 @@ public class GameState {
         }
         int power = living * 10;
         power += itemPower(weaponItem) + itemPower(armorItem) + itemPower(amuletItem);
+        for(String item:partyGear.values()) power += Math.min(7,itemPower(item));
         for (String id : skills) power += skillLevel(id);
         return power;
     }
@@ -1078,8 +1148,9 @@ public class GameState {
             } else {
                 int roll = rollD20();
                 if (roll >= enemyAc() - 1) {
-                    int dmg = rng.nextInt(6) + 2 + buff;
+                    int dmg = rng.nextInt(6) + 2 + buff + Math.min(7,companionGearPower("Brumo","weapon"));
                     damagePrimary(dmg);
+                    if(companionSpecial("Brumo","Vampir"))healLivingCompanion("Brumo",1);
                     sb.append("Brumo rolls ").append(roll)
                       .append(", charges and hits for ").append(dmg)
                       .append(". Enemy HP: ").append(enemyHp);
@@ -1127,7 +1198,9 @@ public class GameState {
             if (roll >= enemyAc() + acMod) {
                 int lo = Integer.parseInt(c[5]) + buff;
                 int hi = Integer.parseInt(c[6]) + buff;
-                int dmg = lo + rng.nextInt(hi - lo + 1);
+                int dmg = lo + rng.nextInt(hi - lo + 1)
+                    + Math.min(7,companionGearPower(c[0],"weapon"))
+                    + Math.min(3,companionGearPower(c[0],"amulet")/2);
                 if ("Ranger".equals(c[1]) && roll >= 18) {
                     dmg += 4;
                     sb.append(c[0]).append(" lands an aimed shot for ")
@@ -1141,6 +1214,7 @@ public class GameState {
                       .append(dmg).append(".");
                 }
                 damagePrimary(dmg);
+                if(companionSpecial(c[0],"Vampir"))healLivingCompanion(c[0],1);
                 if (enemyHp <= 0) sb.append(promoteEnemy());
             } else {
                 sb.append(c[0]).append(" verfehlt.");
@@ -1173,7 +1247,8 @@ public class GameState {
             if (partyAllDown()) break;
             String target = randomPartyTarget();
             if (target == null) break;
-            int ac = "player".equals(target) ? playerAc() : 11;
+            int ac = "player".equals(target) ? playerAc() : 11
+                + Math.min(6,companionGearPower("brumo".equals(target)?"Brumo":target,"armor"));
             int roll = rollD20();
             if (sb.length() > 0) sb.append(" ");
             if (roll + atkBonus < ac) {
@@ -1193,7 +1268,7 @@ public class GameState {
                 dmg = Math.max(1, dmg / 2); guarding = false;
             }
             sb.append(hurtParty(target, dmg, atk[0]));
-            if ("player".equals(target) && hasSpecial("Dornen") && primary
+            if (("player".equals(target) ? hasSpecial("Dornen") : companionSpecial("brumo".equals(target)?"Brumo":target,"Dornen")) && primary
                     && enemyHp > 0) {
                 damagePrimary(2);
                 sb.append(" Thorns reflect 2 damage. Enemy HP: ")
@@ -1309,9 +1384,22 @@ public class GameState {
 
     // --- loot: the gamemaster rolls, the state machine owns the result ---
     public String rollItem(boolean boss) {
-        int roll = rng.nextInt(100) + 1 + (depth - 1) * 3 + (boss ? 30 : 0);
-        int rarity = roll > 97 ? 3 : roll > 85 ? 2 : roll > 55 ? 1 : 0;
-        int slot = rng.nextInt(3);
+        return rollItem(boss ? "boss" : "normal", -1);
+    }
+    static int rarityIndex(String source,int roll) {
+        int[] weights;
+        switch(source) {
+            case "boss": weights=new int[]{50,200,400,270,80}; break;
+            case "shop": weights=new int[]{350,350,220,70,10}; break;
+            case "mystery": weights=new int[]{600,260,100,35,5}; break;
+            default: weights=new int[]{550,280,120,40,10};
+        }
+        for(int i=0;i<weights.length;i++){if(roll<weights[i])return i;roll-=weights[i];}
+        throw new IllegalArgumentException("Invalid loot roll");
+    }
+    public String rollItem(String source,int fixedSlot) {
+        int rarity = rarityIndex(source,rng.nextInt(1000));
+        int slot = fixedSlot < 0 ? rng.nextInt(3) : fixedSlot;
         int power = RARITY_POWER[rarity] + (depth - 1) / 2 + rng.nextInt(2);
         String special = rarity == 0 ? "" : SPECIALS[slot][rng.nextInt(3)];
         String prefix = (!chapterLootPrefix.isEmpty() && rng.nextInt(100) + 1 <= 60)
@@ -1343,20 +1431,18 @@ public class GameState {
 
     /** Auto-equip when strictly better; otherwise it waits in the loot bag. */
     public String addItem(String item) {
-        String slot = itemSlot(item);
-        String current = equippedInSlot(slot);
-        if (current.isEmpty() || itemPower(item) > itemPower(current)) {
-            setEquipped(slot, item);
-            String note = current.isEmpty() ? " Directly equipped."
-                : " Directly equipped instead of " + itemName(current) + ".";
-            if (!current.isEmpty()) items.add(current); // replaced gear = plunder
-            return itemText(item) + "." + note;
-        }
         items.add(item);
-        return itemText(item) + " (plunder, Wert " + itemValue(item) + " Gold).";
+        equipBest();
+        String slot=itemSlot(item);
+        if(item.equals(equippedInSlot(slot)))return itemText(item)+". Equipped by you.";
+        for(String name:gearRecipients())if(item.equals(partyGear.get(gearKey(name,slot))))
+            return itemText(item)+". Equipped by "+name+".";
+        return itemText(item)+" (plunder, "+itemValue(item)+" Gold).";
     }
 
     /** source: "kill" | "negotiate" | "chest". */
+    public int gearDropCount(boolean boss) { return (boss ? 2 : 1) + companions.size() + (boss ? companions.size() : 0); }
+
     public String rollLoot(String source, boolean boss) {
         int gained = "negotiate".equals(source)
             ? (rng.nextInt(13) + 8) * depth
@@ -1386,6 +1472,10 @@ public class GameState {
             || "kill".equals(source)) ? 100 : 50;
         if (rng.nextInt(100) + 1 <= itemChance) {
             sb.append(" · ").append(addItem(rollItem(boss)));
+            if ("kill".equals(source)) {
+                int extra=gearDropCount(boss)-1;
+                for(int i=0;i<extra;i++)sb.append(" · ").append(addItem(rollItem(boss)));
+            }
         }
         int scrollChance = boss ? 100 : "chest".equals(source) ? 50
             : "kill".equals(source) ? 30 : 15;
@@ -1418,11 +1508,8 @@ public class GameState {
         StringBuilder sb = new StringBuilder("Passagen-Belohnung: +" + gained
             + " Gold (now " + gold + ") · +" + healPotions + " Heal Potions · +"
             + manaPotions + " Mana Potions");
-        String[] slots = {"weapon", "weapon", "armor", "amulet"};
-        for (String slot : slots) {
-            String[] f = rollItem(true).split("\\|", -1);
-            f[1] = slot;
-            sb.append(" · ").append(addItem(String.join("|", f)));
+        for (int slot : new int[]{0,0,1,2}) {
+            sb.append(" · ").append(addItem(rollItem("boss",slot)));
         }
         for (int i = 0; i < 3; i++) {
             String scroll = COMBAT_SCROLLS[rng.nextInt(COMBAT_SCROLLS.length)];
@@ -1445,7 +1532,7 @@ public class GameState {
         for (int i = 0; i < traderStock.size(); i++) {
             if (i > 0) sb.append("; ");
             sb.append(i + 1).append(". ").append(itemText(traderStock.get(i)))
-              .append(" for ").append(40 + itemPower(traderStock.get(i)) * 15)
+              .append(" for ").append(shopPrice(traderStock.get(i)))
               .append(" Gold");
         }
         return sb.toString();
@@ -1455,7 +1542,7 @@ public class GameState {
         if (index < 0 || index >= traderStock.size())
             return "Mira: \u201cThat piece is gone, hero.\u201d";
         String item = traderStock.get(index);
-        int price = 40 + itemPower(item) * 15;
+        int price = shopPrice(item);
         if (gold < price)
             return "Mira: \u201c" + price + " gold, you have " + gold
                 + ". plunder verkaufen hilft.\u201c";
@@ -1472,6 +1559,7 @@ public class GameState {
             || (dungeon == null && room >= ROOM_NAMES.length - 1);
         String msg = "Enemy Party defeated! " + rollLoot("kill", boss);
         lastLoot = msg;
+        for(String name:gearRecipients())if(companionSpecial(name,"Honeysegen"))healLivingCompanion(name,4);
         if (hasSpecial("Honeysegen")) {
             int heal = Math.min(4, playerMaxHp - playerHp);
             if (heal > 0) {
@@ -1482,31 +1570,59 @@ public class GameState {
         return msg;
     }
 
-    public String equipBest() {
-        StringBuilder sb = new StringBuilder();
-        for (String slot : SLOTS) {
-            String best = "";
-            for (String item : items) {
-                if (slot.equals(itemSlot(item))
-                        && (best.isEmpty() || itemPower(item) > itemPower(best))) best = item;
-            }
-            if (!best.isEmpty()) {
-                String current = equippedInSlot(slot);
-                if (current.isEmpty() || itemPower(best) > itemPower(current)) {
-                    items.remove(best);
-                    setEquipped(slot, best);
-                    if (!current.isEmpty()) items.add(current); // replaced gear = plunder
-                    if (sb.length() > 0) sb.append("; ");
-                    sb.append(itemText(best));
-                }
+    public String equipmentProfile = "Balanced";
+
+    static int equipmentScore(String item,String profile) {
+        if(item.isEmpty())return -1;
+        String special=itemSpecial(item);
+        int score=itemPower(item)*10;
+        if("Offensive".equals(profile)) {
+            if("Vampir".equals(special))score+=18;
+            if("Manafluss".equals(special))score+=12;
+        } else if("Defensive".equals(profile)) {
+            if("Dornen".equals(special)||"Honeysegen".equals(special))score+=18;
+            if("Vampir".equals(special))score+=12;
+        } else if(!special.isEmpty())score+=6;
+        return score;
+    }
+
+    public String equipBest() { return equipBest(equipmentProfile); }
+    public String equipBest(String profile) {
+        if(!java.util.Arrays.asList("Balanced","Offensive","Defensive").contains(profile))
+            return "Unknown equipment profile.";
+        equipmentProfile=profile;
+        List<String> pool=new ArrayList<>(items);
+        for(String slot:SLOTS){
+            String item=equippedInSlot(slot);
+            if(!item.isEmpty())pool.add(item);
+        }
+        pool.addAll(partyGear.values());
+        items.clear();
+        partyGear.clear();
+        for(String slot:SLOTS){
+            List<String> candidates=new ArrayList<>();
+            for(String item:pool)if(slot.equals(itemSlot(item)))candidates.add(item);
+            candidates.sort((a,b)->Integer.compare(equipmentScore(b,profile),equipmentScore(a,profile)));
+            String best=candidates.isEmpty()?"":candidates.remove(0);
+            setEquipped(slot,best);
+            pool.remove(best);
+            List<String> names=gearRecipients();
+            if("Offensive".equals(profile)&&"weapon".equals(slot))java.util.Collections.reverse(names);
+            int i=0;
+            candidates.sort((a,b)->Integer.compare(equipmentScore(b,profile),equipmentScore(a,profile)));
+            for(String name:names){
+                if(i>=candidates.size())break;
+                String item=candidates.get(i++);
+                partyGear.put(gearKey(name,slot),item);
+                pool.remove(item);
             }
         }
-        return sb.length() > 0 ? "Best equipment equipped: " + sb
-            + ". Abgelegtes is now plunder."
-            : "Brumo: Nichts Besseres im plunder, Spetzl.";
+        items.addAll(pool);
+        return "Equipment optimized: "+profile+". Party gear redistributed; "+items.size()+" spare items.";
     }
 
     public String sellLoot() {
+        equipBest();
         if (items.isEmpty())
             return "Brumo: No plunder. Loot enemies first, then sell.";
         int total = 0;
@@ -1530,7 +1646,7 @@ public class GameState {
             + skillsText() + " Depth " + depth + " (" + theme() + "), Gold " + gold + ", Reputation "
             + reputation + ", Wins " + kills + ". Equipment: Weapon "
             + itemText(weaponItem) + " | Armor " + itemText(armorItem)
-            + " | Amulet " + itemText(amuletItem) + ". Party: " + partyText()
+            + " | Amulet " + itemText(amuletItem) + ". Party: " + partyText() + "\nParty equipment:" + partyGearText()
             + ". Inventory: " + inventory
             + ". plunder: " + (bag.length() == 0 ? "empty" : bag.toString()) + ".";
     }
@@ -1574,7 +1690,7 @@ public class GameState {
                 ? script.speaker : "";
         if ("trader".equals(encounter)) {
             traderStock.clear();
-            for (int i = 0; i < 6; i++) traderStock.add(rollItem(false));
+            for (int i = 0; i < 8; i++) traderStock.add(rollItem("shop",-1));
         }
         if ("combat".equals(encounter)) {
             spawnEnemy(script);
@@ -1710,7 +1826,7 @@ public class GameState {
                 if (gold < 60) return "Mira: \u201c60 gold for the item, you have " + gold
                     + ". Selling loot helps.\u201d";
                 gold -= 60;
-                return "Mira rolls an item from her cart: " + addItem(rollItem(false));
+                return "Mira rolls an item from her cart: " + addItem(rollItem("mystery",-1));
             }
             return "Mira: \u201cHeal Potion, Mana Potion, item - or sell me your loot.\u201d";
         }
@@ -2022,7 +2138,7 @@ public class GameState {
                 + "/3). A Heal Potion would be now the Alternative.";
         companionMana -= 3;
         healCooldown = 3;
-        int heal = rng.nextInt(5) + 6;
+        int heal = rng.nextInt(5) + 6 + Math.min(3,companionGearPower("Brumo","amulet")/2);
         String hp = applyHeal(target, heal);
         return "Brumo: I heal you, " + target + "! Brumo casts his heal on "
             + target + " (+" + heal + " HP, Mana " + companionMana + "/"
@@ -2262,6 +2378,7 @@ public class GameState {
         try {
             JSONObject o = new JSONObject();
             o.put("seed", seed);
+            o.put("rngState", rng.snapshot());
             o.put("room", room);
             o.put("depth", depth);
             o.put("turn", turn);
@@ -2270,7 +2387,9 @@ public class GameState {
             o.put("playerMana", playerMana);
             o.put("playerMaxMana", playerMaxMana);
             o.put("companionHp", companionHp);
+            o.put("companionMaxHp", companionMaxHp);
             o.put("companionMana", companionMana);
+            o.put("companionMaxMana", companionMaxMana);
             o.put("enemyHp", enemyHp);
             o.put("enemyMaxHp", enemyMaxHp);
             o.put("enemyAcBonus", enemyAcBonus);
@@ -2325,6 +2444,8 @@ public class GameState {
             o.put("stoneSkinTurns", stoneSkinTurns);
             o.put("flameBladeTurns", flameBladeTurns);
             o.put("companions", new JSONArray(companions));
+            o.put("partyGear",new JSONObject(partyGear));
+            o.put("equipmentProfile",equipmentProfile);
             o.put("extraEnemies", new JSONArray(extraEnemies));
             o.put("playerDown", playerDown);
             o.put("brumoDown", brumoDown);
@@ -2355,8 +2476,15 @@ public class GameState {
     }
 
     public static GameState fromJson(String text) {
-        try {
+        try { return fromJsonStrict(text); }
+        catch (JSONException e) { return new GameState(System.currentTimeMillis()); }
+    }
+
+    public static GameState fromJsonStrict(String text) throws JSONException {
             JSONObject o = new JSONObject(text);
+            if (!o.has("seed") || !o.has("playerHp") || !o.has("inventory") || !o.has("log"))
+                throw new JSONException("Incomplete adventure save");
+
             GameState g = new GameState(o.optLong("seed", System.currentTimeMillis()));
             g.room = o.optInt("room", 0);
             g.depth = o.optInt("depth", 1);
@@ -2366,7 +2494,9 @@ public class GameState {
             g.playerMana = o.optInt("playerMana", 10);
             g.playerMaxMana = o.optInt("playerMaxMana", 10);
             g.companionHp = o.optInt("companionHp", 24);
+            g.companionMaxHp = o.optInt("companionMaxHp", 24);
             g.companionMana = o.optInt("companionMana", 6);
+            g.companionMaxMana = o.optInt("companionMaxMana", 6);
             g.enemyHp = o.optInt("enemyHp", 14);
             g.enemyMaxHp = o.optInt("enemyMaxHp", Math.max(14, g.enemyHp));
             g.enemyAcBonus = o.optInt("enemyAcBonus", 0);
@@ -2443,6 +2573,13 @@ public class GameState {
             JSONArray comp = o.optJSONArray("companions");
             if (comp != null) for (int i = 0; i < comp.length(); i++)
                 g.companions.add(comp.optString(i));
+            g.equipmentProfile=o.optString("equipmentProfile","Balanced");
+            if(!java.util.Arrays.asList("Balanced","Offensive","Defensive").contains(g.equipmentProfile))g.equipmentProfile="Balanced";
+            JSONObject gear=o.optJSONObject("partyGear");
+            if(gear!=null)for(String name:g.gearRecipients())for(String slot:SLOTS){
+                String key=g.gearKey(name,slot), item=gear.optString(key,"");
+                if(!item.isEmpty()&&parts(item).length==6&&slot.equals(itemSlot(item)))g.partyGear.put(key,item);
+            }
             JSONArray extra = o.optJSONArray("extraEnemies");
             if (extra != null) for (int i = 0; i < extra.length(); i++)
                 g.extraEnemies.add(extra.optString(i));
@@ -2493,10 +2630,12 @@ public class GameState {
             for (int i = 0; i < overflow; i++) g.inventory.remove("Revive Scroll");
             if (overflow > 0) g.recordJournal("Revive pouch limit: " + overflow
                 + " excess scrolls removed from an old save.", Journal.LOOT);
-            g.rng = new Random(g.seed + g.turn + g.depth * 7919L);
+            g.rng = new RunRandom(g.seed + g.turn + g.depth * 7919L);
+            if (o.has("rngState")) {
+                long state = o.getLong("rngState");
+                if (state < 0 || state > RunRandom.MASK) throw new JSONException("Invalid random state");
+                g.rng.restore(state);
+            }
             return g;
-        } catch (JSONException e) {
-            return new GameState(System.currentTimeMillis());
-        }
     }
 }

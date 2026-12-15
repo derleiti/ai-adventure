@@ -55,9 +55,9 @@ CHAPTER_PLACES = ["vergessenen Thron", "singenden Abgrund", "stillen Garten",
 CHAPTER_TITLES = ["Das Erwachen", "Die Prüfung", "Der Abstieg", "Das Flüstern",
                   "Die Jagd", "Das Opfer", "Die Rückkehr", "Der Sturm"]
 
-RARITIES = ["gewöhnlich", "selten", "episch", "legendär"]
-RARITY_POWER = {"gewöhnlich": 1, "selten": 2, "episch": 4, "legendär": 6}
-RARITY_VALUE = {"gewöhnlich": 8, "selten": 25, "episch": 80, "legendär": 220}
+RARITIES = ["gewöhnlich", "ungewöhnlich", "selten", "episch", "legendär"]
+RARITY_POWER = dict(zip(RARITIES, (1,2,3,5,7)))
+RARITY_VALUE = dict(zip(RARITIES, (8,20,45,100,220)))
 ITEM_BASES = {
     "weapon": ["Schwert", "Axt", "Dolch", "Streitkolben", "Speer", "Kriegsbeil"],
     "armor": ["Kettenhemd", "Lederrüstung", "Plattenpanzer", "Schuppenrüstung", "Umhang"],
@@ -65,6 +65,7 @@ ITEM_BASES = {
 }
 ITEM_PREFIX = {
     "gewöhnlich": ["Alt", "Eisen", "Grau", "Wanderer"],
+    "ungewöhnlich": ["Fein", "Stahl", "Wald", "Wächter"],
     "selten": ["Runen", "Silber", "Mond", "Kristall"],
     "episch": ["Drachen", "Sternen", "Sturm", "Seelen"],
     "legendär": ["Götter", "Welten", "Ewigkeits", "Mythen"],
@@ -134,12 +135,23 @@ STARTER_SKILLS = ["angriff", "verteidigen", "verhandeln", "brumo_heil", "daemone
 LEARNABLE_SKILLS = [k for k in SKILLS if k not in STARTER_SKILLS]
 
 
-def roll_item(rng, depth, boss=False, chapter_prefix=""):
-    """Gamemaster loot table: rarity, slot, stats and special, all diced."""
-    roll = rng.randint(1, 100) + (depth - 1) * 3 + (30 if boss else 0)
-    rarity = ("legendär" if roll > 97 else "episch" if roll > 85
-              else "selten" if roll > 55 else "gewöhnlich")
-    slot = rng.choice(list(ITEM_BASES))
+def rarity_index(source, roll):
+    weights = {"boss": (50,200,400,270,80), "shop": (350,350,220,70,10),
+               "mystery": (600,260,100,35,5)}.get(source, (550,280,120,40,10))
+    for i, weight in enumerate(weights):
+        if roll < weight:
+            return i
+        roll -= weight
+    raise ValueError("Invalid loot roll")
+
+
+def shop_price(item):
+    return 40 + item["power"] * 15 + max(0,item["value"]-11)*2
+
+
+def roll_item(rng, depth, boss=False, chapter_prefix="", source=None, fixed_slot=None):
+    rarity = RARITIES[rarity_index(source or ("boss" if boss else "normal"),rng.randrange(1000))]
+    slot = fixed_slot or rng.choice(list(ITEM_BASES))
     power = RARITY_POWER[rarity] + (depth - 1) // 2 + rng.randint(0, 1)
     special = rng.choice(SPECIALS[slot]) if rarity != "gewöhnlich" else ""
     prefix = chapter_prefix if chapter_prefix and rng.randint(1, 100) <= 60 \
@@ -240,6 +252,8 @@ class GameState:
     chapter_enemy_adj: str = ""
     chapter_loot_prefix: str = ""
     enemy_display_name: str = "Goblin"
+    party_gear: dict = field(default_factory=dict)
+    equipment_profile: str = "Balanced"
     companions: list = field(default_factory=list)      # hired, beyond Brumo
     extra_enemies: list = field(default_factory=list)   # enemy group beyond primary
     player_down: int = 0
@@ -389,7 +403,9 @@ class GameState:
                     c["hp"] = c["max_hp"] // 2
         regen = 2 if self.has_special("Manafluss") else 1
         self.player_mana = min(self.player_max_mana, self.player_mana + regen)
-        self.companion_mana = min(self.companion_max_mana, self.companion_mana + regen)
+        self.companion_mana = min(self.companion_max_mana, self.companion_mana + max(regen,2 if self.companion_special("Brumo","Manafluss") else 1))
+        for c in self.companions:
+            if c["hp"]>0 and self.companion_special(c["name"],"Manafluss"):c["mana"]=min(c["max_mana"],c["mana"]+1)
 
     def skill_level(self, skill_id):
         return self.skill_levels.get(skill_id, 1)
@@ -722,6 +738,7 @@ class GameState:
             "dmg_lo": cand["dmg"][0], "dmg_hi": cand["dmg"][1], "down": 0})
         msg = (f"🎉 {cand['name']} die/der {cand['class']} schließt sich an "
                f"für {cost} Gold! Gruppe jetzt {self.party_size()}/{MAX_PARTY}.")
+        self._optimize_gear(self.equipment_profile)
         self.log.append(msg); return msg
 
     def revive_fallen(self):
@@ -747,6 +764,7 @@ class GameState:
         power = living * 10
         power += sum((i or {}).get("power", 0)
                      for i in self.equipment.values())
+        power += sum(min(7,i["power"]) for i in self.party_gear.values())
         power += sum(self.skill_levels.get(k, 1) for k in self.skills)
         return power
 
@@ -949,8 +967,9 @@ class GameState:
                     and self.companion_mana >= 3 and self.heal_cooldown == 0:
                 lines.append(self.companion_heal_spell())
             else:
-                roll, dmg = self._attack(self.enemy_ac() - 1, (2 + buff, 7 + buff))
+                roll, dmg = self._attack(self.enemy_ac() - 1, (2 + buff + min(7,self.gear_power("Brumo","weapon")), 7 + buff + min(7,self.gear_power("Brumo","weapon"))))
                 self._damage_primary(dmg)
+                if dmg and self.companion_special("Brumo","Vampir"):self.heal_living_companion("Brumo",1)
                 lines.append(f"Brumo würfelt {roll}" + (
                     f", stürmt vor und trifft für {dmg}. Gegner HP: {self.enemy_hp}"
                     if dmg else " und stolpert über seine Tatzen."))
@@ -986,7 +1005,7 @@ class GameState:
                 continue
             ac_mod = -2 if c["class"] in ("Waldläufer", "Schattenmagierin") else 0
             roll, dmg = self._attack(self.enemy_ac() + ac_mod,
-                                     (c["dmg_lo"] + buff, c["dmg_hi"] + buff))
+                                     (c["dmg_lo"] + buff + min(7,self.gear_power(c["name"],"weapon")) + min(3,self.gear_power(c["name"],"amulet")//2), c["dmg_hi"] + buff + min(7,self.gear_power(c["name"],"weapon")) + min(3,self.gear_power(c["name"],"amulet")//2)))
             if dmg and c["class"] == "Waldläufer" and roll >= 18:
                 dmg += 4
                 lines.append(f"{c['name']} landet einen gezielten Schuss für {dmg}!")
@@ -998,6 +1017,7 @@ class GameState:
             else:
                 lines.append(f"{c['name']} verfehlt.")
             self._damage_primary(dmg)
+            if dmg and self.companion_special(c["name"],"Vampir"):self.heal_living_companion(c["name"],1)
             lines.append(self._promote_enemy().strip()) if self.enemy_hp <= 0 else None
         lines = [l for l in lines if l]
         msg = " ".join(lines) if lines else "Die Gruppe hält Wache."
@@ -1034,7 +1054,7 @@ class GameState:
             target = self._random_party_target()
             if target is None:
                 break
-            ac = self.player_ac() if target == "player" else 11
+            ac = self.player_ac() if target == "player" else 11 + min(6,self.gear_power("Brumo" if target=="brumo" else target,"armor"))
             roll, dmg = self._attack(ac - atk_bonus, dmg_range)
             if dmg and is_primary and self.enemy_angry:
                 dmg += 2
@@ -1046,7 +1066,7 @@ class GameState:
                 lines.append(f"{name} würfelt {roll} und verfehlt.")
                 continue
             lines.append(self._hurt_party(target, dmg, name))
-            if dmg and target == "player" and self.has_special("Dornen") and is_primary \
+            if dmg and (self.has_special("Dornen") if target=="player" else self.companion_special("Brumo" if target=="brumo" else target,"Dornen")) and is_primary \
                     and self.enemy_hp > 0:
                 self._damage_primary(2)
                 lines.append(f"Dornen werfen 2 Schaden zurück. Gegner HP: {self.enemy_hp}.")
@@ -1126,17 +1146,53 @@ class GameState:
         self.equipment[slot] = item
         return old
 
+    def companion_special(self,name,special):
+        return any(self.party_gear.get(name+":"+slot,{}).get("special")==special for slot in ("weapon","armor","amulet"))
+
+    def heal_living_companion(self,name,amount):
+        if name=="Brumo":
+            if self.companion_hp>0:self.companion_hp=min(self.companion_max_hp,self.companion_hp+amount)
+        else:
+            for c in self.companions:
+                if c["name"]==name and c["hp"]>0:c["hp"]=min(c["max_hp"],c["hp"]+amount)
+
+    def gear_power(self, name, slot):
+        return self.party_gear.get(name + ":" + slot, {}).get("power", 0)
+
+    def gear_drop_count(self, boss):
+        return (2 if boss else 1) + len(self.companions) * (2 if boss else 1)
+
     def _add_item(self, item):
-        """Auto-equip when strictly better; otherwise it waits in the loot bag."""
-        current = self.equipment.get(item["slot"])
-        if current is None or item["power"] > current["power"]:
-            old = self._equip(item)
-            note = f" Direkt ausgerüstet statt {old['name']}." if old else " Direkt ausgerüstet."
-            if old:
-                self.items.append(old)  # replaced gear becomes plunder
-            return f"{item_text(item)}.{note}"
         self.items.append(item)
-        return f"{item_text(item)} (im Loot-Beutel, Wert {item['value']} Gold)."
+        self._optimize_gear(self.equipment_profile)
+        return item_text(item)
+
+    def _optimize_gear(self, profile):
+        if profile not in ("Balanced", "Offensive", "Defensive"):
+            raise ValueError("Invalid equipment profile")
+        self.equipment_profile = profile
+        pool = self.items + [i for i in self.equipment.values() if i] + list(self.party_gear.values())
+        self.party_gear = {}
+        def score(item):
+            special = item.get("special", "")
+            extra = ({"Vampir":18,"Manafluss":12} if profile=="Offensive" else
+                     {"Dornen":18,"Honigsegen":18,"Vampir":12} if profile=="Defensive" else {})
+            return item["power"]*10 + extra.get(special, 6 if profile=="Balanced" and special else 0)
+        for slot in ("weapon","armor","amulet"):
+            candidates = sorted((i for i in pool if i["slot"]==slot),key=score,reverse=True)
+            if not candidates:
+                continue
+            best=candidates.pop(0)
+            self._equip(best)
+            pool.remove(best)
+            names=["Brumo"]+[c["name"] for c in self.companions]
+            if profile=="Offensive" and slot=="weapon":
+                names.reverse()
+            candidates.sort(key=score,reverse=True)
+            for name,item in zip(names,candidates):
+                self.party_gear[name+":"+slot]=item
+                pool.remove(item)
+        self.items=pool
 
     def roll_loot(self, source, boss=False):
         """source: 'kill' | 'negotiate' | 'chest'. Returns loot message."""
@@ -1164,6 +1220,9 @@ class GameState:
         item_chance = 100 if boss or source in ("chest", "kill") else 50
         if self._rng.randint(1, 100) <= item_chance:
             parts.append(self._add_item(roll_item(self._rng, self.depth, boss=boss, chapter_prefix=self.chapter_loot_prefix)))
+            if source == "kill":
+                for _ in range(self.gear_drop_count(boss)-1):
+                    parts.append(self._add_item(roll_item(self._rng,self.depth,boss=boss,chapter_prefix=self.chapter_loot_prefix)))
         scroll_chance = 100 if boss else 50 if source == "chest" else 30 if source == "kill" else 15
         if self._rng.randint(1, 100) <= scroll_chance:
             skill_id = self._rng.choice(LEARNABLE_SKILLS)
@@ -1192,8 +1251,7 @@ class GameState:
         # Competing equipment: two weapons, armor, amulet to choose from.
         for slot in ("weapon", "weapon", "armor", "amulet"):
             item = roll_item(self._rng, self.depth, boss=True,
-                             chapter_prefix=self.chapter_loot_prefix)
-            item["slot"] = slot
+                             chapter_prefix=self.chapter_loot_prefix, fixed_slot=slot)
             parts.append(self._add_item(item))
         for _ in range(3):
             scroll = self._rng.choice(list(COMBAT_SCROLLS))
@@ -1216,6 +1274,8 @@ class GameState:
         boss = self.room_kind == "boss" or (not self.dungeon and self.room >= len(ROOMS) - 1)
         msg = f"Gegnergruppe besiegt! {self.roll_loot('kill', boss=boss)}"
         self.last_loot = msg
+        for name in ["Brumo"]+[c["name"] for c in self.companions]:
+            if self.companion_special(name,"Honigsegen"):self.heal_living_companion(name,4)
         if self.has_special("Honigsegen"):
             heal = min(4, self.player_max_hp - self.player_hp)
             if heal > 0:
@@ -1223,25 +1283,14 @@ class GameState:
                 msg += f" Honigsegen heilt dich um {heal} HP."
         return msg
 
-    def equip_best(self):
-        equipped = []
-        for slot in ("weapon", "armor", "amulet"):
-            candidates = [i for i in self.items if i["slot"] == slot]
-            if not candidates:
-                continue
-            best = max(candidates, key=lambda i: i["power"])
-            current = self.equipment.get(slot)
-            if current is None or best["power"] > current["power"]:
-                self.items.remove(best)
-                old = self._equip(best)
-                if old:
-                    self.items.append(old)  # worse gear becomes plunder
-                equipped.append(item_text(best))
-        msg = ("Ausgerüstet: " + "; ".join(equipped)) if equipped else \
-            "Brumo: Nichts Besseres im Loot-Beutel, Spetzl."
-        self.log.append(msg); return msg
+    def equip_best(self, profile=None):
+        self._optimize_gear(profile or self.equipment_profile)
+        msg="Ausgerüstet: "+self.equipment_profile
+        self.log.append(msg)
+        return msg
 
     def sell_loot(self):
+        self._optimize_gear(self.equipment_profile)
         if not self.items:
             msg = "Brumo: Kein Plunder da. Erst Gegner looten, dann verkaufen."
         else:
@@ -1308,8 +1357,8 @@ class GameState:
         if self.encounter == "trader":
             self.trader_stock = [
                 roll_item(self._rng, self.depth,
-                          chapter_prefix=self.chapter_loot_prefix)
-                for _ in range(6)]
+                          chapter_prefix=self.chapter_loot_prefix, source="shop")
+                for _ in range(8)]
         if self.encounter == "combat":
             self._spawn_enemy(script)
         else:
@@ -1340,14 +1389,14 @@ class GameState:
 
     def trader_stock_text(self):
         return "; ".join(
-            f"{i + 1}. {item_text(item)} für {40 + item['power'] * 15} Gold"
+            f"{i + 1}. {item_text(item)} für {shop_price(item)} Gold"
             for i, item in enumerate(self.trader_stock)) or "leer"
 
     def buy_stock(self, index):
         if index < 0 or index >= len(self.trader_stock):
             return "Mira: „Das Stück ist weg, Held.“"
         item = self.trader_stock[index]
-        price = 40 + item["power"] * 15
+        price = shop_price(item)
         if self.gold < price:
             return f"Mira: „{price} Gold, du hast {self.gold}. Plunder verkaufen hilft.“"
         self.gold -= price
@@ -1445,7 +1494,7 @@ class GameState:
                     msg = f"Mira: „60 Gold fürs Item, du hast {self.gold}. Loot verkaufen hilft.“"
                 else:
                     self.gold -= 60
-                    msg = "Mira würfelt ein Item aus ihrem Karren: " + self._add_item(roll_item(self._rng, self.depth, chapter_prefix=self.chapter_loot_prefix))
+                    msg = "Mira würfelt ein Item aus ihrem Karren: " + self._add_item(roll_item(self._rng, self.depth, chapter_prefix=self.chapter_loot_prefix, source="mystery"))
             else:
                 msg = "Mira: „Heiltrank, Manatrank, Item – oder verkauf mir deinen Loot.“"
         elif self.encounter == "shrine":
@@ -1723,7 +1772,7 @@ class GameState:
         else:
             self.companion_mana -= 3
             self.heal_cooldown = 3
-            heal = self._rng.randint(6, 10)
+            heal = self._rng.randint(6, 10) + min(3,self.gear_power("Brumo","amulet")//2)
             hp = self.apply_heal(target, heal)
             msg = (f"Brumo: Ich heile dich, {target}! "
                    f"Brumo wirkt Heilzauber auf {target} (+{heal} HP, "

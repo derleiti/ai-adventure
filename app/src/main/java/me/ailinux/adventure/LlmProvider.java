@@ -170,7 +170,7 @@ public class LlmProvider {
         conn.setReadTimeout(60000);
         conn.setDoOutput(true);
         conn.setRequestProperty("Content-Type", "application/json");
-        conn.setRequestProperty("User-Agent", "AIAdventure/0.6.5 Android");
+        conn.setRequestProperty("User-Agent", "AIAdventure/0.6.6 Android");
         if (bearer && !apiKey.isEmpty())
             conn.setRequestProperty("Authorization", "Bearer " + apiKey);
         try (OutputStream os = conn.getOutputStream()) {
@@ -207,8 +207,7 @@ public class LlmProvider {
      */
     public void generateDungeonAsync(String stateSummary, Callback cb) {
         new Thread(() -> {
-            String[] models = {GAMEMASTER_MODEL, GAMEMASTER_FALLBACK_MODEL,
-                               model};
+            String[] models = {model};
             String prompt =
                 "You are the gamemaster of an endless hardcore text "
                 + "button-mashing survival RPG. Generate ONE complete "

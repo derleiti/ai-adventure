@@ -41,6 +41,163 @@ import java.util.Random;
  */
 public class MainActivity extends Activity {
     private GameState game;
+    private SnapshotStore snapshots;
+    private GithubUpdater updater;
+    private LeaderboardClient leaderboard;
+    private String snapshotRun;
+    private boolean generatingDungeon;
+    private boolean checkpointError;
+
+    private org.json.JSONObject checkpointData() throws Exception {
+        org.json.JSONObject data = new org.json.JSONObject(SaveTransfer.export(game));
+        data.put("pendingLine",pendingLine);
+        data.put("prefetch",prefetchedDungeon == null ? org.json.JSONObject.NULL : prefetchedDungeon);
+        data.put("generatingDungeon",generatingDungeon);
+        org.json.JSONArray requests = new org.json.JSONArray();
+        if (activeDialogue != null && activeDialogue.current()) requests.put(dialogueData(activeDialogue));
+        for (DialogueRequest req : dialogueQueue) if (req.current()) requests.put(dialogueData(req));
+        data.put("dialogue",requests);
+        return data;
+    }
+
+    private org.json.JSONObject dialogueData(DialogueRequest req) throws Exception {
+        return new org.json.JSONObject().put("role",req.role).put("speaker",req.speaker)
+            .put("message",req.message).put("fallback",req.fallback);
+    }
+
+    private void checkpoint() {
+        try {
+            org.json.JSONObject data = checkpointData();
+            if (snapshots == null) throw new java.io.IOException("No snapshot store");
+            snapshots.save(data);
+            checkpointError = false;
+        } catch (Exception e) {
+            if (!checkpointError) android.widget.Toast.makeText(this,"Snapshot write failed; export your adventure.",android.widget.Toast.LENGTH_LONG).show();
+            checkpointError = true;
+        }
+    }
+
+    private void restoreCheckpoint(org.json.JSONObject data) throws Exception {
+        GameState restored = SaveTransfer.parse(data.toString());
+        game = restored;
+        dialogueQueue.clear(); activeDialogue = null;
+        pendingLine = data.optString("pendingLine","");
+        prefetchedDungeon = data.optJSONObject("prefetch");
+        generatingDungeon = data.optBoolean("generatingDungeon",false);
+        prefetching = false;
+        org.json.JSONArray requests = data.optJSONArray("dialogue");
+        if (requests != null) for (int i=0;i<Math.min(7,requests.length());i++) {
+            org.json.JSONObject req = requests.optJSONObject(i);
+            if (req != null) dialogueQueue.add(new DialogueRequest(req.optString("role"),req.optString("speaker"),
+                req.optString("message"),req.optString("fallback")));
+        }
+    }
+
+    private void resumeCheckpointWork() {
+        if (game.finished) return;
+        if (generatingDungeon || game.dungeon == null) {
+            generatingDungeon = false;
+            generateDungeon();
+        }
+        drainDialogue();
+        maybePrefetchDungeon();
+    }
+
+    private void showSnapshots() {
+        if (snapshots == null) return;
+        final java.util.List<java.io.File> entries = snapshots.list();
+        android.app.Dialog dialog = new android.app.Dialog(this,android.R.style.Theme_Material_NoActionBar);
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.addView(smallButton("Close snapshots (" + entries.size() + ")",v -> dialog.dismiss()));
+        ListView list = new ListView(this);
+        list.setAdapter(new BaseAdapter() {
+            public int getCount() { return entries.size(); }
+            public Object getItem(int i) { return entries.get(i); }
+            public long getItemId(int i) { return i; }
+            public View getView(int i,View recycled,ViewGroup parent) {
+                TextView label = recycled instanceof TextView ? (TextView)recycled : text("",16,Color.WHITE);
+                label.setPadding(dp(16),dp(12),dp(16),dp(12));
+                try {
+                    org.json.JSONObject g = snapshots.read(entries.get(i)).getJSONObject("game");
+                    label.setText("#" + (entries.size()-i) + " · Chapter " + g.optInt("chapter")
+                        + " · Room " + g.optInt("roomsCompleted") + " · Turn " + g.optInt("turn")
+                        + "\nHP " + g.optInt("playerHp") + " · Gold " + g.optInt("gold")
+                        + (g.optBoolean("finished") ? " · Defeated" : "") + "\n"
+                        + java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(entries.get(i).lastModified())));
+                } catch(Exception e) { label.setText("Unreadable snapshot"); }
+                return label;
+            }
+        });
+        list.setOnItemClickListener((parent,view,index,id) -> new AlertDialog.Builder(this)
+            .setTitle("Resume this snapshot?").setMessage("Later snapshots will remain available.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Resume",(d,w) -> {
+                try {
+                    checkpoint();
+                    restoreCheckpoint(snapshots.read(entries.get(index)));
+                    followJournal = true;
+                    dialog.dismiss();
+                    afterTurn();
+                    resumeCheckpointWork();
+                } catch(Exception e) {
+                    android.widget.Toast.makeText(this,"Cannot restore snapshot",android.widget.Toast.LENGTH_LONG).show();
+                }
+            }).show());
+        layout.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+        dialog.setContentView(layout); dialog.show();
+        if(dialog.getWindow()!=null) dialog.getWindow().setLayout(-1,-1);
+    }
+
+    private static final int EXPORT_SAVE = 710, IMPORT_SAVE = 711;
+
+    private void chooseSaveFile(boolean export) {
+        android.content.Intent intent = new android.content.Intent(export
+            ? android.content.Intent.ACTION_CREATE_DOCUMENT : android.content.Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+        intent.setType(export ? "application/json" : "*/*");
+        if (export) intent.putExtra(android.content.Intent.EXTRA_TITLE, "ai-adventure-save.json");
+        startActivityForResult(intent, export ? EXPORT_SAVE : IMPORT_SAVE);
+    }
+
+    @Override protected void onActivityResult(int request, int result, android.content.Intent data) {
+        super.onActivityResult(request,result,data);
+        if (result != RESULT_OK || data == null || data.getData() == null) return;
+        try {
+            if (request == EXPORT_SAVE) {
+                try (java.io.OutputStream out = getContentResolver().openOutputStream(data.getData(),"wt")) {
+                    if (out == null) throw new java.io.IOException("No output file");
+                    out.write(checkpointData().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+                new AlertDialog.Builder(this).setMessage("Adventure saved. Keep this file before changing APK signatures.")
+                    .setPositiveButton("OK",null).show();
+            } else if (request == IMPORT_SAVE) {
+                final GameState restored;
+                final org.json.JSONObject imported;
+                try (java.io.InputStream in = getContentResolver().openInputStream(data.getData())) {
+                    imported = SaveTransfer.envelope(SaveTransfer.read(in));
+                    restored = SaveTransfer.parse(imported.toString());
+                }
+                new AlertDialog.Builder(this).setTitle("Restore adventure?")
+                    .setMessage("Replace the current run with chapter " + restored.chapter + ", rooms " + restored.roomsCompleted + "?")
+                    .setNegativeButton("Cancel",null).setPositiveButton("Restore",(d,w) -> {
+                        SharedPreferences prefs = getSharedPreferences("ai-adventure",MODE_PRIVATE);
+                        if (!prefs.edit().putString("previous_save",game.toJson()).putString("save",restored.toJson()).commit()) return;
+                        try {
+                            checkpoint();
+                            restoreCheckpoint(imported);
+                            followJournal = true;
+                            afterTurn();
+                            resumeCheckpointWork();
+                        } catch(Exception e) {
+                            android.widget.Toast.makeText(this,"Cannot restore adventure",android.widget.Toast.LENGTH_LONG).show();
+                        }
+                    }).show();
+            }
+        } catch (Exception e) {
+            new AlertDialog.Builder(this).setTitle("Save transfer failed")
+                .setMessage("The current adventure was not replaced.").setPositiveButton("OK",null).show();
+        }
+    }
     private final Provider provider = new FallbackProvider();
     private LlmProvider llm;
     private SceneView sceneView;
@@ -122,6 +279,7 @@ public class MainActivity extends Activity {
             afterTurn();
         }
         drainDialogue();
+        checkpoint();
     }
 
     // Prefetch: next dungeon generated from room 8, applied at passage.
@@ -136,7 +294,18 @@ public class MainActivity extends Activity {
             ? new GameState(System.currentTimeMillis())
             : GameState.fromJson(saved);
         audio = new GameAudio(this, prefs);
+        leaderboard = new LeaderboardClient(this);
+        updater = new GithubUpdater(this, () -> {
+            checkpoint();
+            if (checkpointError) throw new IllegalStateException("Checkpoint failed");
+        });
         loadLlmConfig();
+        snapshotRun = prefs.getString("snapshot_run","legacy");
+        try {
+            snapshots = new SnapshotStore(new java.io.File(getFilesDir(),"snapshots/"+snapshotRun));
+            org.json.JSONObject latest = snapshots.latest();
+            if (latest != null) restoreCheckpoint(latest);
+        } catch(Exception e) { android.widget.Toast.makeText(this,"Snapshot recovery unavailable",android.widget.Toast.LENGTH_LONG).show(); }
         journalFilter = prefs.getInt("journal_filter", Journal.ALL);
         if (journalFilter < 0 || journalFilter > 16) journalFilter = Journal.ALL;
 
@@ -241,6 +410,8 @@ public class MainActivity extends Activity {
         setContentView(root);
         if (game.log.isEmpty()) game.recordJournal("You wake in a dark dungeon.", Journal.STORY);
         updateStatus();
+        checkpoint();
+        resumeCheckpointWork();
     }
 
     @Override protected void onResume() {
@@ -248,10 +419,13 @@ public class MainActivity extends Activity {
         if (audio != null) audio.resume(game);
     }
     @Override protected void onDestroy() {
+        if (updater != null) updater.close();
+        if (leaderboard != null) leaderboard.close();
         if (audio != null) { audio.close(); audio = null; }
         super.onDestroy();
     }
     @Override protected void onPause() {
+        checkpoint();
         if (audio != null) audio.pause();
         super.onPause();
         getSharedPreferences("ai-adventure", MODE_PRIVATE)
@@ -409,7 +583,7 @@ public class MainActivity extends Activity {
             item.setMaxLines(Integer.MAX_VALUE);
             item.setEllipsize(null);
             item.setPadding(dp(6), dp(9), dp(6), dp(9));
-            item.setText(Journal.label(kind) + "\n" + game.log.get(index));
+            item.setText(coloredItems(Journal.label(kind) + "\n" + game.log.get(index)));
             item.setTextColor((kind & Journal.LOOT) != 0 ? Color.rgb(255, 215, 135)
                 : (kind & Journal.COMBAT) != 0 ? Color.rgb(200, 230, 200) : Color.WHITE);
             return item;
@@ -494,11 +668,26 @@ public class MainActivity extends Activity {
     }
 
     // --- inventory window: really opens ---
+    private static int rarityColor(String text) {
+        if(text.contains("[legendary,"))return Color.rgb(255,157,48);
+        if(text.contains("[epic,"))return Color.rgb(198,125,255);
+        if(text.contains("[rare,"))return Color.rgb(100,175,255);
+        if(text.contains("[uncommon,"))return Color.rgb(100,225,120);
+        return Color.WHITE;
+    }
+    private static CharSequence coloredItems(String text) {
+        android.text.SpannableString result=new android.text.SpannableString(text);
+        java.util.regex.Matcher m=java.util.regex.Pattern.compile("\\[(common|uncommon|rare|epic|legendary),[^\\]]*\\]").matcher(text);
+        while(m.find()) result.setSpan(new android.text.style.ForegroundColorSpan(rarityColor(m.group())),m.start(),m.end(),33);
+        return result;
+    }
+
     private void showInventory() {
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(20), dp(12), dp(20), dp(4));
-        TextView view = text(game.inventoryText(), 15, Color.WHITE);
+        TextView view = text("", 15, Color.WHITE);
+        view.setText(coloredItems(game.inventoryText()));
         ScrollView scroll = new ScrollView(this);
         scroll.addView(form);
         AlertDialog dialog = new AlertDialog.Builder(this)
@@ -508,19 +697,23 @@ public class MainActivity extends Activity {
             .create();
         LinearLayout buttons = row();
         buttons.addView(actionButton("Equip Best", true,
-            v -> { append(game.equipBest()); view.setText(game.inventoryText()); afterTurn(); }));
+            v -> new AlertDialog.Builder(this).setTitle("Equip Best — profile")
+                .setItems(new String[]{"Balanced","Offensive","Defensive"},(d,i)->{
+                    append(game.equipBest(new String[]{"Balanced","Offensive","Defensive"}[i]),Journal.LOOT);
+                    view.setText(coloredItems(game.inventoryText())); afterTurn();
+                }).setNegativeButton("Cancel",null).show()));
         buttons.addView(actionButton("Sell plunder", true,
-            v -> { append(game.sellLoot()); view.setText(game.inventoryText()); afterTurn(); }));
+            v -> { append(game.sellLoot()); view.setText(coloredItems(game.inventoryText())); afterTurn(); }));
         form.addView(buttons);
         LinearLayout buttons2 = row();
         buttons2.addView(actionButton("Heal Potion", true,
-            v -> { append(game.usePotion()); view.setText(game.inventoryText()); afterTurn(); }));
+            v -> { append(game.usePotion()); view.setText(coloredItems(game.inventoryText())); afterTurn(); }));
         buttons2.addView(actionButton("Mana Potion", true,
-            v -> { append(game.useManaPotion()); view.setText(game.inventoryText()); afterTurn(); }));
+            v -> { append(game.useManaPotion()); view.setText(coloredItems(game.inventoryText())); afterTurn(); }));
         form.addView(buttons2);
         LinearLayout buttons3 = row();
         buttons3.addView(actionButton("📜 Learn All Scrolls", true,
-            v -> { append(game.learnAllScrolls()); view.setText(game.inventoryText()); afterTurn(); }));
+            v -> { append(game.learnAllScrolls()); view.setText(coloredItems(game.inventoryText())); afterTurn(); }));
         buttons3.addView(actionButton("📜 Combat Scrolls ▾", true,
             v -> showCombatScrollDropdown(view)));
         form.addView(buttons3);
@@ -528,11 +721,11 @@ public class MainActivity extends Activity {
         buttons4.addView(actionButton("📜 Skills", true,
             v -> view.setText(game.skillsText())));
         buttons4.addView(actionButton("🎒 Inventory Text", true,
-            v -> view.setText(game.inventoryText())));
+            v -> view.setText(coloredItems(game.inventoryText()))));
         form.addView(buttons4);
         LinearLayout buttons5 = row();
         buttons5.addView(actionButton("✨ Revive Scroll", true,
-            v -> { append(game.useReviveScroll()); view.setText(game.inventoryText()); afterTurn(); }));
+            v -> { append(game.useReviveScroll()); view.setText(coloredItems(game.inventoryText())); afterTurn(); }));
         form.addView(buttons5);
         form.addView(view, new LinearLayout.LayoutParams(-1, -2));
         dialog.show();
@@ -675,7 +868,7 @@ public class MainActivity extends Activity {
                 for (int i = 0; i < game.traderStock.size(); i++) {
                     final int idx = i;
                     String item = game.traderStock.get(i);
-                    int price = 40 + GameState.itemPower(item) * 15;
+                    int price = GameState.shopPrice(item);
                     actionArea.addView(actionRow(
                         actionButton("🛒 Stock " + (idx + 1) + ": "
                             + GameState.itemText(item) + " · " + price + " Gold", true,
@@ -812,7 +1005,7 @@ public class MainActivity extends Activity {
             line.setPadding(dp(4), dp(5), dp(4), dp(5));
             LinearLayout description = new LinearLayout(MainActivity.this);
             description.setOrientation(LinearLayout.VERTICAL);
-            TextView name = text(title, 16, Color.WHITE);
+            TextView name = text(title, 16, rarityColor(detail));
             name.setTypeface(null, android.graphics.Typeface.BOLD);
             description.addView(name);
             if (!detail.isEmpty()) description.addView(text(detail, 14, Color.rgb(195, 205, 220)));
@@ -854,7 +1047,7 @@ public class MainActivity extends Activity {
                 () -> game.encounterAction("skill scroll"));
             offer("Combat Scroll", "Random combat effect", "50 Gold", game.gold >= 50,
                 () -> game.encounterAction("combat scroll"));
-            offer("Mystery Item", "Random equipment", "60 Gold", game.gold >= 60,
+            offer("Mystery Item", "Common 60% · Uncommon 26% · Rare 10% · Epic 3.5% · Legendary 0.5%", "60 Gold", game.gold >= 60,
                 () -> game.encounterAction("item"));
             section("Mira's stock");
             if (game.traderStock.isEmpty())
@@ -862,7 +1055,7 @@ public class MainActivity extends Activity {
             for (int i = 0; i < game.traderStock.size(); i++) {
                 final int index = i;
                 final String item = game.traderStock.get(i);
-                int price = 40 + GameState.itemPower(item) * 15;
+                int price = GameState.shopPrice(item);
                 offer(GameState.itemName(item), GameState.itemText(item), price + " Gold",
                     game.gold >= price, () -> {
                         if (index >= game.traderStock.size() || !item.equals(game.traderStock.get(index)))
@@ -890,12 +1083,32 @@ public class MainActivity extends Activity {
     }
 
     private void newGame() {
+        new AlertDialog.Builder(this).setTitle("Start a new adventure?")
+            .setMessage("This ends the current run and resets its snapshot history.")
+            .setNegativeButton("Cancel",null).setPositiveButton("New Run",(d,w) -> resetRun()).show();
+    }
+
+    private void resetRun() {
+        String next = java.util.UUID.randomUUID().toString();
+        try {
+            SnapshotStore fresh = new SnapshotStore(new java.io.File(getFilesDir(),"snapshots/"+next));
+            GameState newState = new GameState(System.currentTimeMillis());
+            fresh.save(new org.json.JSONObject(SaveTransfer.export(newState)).put("generatingDungeon",true));
+            SharedPreferences prefs = getSharedPreferences("ai-adventure",MODE_PRIVATE);
+            if (!prefs.edit().putString("snapshot_run",next).putString("save",newState.toJson()).commit()) return;
+            // Delete only the prior run, after the new checkpoint and pointer are durable.
+            java.io.File old = new java.io.File(getFilesDir(),"snapshots/"+snapshotRun);
+            java.io.File[] files = old.listFiles();
+            if (files != null) for (java.io.File f : files) if (f.isFile()) f.delete();
+            old.delete();
+            snapshots = fresh; snapshotRun = next; game = newState;
+        } catch(Exception e) { android.widget.Toast.makeText(this,"New run could not be saved",android.widget.Toast.LENGTH_LONG).show(); return; }
+        generatingDungeon = false;
         prefetchedDungeon = null;
         prefetching = false;
         pendingLine = "";
         dialogueQueue.clear();
         activeDialogue = null;
-        game = new GameState(System.currentTimeMillis());
         followJournal = true;
         afterTurn();
         generateDungeon();
@@ -903,6 +1116,7 @@ public class MainActivity extends Activity {
 
     /** One waiting moment: the LLM writes the whole 10-room dungeon. */
     private void generateDungeon() {
+        if (generatingDungeon) return;
         if (!llm.isConfigured()) {
             append("Gamemaster offline: local tables write this dungeon.");
             append(game.applyProceduralDungeon());
@@ -911,6 +1125,8 @@ public class MainActivity extends Activity {
             return;
         }
         append("🧠 Gamemaster is generating your 10-room dungeon: story, dialogues, enemies, quests and secrets …");
+        generatingDungeon = true;
+        checkpoint();
         final GameState generationRun = game;
         final int generationChapter = game.chapter;
         llm.generateDungeonAsync(stateSummary(), new LlmProvider.Callback() {
@@ -918,6 +1134,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || game != generationRun
                             || game.chapter != generationChapter || game.finished) return;
+                    generatingDungeon = false;
                     boolean applied = false;
                     try {
                         int a = reply.indexOf('{');
@@ -947,6 +1164,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || game != generationRun
                             || game.chapter != generationChapter || game.finished) return;
+                    generatingDungeon = false;
                     append("Gamemaster unreachable (" + error
                         + "). Local tables write this dungeon.");
                     append(game.applyProceduralDungeon());
@@ -1091,6 +1309,8 @@ public class MainActivity extends Activity {
     private void afterTurn() {
         maybePrefetchDungeon();
         updateStatus();
+        checkpoint();
+        if (leaderboard != null) leaderboard.submit(game);
     }
 
     /**
@@ -1098,7 +1318,7 @@ public class MainActivity extends Activity {
      * passage has no waiting moment. One call, stored, applied once.
      */
     private void maybePrefetchDungeon() {
-        if (prefetching || prefetchedDungeon != null || game.finished
+        if (generatingDungeon || prefetching || prefetchedDungeon != null || game.finished
                 || !llm.isConfigured()) return;
         if (game.currentScriptIndex < 7) return;
         prefetching = true;
@@ -1121,6 +1341,7 @@ public class MainActivity extends Activity {
                     } catch (Exception ignored) {
                         // Passage falls back to a live generation call.
                     }
+                    checkpoint();
                 });
             }
             @Override public void onError(String r, String error) {
@@ -1138,6 +1359,7 @@ public class MainActivity extends Activity {
         append(roomResult, Journal.withRewards(Journal.STORY, roomResult));
         if (game.chapter > chapterBefore) showLootOverview();
         if (game.chapter > chapterBefore) {
+            generatingDungeon = false;
             prefetching = false;
             if (prefetchedDungeon != null) {
                 // Prefetched from room 8: no waiting at the passage.
@@ -1267,8 +1489,45 @@ public class MainActivity extends Activity {
             prefs.getString("llm_model", LlmProvider.DEFAULT_MODEL));
         EditText key = settingField(form, "API key (stays on this phone only)",
             prefs.getString("llm_key", ""));
+        key.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        TextView catalogStatus = text("TriForce guest catalog: tap to load", 13, Color.LTGRAY);
+        form.addView(catalogStatus);
+        Button catalogButton = smallButton("Choose free TriForce model", v -> {
+            v.setEnabled(false);
+            catalogStatus.setText("Loading guest models…");
+            new Thread(() -> {
+                try {
+                    java.util.List<GuestCatalog.Entry> entries = GuestCatalog.fetch();
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        v.setEnabled(true);
+                        catalogStatus.setText(entries.size() + " guest models · status from TriForce");
+                        String[] labels = new String[entries.size()];
+                        for (int i=0;i<labels.length;i++) labels[i]=entries.get(i).toString();
+                        new AlertDialog.Builder(this).setTitle("TriForce guest models")
+                            .setItems(labels,(d,i) -> {
+                                endpoint.setText(LlmProvider.DEFAULT_ENDPOINT);
+                                model.setText(entries.get(i).id);
+                                key.setText("");
+                            }).setNegativeButton("Cancel",null).show();
+                    });
+                } catch(Exception e) {
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        v.setEnabled(true);
+                        catalogStatus.setText("Guest catalog unavailable. Retry; current model unchanged.");
+                    });
+                }
+            }).start();
+        });
+        form.addView(catalogButton);
         android.widget.SeekBar music = volumeField(form, "Music volume", audio.musicVolume);
         android.widget.SeekBar effects = volumeField(form, "Sound effects", audio.effectsVolume);
+        form.addView(smallButton("Online rankings", v -> leaderboard.settings()));
+        form.addView(smallButton("Check for updates", v -> updater.check()));
+        form.addView(smallButton("Load snapshot", v -> showSnapshots()));
+        form.addView(smallButton("Export adventure", v -> chooseSaveFile(true)));
+        form.addView(smallButton("Import adventure", v -> chooseSaveFile(false)));
         ScrollView settingsScroll = new ScrollView(this);
         settingsScroll.addView(form);
         new AlertDialog.Builder(this)

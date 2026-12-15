@@ -29,7 +29,7 @@ def test_endless_next_depth_after_passage():
         g.loot_claimed = True
         g.next_room()
     assert not g.finished and g.depth == 2 and g.chapter == 2
-    assert g.encounter == "trader" and len(g.trader_stock) == 6
+    assert g.encounter == "trader" and len(g.trader_stock) == 8
     assert g.current_script_index == -1  # passage trader is an extra room
 
 def test_provider_fallback_honest():
@@ -156,9 +156,9 @@ def test_weaker_loot_goes_to_bag_and_sells():
                  "power": 5, "special": "", "value": 90})
     g._add_item({"name": "Schwache Klinge", "slot": "weapon", "rarity": "gewöhnlich",
                  "power": 1, "special": "", "value": 10})
-    assert any(i["name"] == "Schwache Klinge" for i in g.items)
+    assert g.party_gear["Brumo:weapon"]["name"] == "Schwache Klinge"
     msg = g.parse_command("Brumo, verkauf den Loot")
-    assert "Gold" in msg and g.gold >= 10 and not g.items
+    assert "Gold" in msg and g.gold >= 2 and not g.items
 
 
 def test_new_run_new_assets_different_loot():
@@ -394,7 +394,7 @@ def test_learn_all_scrolls_and_plunder():
     assert not any(i.startswith("Fertigkeitsrolle:") for i in g.inventory)
     from engine import roll_item
     import random
-    g.items.append(roll_item(random.Random(1), 3))
+    g.items.extend(roll_item(random.Random(1), 3) for _ in range(3))
     gold = g.gold
     assert "Plunder verkauft" in g.sell_loot() and g.gold > gold and not g.items
 
@@ -468,10 +468,10 @@ def test_passage_reward_and_trader():
     g2.encounter = "combat"; g2.enemy_hp = 0; g2.extra_enemies = []
     g2.loot_claimed = True
     g2.next_room()
-    assert g2.encounter == "trader" and len(g2.trader_stock) == 6
+    assert g2.encounter == "trader" and len(g2.trader_stock) == 8
     g2.gold = 999
     bought = g2.encounter_action("sortiment1")
-    assert "Mira verkauft" in bought and len(g2.trader_stock) == 5
+    assert "Mira verkauft" in bought and len(g2.trader_stock) == 7
 
 
 def test_enemy_always_drops_plunder_and_potions():

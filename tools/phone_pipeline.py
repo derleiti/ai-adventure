@@ -18,6 +18,15 @@ from pathlib import Path
 SOCKET_PATH = "/tmp/triforce-mcp.sock"
 SRC = Path(__file__).resolve().parent.parent
 FILES = [
+    "app/src/main/java/me/ailinux/adventure/GithubUpdater.java",
+    "app/src/main/java/me/ailinux/adventure/GuestCatalog.java",
+    "app/src/main/java/me/ailinux/adventure/LeaderboardClient.java",
+    "app/src/main/java/me/ailinux/adventure/RunRandom.java",
+    "app/src/main/java/me/ailinux/adventure/SaveTransfer.java",
+    "app/src/main/java/me/ailinux/adventure/SnapshotStore.java",
+    "app/src/main/java/me/ailinux/adventure/UpdateApkProvider.java",
+    "app/src/main/java/me/ailinux/adventure/UpdateInfo.java",
+    "server/leaderboard.py", "tests/EquipmentTest.java", "tests/SnapshotTest.java", "tests/test_leaderboard.py",
     "README.md", "STATUS.md", ".gitignore", "docs/ASSETS.md",
     "app/src/main/java/me/ailinux/adventure/GameAudio.java",
     "build.gradle", "settings.gradle",
