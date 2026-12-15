@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.7 (build 37) — candidate, unpublished
+
+- Optional fantasy gamertag settings, native rankings, and calendar-month name reservation (server deployment pending).
+- Original adaptive launcher icon and packaged resource checks.
+- Equipment profile preview, explicit confirmation and feedback.
+- Confirmed surplus sales protect all three profiles and currently equipped items.
+- Journal follow mode and unread visible-event count.
+- Guest model availability filter, heuristic role preferences and honest cost labels.
+- Existing music retained.
+
+OpenRouter/NVIDIA public access remains restricted pending verified provider entitlement and budget controls. Hardware acceptance pending.
+
 ## 0.6.6 (build 36) — release candidate, unpublished
 
 Changes since 0.6.5 (d0c6996):
