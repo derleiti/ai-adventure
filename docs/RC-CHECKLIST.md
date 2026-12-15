@@ -3,17 +3,18 @@
 Evidence recorded 2026-12-15. No tag or release until owner approval.
 Candidate source: [55581ea](https://github.com/derleiti/ai-adventure/commit/55581ea).
 Candidate CI: [49449350510](https://github.com/derleiti/ai-adventure/actions/runs/49449350510).
-The signed candidate is held on the development host; it is not publicly released.
+The signed candidate is held on the development host and privately copied to the owner desktop with verified SHA256 and TEST-README.txt. It is not publicly released.
+Manifest follow-up CI: [49449748158](https://github.com/derleiti/ai-adventure/actions/runs/49449748158).
 
 | Gate | Status | Date | Evidence |
 |---|---|---|---|
 | G01 Source and Git sync | PASS | 2026-12-15 | [source](https://github.com/derleiti/ai-adventure/commit/55581ea) |
 | G02 Automated regression | PASS | 2026-12-15 | [CI](https://github.com/derleiti/ai-adventure/actions/runs/49449350510) |
 | G03 Asset validation | PASS | 2026-12-15 | [CI](https://github.com/derleiti/ai-adventure/actions/runs/49449350510) |
-| G04 Release CI | PASS for candidate; documentation/manifest follow-up CI pending | 2026-12-15 | [CI](https://github.com/derleiti/ai-adventure/actions/runs/49449350510) |
+| G04 Release CI | PASS for candidate and manifest follow-up | 2026-12-15 | [CI](https://github.com/derleiti/ai-adventure/actions/runs/49449350510) |
 | G05 Signed non-debuggable APK | PASS | 2026-12-15 | Local apksigner v2/v3 and zipalign verification, candidate CI above |
 | G06 Size and SHA256 | PASS | 2026-12-15 | 3479272 bytes; SHA256 below |
-| G07 Independent signing backup | OPEN | 2026-12-15 | Off-host secure destination not verified |
+| G07 Independent signing backup | PASS | 2026-12-15 | ServDiscount off-host Age-encrypted archive; existence, readability, ciphertext integrity and streamed recovery verified; recovery identity separate on owner desktop |
 | G08 Release draft | PASS | 2026-12-15 | [Changelog](../CHANGELOG.md); proposed tag v0.6.6-rc.1 |
 | G09 Pixel acceptance | OPEN | 2026-12-15 | Hardware protocol below |
 | G10 Owner approval | OPEN | 2026-12-15 | Explicit owner approval required |
