@@ -27,6 +27,7 @@ FILES = [
     "app/src/main/java/me/ailinux/adventure/UpdateApkProvider.java",
     "app/src/main/java/me/ailinux/adventure/UpdateInfo.java",
     "server/leaderboard.py", "tests/EquipmentTest.java", "tests/SnapshotTest.java", "tests/test_leaderboard.py",
+    "tools/release_metadata.py", "tools/prepare_release.sh",
     "README.md", "STATUS.md", ".gitignore", "docs/ASSETS.md",
     "app/src/main/java/me/ailinux/adventure/GameAudio.java",
     "build.gradle", "settings.gradle",
