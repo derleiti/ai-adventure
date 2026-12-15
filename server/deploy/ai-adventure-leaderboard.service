@@ -1,0 +1,20 @@
+[Unit]
+Description=AI Adventure leaderboard
+After=network.target
+[Service]
+Type=simple
+User=zombie
+WorkingDirectory=/home/zombie/ai-adventure
+Environment=ADVENTURE_DB=/var/lib/ai-adventure/leaderboard.sqlite3
+Environment=ADVENTURE_PORT=18765
+Environment=ADVENTURE_BIND=172.18.0.1
+StateDirectory=ai-adventure
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 /home/zombie/ai-adventure/server/leaderboard.py
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+[Install]
+WantedBy=multi-user.target

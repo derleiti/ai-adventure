@@ -30,3 +30,36 @@ def test_names_and_retirement():
 if __name__=="__main__":
     test_names_and_retirement()
     print("Leaderboard identity, expiry, uniqueness and retirement PASS")
+
+def test_http_query_routes():
+    import threading
+    import urllib.request
+    import urllib.error
+    from leaderboard import handler, ThreadingHTTPServer
+    with tempfile.TemporaryDirectory() as d:
+        server = ThreadingHTTPServer(("127.0.0.1",0),handler(Store(d+"/http.db")))
+        t = threading.Thread(target=server.serve_forever,daemon=True)
+        t.start()
+        base = "http://127.0.0.1:"+str(server.server_port)
+        try:
+            for path in ("/","/?utm_source=chatgpt.com","/index.html?x=1"):
+                with urllib.request.urlopen(base+path,timeout=3) as response:
+                    assert response.status == 200
+                    assert response.headers.get_content_type() == "text/html"
+                    assert b"AI Adventure" in response.read()
+            for path in ("/health?x=1","/api/leaderboard?x=1"):
+                with urllib.request.urlopen(base+path,timeout=3) as response:
+                    assert response.status == 200
+            try:
+                urllib.request.urlopen(base+"/nonexistent?x=1",timeout=3)
+                raise AssertionError("Unknown route accepted")
+            except urllib.error.HTTPError as e:
+                assert e.code == 404
+        finally:
+            server.shutdown()
+            server.server_close()
+            t.join()
+
+if __name__=="__main__":
+    test_http_query_routes()
+    print("HTTP query routing PASS")

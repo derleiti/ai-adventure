@@ -1,4 +1,5 @@
 """Standalone opt-in leaderboard, no account/password or personal data required."""
+from urllib.parse import urlsplit
 import hashlib
 import html
 import json
@@ -107,9 +108,10 @@ def handler(store):
             self.send_header("Content-Length",str(len(body)));self.send_header("Cache-Control","no-store")
             self.send_header("X-Content-Type-Options","nosniff");self.end_headers();self.wfile.write(body)
         def do_GET(self):
-            if self.path=="/api/leaderboard": return self.reply(200,store.ranking())
-            if self.path=="/health": return self.reply(200,{"ok":True})
-            if self.path!="/": return self.reply(404,{"error":"Not found"})
+            path = urlsplit(self.path).path
+            if path=="/api/leaderboard": return self.reply(200,store.ranking())
+            if path=="/health": return self.reply(200,{"ok":True})
+            if path not in ("/", "/index.html"): return self.reply(404,{"error":"Not found"})
             data=store.ranking()
             page='<meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>AI Adventure Rankings</title><style>body{background:#15131f;color:#eee;font:16px system-ui;max-width:900px;margin:2em auto;padding:1em}table{width:100%;border-collapse:collapse}td,th{padding:.5em;border-bottom:1px solid #444;text-align:left}h2{color:#ffca80}</style><h1>AI Adventure</h1><p>Active players · client-reported, unverified statistics</p>'
             for metric,rows in data["rankings"].items():
@@ -137,4 +139,4 @@ def handler(store):
 if __name__=="__main__":
     os.umask(0o077)
     path=Path(os.environ.get("ADVENTURE_DB","leaderboard.sqlite3"))
-    ThreadingHTTPServer(("127.0.0.1",int(os.environ.get("ADVENTURE_PORT","18765"))),handler(Store(path))).serve_forever()
+    ThreadingHTTPServer((os.environ.get("ADVENTURE_BIND","127.0.0.1"),int(os.environ.get("ADVENTURE_PORT","18765"))),handler(Store(path))).serve_forever()
