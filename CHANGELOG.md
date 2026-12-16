@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.2 (build 43)
+
+- Segment names now appear once, on the HP bar; the MP bar below shows values only (party and enemies).
+- Fix: Brumo HP segment showed the mana maximum (e.g. HP 85/6); now shows the real HP maximum.
+- Top bar buttons compacted so the settings gear is no longer cut off.
+
 ## 0.7.1 (build 42)
 
 - Segmented bars rebuilt: fixed allocation of exactly 5 equal slots for party and enemy group, black dividers, name plus HP/MP values inside each clearly separated segment; benched companions no longer occupy a combat slot, empty slots stay visible.
