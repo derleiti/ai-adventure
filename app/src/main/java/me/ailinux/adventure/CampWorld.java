@@ -32,7 +32,9 @@ public final class CampWorld {
         "stranger", "camp_visitor", "ambush", "trader", "shrine", "help_quest"
     };
     public static final String[] VARIABLE_KEYS = {
-        "alliance_reputation", "camp_morale", "danger", "wealth_bias", "cohesion"
+        "alliance_reputation", "camp_morale", "danger", "wealth_bias", "cohesion",
+        "enemy_density","loot_richness","camp_visitor_rate","dialogue_weight",
+        "boss_aggression","research_speed","weather"
     };
     public static final String[] SKILL_NODES = {
         "camp_cooking", "battle_cohesion", "loot_sense", "boss_hunter",
@@ -84,6 +86,8 @@ public final class CampWorld {
     public static final class Trigger {
         public String label, type;
         public int roomsLeft;
+        String condition="on_room";
+        int threshold=50;
         Trigger(String label, int roomsLeft, String type) {
             this.label = label; this.roomsLeft = roomsLeft; this.type = type;
         }
@@ -201,7 +205,7 @@ public final class CampWorld {
         lines.add("🔥 Campfire feast after defeating " + clean(bossName, 60)
             + "! The rolling camp is set, food is shared, nobody eats alone.");
         visitors.clear();
-        int count = 1 + Math.min(2, Math.max(0, reputation) / 3 + feastCount / 3);
+        int count = clamp(1 + Math.max(0,reputation)/3 + feastCount/3 + Integer.signum(variable("camp_visitor_rate")),1,3);
         for (int i = 0; i < count; i++) {
             String[] v = VISITOR_POOL[(feastCount + i) % VISITOR_POOL.length];
             visitors.add(new Visitor(v[0], v[1], Integer.parseInt(v[2])));
@@ -214,11 +218,20 @@ public final class CampWorld {
 
     public void closeCamp() { campOpen = false; visitors.clear(); }
 
-    public boolean scheduleTrigger(String label, int rooms, String type) {
+    boolean scheduleTrigger(String label,int rooms,String type){
+        return scheduleTrigger(label,rooms,type,"on_room",50);
+    }
+
+    boolean scheduleTrigger(String label,int rooms,String type,String condition,int threshold) {
+        if(!oneOf(condition,new String[]{"on_room","on_boss_hp_below","on_visitor_helped","on_stat_threshold"}))return false;
+        if(!condition.equals("on_room")&&!type.equals("camp_visitor")&&!type.equals("help_quest"))return false;
         label = clean(label, 80);
         if (label.isEmpty() || !oneOf(type, TRIGGER_TYPES)) return false;
         if (triggers.size() >= MAX_TRIGGERS) return false;
-        triggers.add(new Trigger(label, clamp(rooms, 1, 10), type));
+        Trigger tr=new Trigger(label,clamp(rooms,1,10),type);
+        tr.condition=condition;
+        tr.threshold=clamp(threshold,1,condition.equals("on_stat_threshold")?1000:95);
+        triggers.add(tr);
         return true;
     }
 
@@ -226,7 +239,7 @@ public final class CampWorld {
     public List<Trigger> tickTriggers() {
         List<Trigger> fired = new ArrayList<>();
         for (Trigger t : new ArrayList<>(triggers)) {
-            if (--t.roomsLeft <= 0) { fired.add(t); triggers.remove(t); }
+            if (t.condition.equals("on_room") && --t.roomsLeft <= 0) { fired.add(t); triggers.remove(t); }
         }
         return fired;
     }
@@ -283,14 +296,14 @@ public final class CampWorld {
                 }
                 case "set_world_variable": {
                     String key = c.optString("key", "");
-                    if (setVariable(key, c.optInt("value", 0)))
+                    if (c.opt("value") instanceof Integer && setVariable(key, c.optInt("value", 0)))
                         lines.add("Game-MCP: " + key + " = " + variable(key) + ".");
                     break;
                 }
                 case "schedule_trigger": {
                     String label = c.optString("label", "");
                     if (scheduleTrigger(label, c.optInt("in_rooms", 2),
-                            c.optString("type", "stranger")))
+                            c.optString("type", "stranger"),c.optString("condition","on_room"),c.optInt("threshold",50)))
                         lines.add("Game-MCP trigger set: " + clean(label, 80) + ".");
                     break;
                 }
@@ -379,7 +392,7 @@ public final class CampWorld {
             for (Trigger tr : triggers) {
                 JSONObject e = new JSONObject();
                 e.put("label", tr.label); e.put("rooms", tr.roomsLeft);
-                e.put("type", tr.type);
+                e.put("type", tr.type);e.put("condition",tr.condition);e.put("threshold",tr.threshold);
                 t.put(e);
             }
             o.put("triggers", t);
@@ -427,7 +440,7 @@ public final class CampWorld {
         if (t != null) for (int i = 0; i < Math.min(MAX_TRIGGERS, t.length()); i++) {
             JSONObject e = t.optJSONObject(i);
             if (e != null) w.scheduleTrigger(e.optString("label", ""),
-                e.optInt("rooms", 1), e.optString("type", "stranger"));
+                e.optInt("rooms", 1), e.optString("type", "stranger"),e.optString("condition","on_room"),e.optInt("threshold",50));
         }
         JSONObject vars = o.optJSONObject("variables");
         if (vars != null) for (String key : VARIABLE_KEYS)

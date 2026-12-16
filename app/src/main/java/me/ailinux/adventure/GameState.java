@@ -335,8 +335,25 @@ public class GameState {
 
     // Only the living-to-dead transition rolls loot. Promotion and claimLoot
     // must not roll it again. Includes AoE, poison and reflected damage.
+    void signal(String event,int value){
+        for(CampWorld.Trigger t:new ArrayList<>(camp.triggers)){
+            if(!event.equals(t.condition))continue;
+            if(event.equals("on_boss_hp_below")&&value>=t.threshold)continue;
+            if(event.equals("on_stat_threshold")&&value<t.threshold)continue;
+            camp.triggers.remove(t);
+            welcome(t);
+        }
+    }
+
+    private void welcome(CampWorld.Trigger t){
+        camp.visitors.add(new CampWorld.Visitor(t.label,"asks the rolling camp for help",100));
+        camp.campOpen=true;
+        recordJournal("Trigger fired: "+t.label+" · "+t.condition+" · visitor arrived.",Journal.STORY);
+    }
+
     void damagePrimary(int damage) {
         enemyHp = damageMonster(enemyDisplayName, enemyHp, damage);
+        if("boss".equals(roomKind)&&enemyMaxHp>0)signal("on_boss_hp_below",enemyHp*100/enemyMaxHp);
     }
 
     int damageMonster(String name, int hp, int damage) {
@@ -955,7 +972,7 @@ public class GameState {
 
     private int[] skillHit(String id, int acMod, int dmgLo, int dmgHi) {
         int roll = rollD20();
-        int ac = enemyAc() + acMod;
+        int ac = enemyAc() + acMod + Integer.signum(camp.variable("weather"));
         int dmg = 0;
         if (roll >= ac) {
             dmg = dmgLo + rng.nextInt(dmgHi - dmgLo + 1) + (skillLevel(id) - 1) * 2;
@@ -1907,7 +1924,9 @@ public class GameState {
         int gained = "negotiate".equals(source)
             ? (rng.nextInt(13) + 8) * depth
             : (rng.nextInt(11) + 5) * depth + (boss ? 25 * depth : 0);
+        gained=Math.max(1,gained+gained*(camp.variable("loot_richness")+camp.variable("wealth_bias"))/100);
         gold += gained;
+        signal("on_stat_threshold",gold);
         StringBuilder sb = new StringBuilder("Loot: +" + gained + " Gold (now " + gold + ")");
         if ("kill".equals(source)) {
             // Enemies always drop supplies: 2-5 heal and 2-5 mana potions.
@@ -2022,10 +2041,12 @@ public class GameState {
             + grow(boss ? "boss" : "victory",
                 boss ? "boss defeated" : "victory");
         if (boss) {
+            List<CampWorld.Visitor> waiting=new ArrayList<>(camp.visitors);
             for (String line : camp.openCamp(bossName, reputation)) {
                 recordJournal(line, Journal.STORY);
                 msg += " " + line;
             }
+            camp.visitors.addAll(waiting);
         }
         lastLoot = msg;
         for(String name:gearRecipients())if(companionSpecial(name,"Honeysegen"))healLivingCompanion(name,4);
@@ -2064,6 +2085,7 @@ public class GameState {
         camp.setVariable("alliance_reputation",
             camp.variable("alliance_reputation") + 1);
         camp.experience += 1;
+        signal("on_visitor_helped",1);
         String gift;
         int roll = rng.nextInt(4);
         if (roll == 0) { gift = addConsumable("Heal Potion", 2); }
@@ -2106,7 +2128,7 @@ public class GameState {
     String researchScroll(String branch) {
         if(finished||fighting()||!camp.campOpen)return "Research requires a quiet campfire.";
         if(!java.util.Arrays.asList("attack","defense","heal").contains(branch))return "Unknown branch.";
-        int cost=80*(100-camp.researchDiscountPercent())/100;
+        int cost=80*(100-camp.researchDiscountPercent()-camp.variable("research_speed"))/100;
         if(gold<cost||camp.experience<2)return "Research costs "+cost+" gold and 2 camp XP.";
         Effect e=generateEffect(false,branch);
         gold-=cost;
@@ -2153,7 +2175,7 @@ public class GameState {
     }
     public String campText() {
         StringBuilder sb = new StringBuilder();
-        sb.append("Style: ").append(camp.stylePreset);
+        sb.append("World: ").append(camp.variables).append("\nStyle: ").append(camp.stylePreset);
         if (!camp.styleText.isEmpty()) sb.append(" — ").append(camp.styleText);
         sb.append("\nFocus: ").append(camp.focus)
           .append(" · Feasts: ").append(camp.feastCount)
@@ -2611,7 +2633,7 @@ public class GameState {
                 ? chapterEnemyAdj + "-" + enemyName : enemyName;
         }
         int scriptRoom = Math.max(0, currentScriptIndex);
-        enemyMaxHp = enemyBaseHp() + rng.nextInt(5) + (depth - 1) * 6
+        enemyMaxHp = enemyBaseHp() + Integer.signum(camp.variable("danger")) + rng.nextInt(5) + (depth - 1) * 6
             + scriptRoom;
         enemyAcBonus = Math.min(4, (depth - 1) / 2);
         enemyDmgBonus = Math.min(5, depth - 1);
@@ -2626,7 +2648,7 @@ public class GameState {
         if (bossRoom) {
             enemyMaxHp = enemyMaxHp * 11 / 5;
             enemyAcBonus += 2;
-            enemyDmgBonus += 3;
+            enemyDmgBonus += 3 + Integer.signum(camp.variable("boss_aggression"));
         }
         enemyHp = enemyMaxHp;
         enemyMaxMana = bossRoom ? 14 : eliteRoom ? 11 : 8;
@@ -2649,7 +2671,7 @@ public class GameState {
             String diff = difficulty();
             if ("gentle".equals(diff)) count = Math.max(1, count - 1);
             else if ("elite".equals(diff) && scriptRoom >= 4) count++;
-            count = Math.min(MAX_ENEMIES, count);
+            count = Math.max(1,Math.min(MAX_ENEMIES,count+Integer.signum(camp.variable("enemy_density"))));
         }
         extraEnemies.clear();
         String[] minions = {"Goblin", "Skeleton", "Cave Spider", "Cultist"};
@@ -2754,20 +2776,22 @@ public class GameState {
         // Manifest timers/hooks tick once per room, journal-visible.
         for (String line : Manifest.tick(manifest))
             recordJournal(line, Journal.STORY);
-        for (CampWorld.Trigger trigger : camp.tickTriggers()) {
-            recordJournal("⏰ Trigger fired: " + trigger.label
-                + " (" + trigger.type + ").", Journal.STORY);
-            if ("help_quest".equals(trigger.type)
-                    || "camp_visitor".equals(trigger.type)) {
-                camp.visitors.add(new CampWorld.Visitor(trigger.label,
-                    "asks the rolling camp for help", 100));
-                camp.campOpen = true;
-            }
-        }
         String due = Manifest.dueEncounter(manifest);
-        if (!due.isEmpty() && !"boss".equals(roomKind)
-                && currentScriptIndex != -1 || !due.isEmpty()
-                && "combat".equals(encounter) && !"boss".equals(roomKind)) {
+        for (CampWorld.Trigger trigger : camp.tickTriggers()) {
+            String type=trigger.type;
+            if(type.equals("help_quest")||type.equals("camp_visitor")){welcome(trigger);continue;}
+            if("boss".equals(roomKind)||!due.isEmpty()||"elite".equals(roomKind)){
+                trigger.roomsLeft=1;camp.triggers.add(trigger);continue;
+            }
+            if(type.equals("ambush")){
+                encounter=roomKind="combat";encounterResolved=false;
+                spawnEnemy();enemyAngry=true;
+                due="ambush";
+            }else due=type.equals("stranger")?"wanderer":type;
+            recordJournal("Trigger fired: "+trigger.label+" ("+type+").",Journal.STORY);
+        }
+        if("ambush".equals(due))due="";
+        if (!due.isEmpty() && !"boss".equals(roomKind)) {
             encounter = due;
             roomKind = due;
             currentRoomTitle = "Gamemaster encounter";
@@ -2969,7 +2993,7 @@ public class GameState {
         if (enemyHp <= 0) return "Brumo: Already defeated, Spetzl. Negotiating is over.";
         if (enemyNeutral) return "The enemy nods peacefully. The path is clear.";
         int roll = rollD20() + 2 + luckBonus() + charismaBonus();
-        int dc = enemyHp > enemyMaxHp / 2 ? 13 : 10;
+        int dc = (enemyHp > enemyMaxHp / 2 ? 13 : 10)-Integer.signum(camp.variable("dialogue_weight"));
         if (roll >= dc) {
             enemyNeutral = true;
             lootClaimed = true;
