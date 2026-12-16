@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.2
+
+- Jorin tells one of four rotating stories per visit. Gain one Camp XP up to the cap. A Charisma result of 12 or higher earns a healing potion even if you have some already. At capacity, the normal overflow sale applies.
+- You can still chat, hire a companion or end the dialogue after the story. Reloading preserves the result. Older saves allow one story on the current visit.
+- A peaceful resolution with the boss opens camp. AI fallback stays within the verified free chat catalog. Model task descriptions help rank candidates when the server supplies them.
+
+Update from 0.9.1 in Options → Check for updates. Keep your existing installation to retain your saves.
+
 ## 0.9.1
 
 - Attack, Defense and Heal now lead the swipe bar. Swipe for manual skills and scrolls.
