@@ -856,7 +856,27 @@ public class GameState {
         }
     }
 
-    Effect effect(String id) { return Effect.seeds.get(id); }
+    Registry registry = new Registry();
+    Effect effect(String id) { return registry.effects.get(id); }
+
+    List<String> applyTools(JSONArray calls) {
+        List<String> lines=new ArrayList<>();
+        if(calls==null)return lines;
+        for(int i=0;i<Math.min(8,calls.length());i++){
+            JSONObject o=calls.optJSONObject(i);
+            if(o==null)continue;
+            String tool=o.optString("tool");
+            if(java.util.Arrays.asList("create_ally","create_stranger","set_focus","camp_event",
+                    "set_world_variable","schedule_trigger","grant_experience").contains(tool)){
+                List<String> result=camp.applyToolCalls(new JSONArray().put(o));
+                if(result.isEmpty())lines.add("Rejected: invalid "+tool);
+                else lines.addAll(result);
+            }else try{lines.add(registry.propose(o));}
+            catch(JSONException ex){lines.add("Rejected: invalid proposal");}
+        }
+        registry.feedback=Journal.clip(String.join(" / ",lines),480);
+        return lines;
+    }
 
     public int skillLevel(String id) {
         Integer lvl = skillLevels.get(id);
@@ -3277,6 +3297,7 @@ public class GameState {
             o.put("journalTags", tags);
             o.put("manifest", manifest.toJson());
             o.put("camp", camp.toJson());
+            o.put("registry",registry.json());
             o.put("growthThisDungeon", growthThisDungeon);
             o.put("lockedChest", lockedChest);
             return o.toString();
@@ -3339,7 +3360,7 @@ public class GameState {
             if (sk != null && sk.length() > 0) {
                 g.skills.clear();
                 for (int i = 0; i < sk.length(); i++) g.skills.add(sk.optString(i));
-                if (!g.skills.contains("daemonenform")) g.skills.add(4, "daemonenform");
+                if (!g.skills.contains("daemonenform")) g.skills.add(Math.min(4,g.skills.size()), "daemonenform");
             }
             JSONObject levels = o.optJSONObject("skillLevels");
             if (levels != null) {
@@ -3441,6 +3462,8 @@ public class GameState {
             g.irritation = Math.max(0, Math.min(30, o.optInt("irritation", 0)));
             g.smartUses = Math.max(0, o.optInt("smartUses", 0));
             g.manifest = Manifest.State.fromJson(o.optJSONObject("manifest"));
+            g.registry=Registry.read(o.optJSONObject("registry"));
+            g.skills.removeIf(id -> g.effect(id)==null || g.registry.scrolls.containsValue(id));
             g.camp = CampWorld.fromJson(o.optJSONObject("camp"));
             g.growthThisDungeon = Math.max(0, o.optInt("growthThisDungeon", 0));
             g.lockedChest = o.optBoolean("lockedChest", false);

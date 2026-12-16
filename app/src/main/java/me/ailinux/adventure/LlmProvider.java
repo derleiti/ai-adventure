@@ -253,7 +253,7 @@ public class LlmProvider {
                 + "(role Cook|Smith|Scout|Healer|Merchant|Scholar|Driver), "
                 + "set_world_variable, schedule_trigger "
                 + "(type stranger|camp_visitor|ambush|trader|shrine|help_quest), "
-                + "set_focus, camp_event, grant_experience. The engine "
+                + "set_focus, camp_event, grant_experience. Propose create_skill/create_scroll (kind attack|defense|heal, element fire|ice|thunder|poison), define_stat (effect damage_pct|defense_pct|heal_pct), create_set or create_item. Supply name and description in plain words, no numbers. These are designs, never promise a reward. The engine "
                 + "validates caps, saves the run and enforces triggers. "
                 + "Design strangers, alliances and camp visitors who heard "
                 + "of the party and ask for help, matching the world style. "

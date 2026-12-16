@@ -1,0 +1,111 @@
+package me.ailinux.adventure;
+
+import java.util.*;
+import org.json.*;
+
+/** One registry per run. Serialized atomically with the RNG and inventory.
+ * Numeric attributes are derived on load too, never imported from prose. */
+final class Registry {
+    final Map<String,Effect> effects=new LinkedHashMap<>(Effect.seeds);
+    final Map<String,JSONObject> plans=new LinkedHashMap<>();
+    final Map<String,String> scrolls=new LinkedHashMap<>();
+    final JSONArray records=new JSONArray();
+    String feedback="";
+    private static String key(String name) {
+        return name.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]","");
+    }
+    boolean taken(String name) {
+        String k=key(name);
+        if(k.length()<3)return true;
+        for(Effect e:effects.values())if(key(e.name).equals(k))return true;
+        for(String n:GameState.COMBAT_SCROLLS)if(key(n).equals(k))return true;
+        for(JSONObject p:plans.values())if(key(p.optString("name")).equals(k))return true;
+        return false;
+    }
+
+    Effect forge(String name,String description,String kind,String element,String source,
+                 int turn,int tier,String parent) {
+        if(taken(name)||!Arrays.asList("attack","defense","heal").contains(kind)
+            ||!Arrays.asList("fire","ice","thunder","poison","").contains(element)
+            ||tier<1||tier>1000000)throw new IllegalArgumentException("Invalid effect");
+        String id="gen_"+(records.length()+1);
+        boolean attack=kind.equals("attack"),heal=kind.equals("heal");
+        int low=(attack?5:heal?7:3)+tier;
+        String op=attack?("ice".equals(element)?"slow":"poison".equals(element)?"poison":"hit")
+            :heal?"mend":"wall";
+        int cost=3+Math.min(4,tier/3)+(op.equals("hit")?0:1);
+        int cd=2+(op.equals("hit")?0:1);
+        int high=low+(attack?6:heal?4:0);
+        Effect e=new Effect(id,name,description,attack?"⚔":heal?"💚":"🛡",kind,
+            attack?element:"",op,cost,cd,low,high,0,1,tier,false,false);
+        try {
+            records.put(new JSONObject().put("id",id).put("name",name)
+                .put("description",description).put("kind",kind).put("element",e.element)
+                .put("operation",op).put("cost_energy",cost).put("cooldown_rounds",cd)
+                .put("power_min",low).put("power_max",high).put("source",source)
+                .put("turn",turn).put("tier",tier).put("parent",parent));
+        } catch(JSONException ex){throw new IllegalStateException(ex);}
+        effects.put(id,e);
+        if(source.equals("scroll"))scrolls.put(name,id);
+        return e;
+    }
+
+    JSONObject json() throws JSONException {
+        return new JSONObject().put("schema",1).put("records",records)
+            .put("plans",new JSONObject(plans)).put("feedback",feedback);
+    }
+    static Registry read(JSONObject data) throws JSONException {
+        Registry r=new Registry();
+        if(data==null)return r;
+        if(data.getInt("schema")!=1)throw new JSONException("Unsupported registry");
+        JSONArray a=data.getJSONArray("records");
+        for(int i=0;i<a.length();i++){
+            JSONObject o=a.getJSONObject(i);
+            r.forge(o.getString("name"),o.getString("description"),o.getString("kind"),
+                o.getString("element"),o.getString("source"),o.getInt("turn"),
+                o.getInt("tier"),o.getString("parent"));
+        }
+        JSONObject plans=data.optJSONObject("plans");
+        if(plans!=null)for(Iterator<String> it=plans.keys();it.hasNext();){
+            String key=it.next();
+            r.propose(plans.getJSONObject(key));
+        }
+        r.feedback=data.optString("feedback","");
+        return r;
+    }
+
+    String propose(JSONObject o) throws JSONException {
+        String tool=o.getString("tool");
+        boolean spell=tool.equals("create_skill")||tool.equals("create_scroll");
+        boolean stat=tool.equals("define_stat");
+        if(!spell&&!stat&&!tool.equals("create_item")&&!tool.equals("create_set"))
+            return "Rejected: unknown tool";
+        Set<String> fields=new HashSet<>(Arrays.asList("tool","name","description"));
+        if(spell){fields.add("kind");fields.add("element");}
+        if(stat)fields.add("effect");
+        for(Iterator<String> it=o.keys();it.hasNext();){
+            String k=it.next();
+            if(!fields.contains(k)||!(o.get(k) instanceof String))
+                return "Rejected: text fields only, engine owns numbers";
+        }
+        String n=o.optString("name"),d=o.optString("description");
+        if(!n.matches("[\\p{L}][\\p{L} '\\-]{2,32}")||d.length()<4||d.length()>120
+            ||d.matches("(?s).*[\\p{N}\\p{Cntrl}|].*"))return "Rejected: short plain name and description without numbers required";
+        if(plans.containsKey(tool)||taken(n))return "Rejected: duplicate name or pending design";
+        if(stat&&!Arrays.asList("damage_pct","heal_pct","defense_pct").contains(o.optString("effect")))
+            return "Rejected: use damage_pct, defense_pct or heal_pct";
+        if(spell&&(!Arrays.asList("attack","defense","heal").contains(o.optString("kind"))
+            ||!Arrays.asList("fire","ice","thunder","poison","").contains(o.optString("element",""))))
+            return "Rejected: invalid kind or element";
+        plans.put(tool,new JSONObject(o.toString()));
+        return "Design queued: "+n+" ("+tool+"). Requires earned research or loot.";
+    }
+    String summary(GameState g){
+        StringBuilder b=new StringBuilder("Engine: one pending design per tool. No numbers. Skills: ");
+        for(int i=Math.max(0,g.skills.size()-12);i<g.skills.size();i++){
+            Effect e=effects.get(g.skills.get(i));
+            if(e!=null)b.append(e.name).append("/").append(e.kind).append(" T").append(e.tier).append(", ");
+        }
+        return b+" pending="+plans.keySet()+" last decisions="+feedback;
+    }
+}

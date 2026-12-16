@@ -1385,7 +1385,7 @@ public class MainActivity extends Activity {
         checkpoint();
         final GameState generationRun = game;
         final int generationChapter = game.chapter;
-        llm.generateDungeonAsync(stateSummary(), new LlmProvider.Callback() {
+        llm.generateDungeonAsync(game.registry.summary(game)+"\n"+stateSummary(), new LlmProvider.Callback() {
             @Override public void onReply(String r, String reply) {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || game != generationRun
@@ -1399,7 +1399,7 @@ public class MainActivity extends Activity {
                             org.json.JSONObject data =
                                 new org.json.JSONObject(reply.substring(a, b + 1));
                             append(game.applyDungeon(data));
-                            for (String line : game.camp.applyToolCalls(
+                            for (String line : game.applyTools(
                                     data.optJSONArray("tool_calls")))
                                 append(line, Journal.STORY);
                             applied = true;
@@ -1595,7 +1595,7 @@ public class MainActivity extends Activity {
         prefetching = true;
         final GameState sourceRun = game;
         final int sourceChapter = game.chapter;
-        llm.generateDungeonAsync(stateSummary() + "\nPrepare the NEXT chapter. "
+        llm.generateDungeonAsync(game.registry.summary(game)+"\n"+stateSummary() + "\nPrepare the NEXT chapter. "
             + "The current chapter is unfinished; never assume its boss was defeated or a promise fulfilled.",
             new LlmProvider.Callback() {
             @Override public void onReply(String r, String reply) {
