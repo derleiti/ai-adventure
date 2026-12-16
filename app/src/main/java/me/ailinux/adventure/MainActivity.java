@@ -776,9 +776,12 @@ public class MainActivity extends Activity {
                 v -> { append(game.helpVisitor(idx), Journal.STORY);
                        if (audio != null) audio.play("coin"); refresh.run(); }));
         }
-        form.addView(actionButton("📜 Research skill scroll", true,
-            v -> { append(game.researchScroll(), Journal.LOOT);
-                   if (audio != null) audio.play("scroll"); refresh.run(); }));
+        org.json.JSONObject plan=game.registry.plans.get("create_skill");
+        for(String branch:new String[]{"attack","defense","heal"}){
+            if(plan!=null&&!branch.equals(plan.optString("kind")))continue;
+            form.addView(actionButton("Research "+(plan==null?branch:plan.optString("name"))+" · 2 XP + gold",true,
+                v->{append(game.researchScroll(branch),Journal.LOOT);refresh.run();}));
+        }
         form.addView(actionButton("🧑 Hire ally (60 gold) ▾", true, v ->
             new AlertDialog.Builder(this).setTitle("Ally role (non-combat)")
                 .setItems(CampWorld.ALLY_ROLES, (d, i) -> {
@@ -1453,16 +1456,16 @@ public class MainActivity extends Activity {
         for (String id : game.skills) {
             // Potions live in the inventory only, not in the skill bar.
             if (id.equals("heiltrank") || id.equals("manatrank")) continue;
-            int idx = GameState.skillIndex(id);
+            Effect spec=game.effect(id);
             int cd = game.skillCooldown(id);
-            int mana = GameState.SKILL_MANA[idx];
+            int mana = spec.cost;
             boolean combatOnly = !id.equals("heiltrank") && !id.equals("manatrank")
                 && !id.equals("brumo_heil") && !id.equals("honigregen")
                 && !id.equals("baerensegen") && !id.equals("verteidigen");
             boolean enabled = game.playerDown > 0 && game.fighting()
                 ? id.equals("angriff") : game.skillRejection(id) == null;
             String label = game.playerDown > 0 && id.equals("angriff")
-                ? "Wait / Party turn" : GameState.SKILL_ICONS[idx] + " " + GameState.SKILL_NAMES[idx]
+                ? "Wait / Party turn" : spec.icon + " " + spec.name
                 + " Lv" + game.skillLevel(id)
                 + (mana > 0 ? " · " + mana + " Mana" : "")
                 + (cd > 0 ? " · ⏳ " + cd + (cd == 1 ? " round" : " rounds") : "");
@@ -1475,10 +1478,10 @@ public class MainActivity extends Activity {
             chip.setLayoutParams(p);
             chip.setOnLongClickListener(v -> {
                 new AlertDialog.Builder(this)
-                    .setTitle(GameState.SKILL_ICONS[idx] + " " + GameState.SKILL_NAMES[idx]
+                    .setTitle(spec.icon + " " + spec.name
                         + " Lv" + game.skillLevel(id))
-                    .setMessage(GameState.SKILL_DESC[idx]
-                        + "\nMana: " + mana + " · Cooldown: " + GameState.SKILL_CD[idx]
+                    .setMessage(spec.description
+                        + "\nMana: " + mana + " · Cooldown: " + spec.cooldown
                         + " turns\nNew skills drop as 📜 Skill Scrolls "
                         + "von Enemyn; doppelte Rollen erhöhen the Level.")
                     .setPositiveButton("Got it", null)
@@ -1502,7 +1505,7 @@ public class MainActivity extends Activity {
             chip.setOnLongClickListener(v -> {
                 new AlertDialog.Builder(this)
                     .setTitle("📜 Combat Scroll: " + name)
-                    .setMessage(GameState.combatScrollDesc(name)
+                    .setMessage(game.scrollDescription(name)
                         + "\nVerbraucht sich beim Benutzen. Dropppt von Enemyn, "
                         + "Mira verkauft sie for 50 Gold.")
                     .setPositiveButton("Got it", null)
@@ -1554,7 +1557,7 @@ public class MainActivity extends Activity {
         boolean wasFighting = game.fighting();
         boolean freeAction = id.equals("brumo_heil");
         if (wasFighting && !freeAction)
-            throwPendingLine(GameState.SKILL_NAMES[GameState.skillIndex(id)]);
+            throwPendingLine(game.effect(id).name);
         int before = game.monstersDefeated;
         int hp = game.enemyHp;
         appendCombat(game.useSkill(id));
@@ -1676,6 +1679,7 @@ public class MainActivity extends Activity {
         }
         if (text.startsWith("/") && game.fighting()) {
             String name = text.substring(1).trim();
+            for(String id:game.skills){if(game.effect(id).name.equalsIgnoreCase(name)){useSkillFlow(id);return;}}
             for (int i = 0; i < GameState.SKILL_NAMES.length; i++) {
                 if (GameState.SKILL_NAMES[i].equalsIgnoreCase(name)) {
                     useSkillFlow(GameState.SKILL_IDS[i]);

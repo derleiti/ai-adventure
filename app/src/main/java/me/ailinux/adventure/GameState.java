@@ -891,11 +891,11 @@ public class GameState {
         StringBuilder sb = new StringBuilder("Skills: ");
         for (int i = 0; i < skills.size(); i++) {
             String id = skills.get(i);
-            int idx = skillIndex(id);
+            Effect e=effect(id);
             if (i > 0) sb.append(", ");
-            sb.append(SKILL_ICONS[idx]).append(" ").append(SKILL_NAMES[idx])
+            sb.append(e.icon).append(" ").append(e.name)
                 .append(" Lv").append(skillLevel(id))
-                .append(" (").append(SKILL_MANA[idx]).append(" Mana");
+                .append(" (").append(e.cost).append(" Mana");
             if (skillCooldown(id) > 0) sb.append(", charging ").append(skillCooldown(id));
             sb.append(")");
         }
@@ -1018,6 +1018,7 @@ public class GameState {
         if (skillCooldown(id) > 0) return "Skill is on cooldown.";
         boolean support = id.equals("heiltrank") || id.equals("manatrank")
             || id.equals("brumo_heil") || id.equals("honigregen") || id.equals("baerensegen");
+        if (e.operation.equals("mend") && healTarget().isEmpty()) return "Everyone is healthy.";
         if (!support && !fighting()) return "There is no active fight.";
         if (id.equals("heiltrank") && (!inventory.contains("Heal Potion") || healTarget().isEmpty()))
             return "No healing potion needed or available.";
@@ -1449,6 +1450,16 @@ public class GameState {
 
     public String useCombatScroll(String name) {
         String item = "Combat Scroll: " + name;
+        String id=registry.scrolls.get(name);
+        if(id!=null){
+            Effect e=effect(id);
+            if(!fighting()||finished||playerDown>0||playerHp<=0
+                    ||(e.kind.equals("heal")&&healTarget().isEmpty())||!inventory.remove(item))
+                return "Combat scroll cannot be used right now.";
+            beginTurn();
+            partialPowerPercent=100;
+            return "Scroll: "+execute(e);
+        }
         if (!fighting() || playerDown > 0 || playerHp <= 0
                 || !java.util.Arrays.asList(COMBAT_SCROLLS).contains(name)
                 || ("Holy Blessing".equals(name) && healTarget().isEmpty()))
@@ -1916,10 +1927,10 @@ public class GameState {
                     ? " (Level steigt beim Lesen)" : " (new skill!)");
         }
         if (rng.nextInt(100) + 1 <= 25) {
-            String scroll = COMBAT_SCROLLS[rng.nextInt(COMBAT_SCROLLS.length)];
+            String scroll = generateEffect(true,new String[]{"attack","defense","heal"}[rng.nextInt(3)]).name;
             inventory.add("Combat Scroll: " + scroll);
             sb.append(" · 📜 Combat Scroll: ").append(scroll)
-              .append(" (").append(combatScrollDesc(scroll)).append(")");
+              .append(" (").append(scrollDescription(scroll)).append(")");
         }
         lastLoot = sb.toString();
         return lastLoot;
@@ -1984,6 +1995,7 @@ public class GameState {
         kills++;
         boolean boss = "boss".equals(roomKind)
             || (dungeon == null && room >= ROOM_NAMES.length - 1);
+        camp.experience=Math.min(999,camp.experience+1);
         String msg = "Enemy Party defeated! " + rollLoot("kill", boss)
             + resetManaAfterBattle("victory")
             + grow(boss ? "boss" : "victory",
@@ -2033,8 +2045,8 @@ public class GameState {
         camp.experience += 1;
         String gift;
         int roll = rng.nextInt(4);
-        if (roll == 0) { addConsumable("Heal Potion", 2); gift = "2 Heal Potions"; }
-        else if (roll == 1) { addConsumable("Mana Potion", 2); gift = "2 Mana Potions"; }
+        if (roll == 0) { gift = addConsumable("Heal Potion", 2); }
+        else if (roll == 1) { gift = addConsumable("Mana Potion", 2); }
         else if (roll == 2) {
             inventory.add("Combat Scroll: " + COMBAT_SCROLLS[rng.nextInt(COMBAT_SCROLLS.length)]);
             gift = "a combat scroll";
@@ -2051,22 +2063,56 @@ public class GameState {
         recordJournal(msg, Journal.STORY);
         return msg;
     }
-    public String researchScroll() {
-        int base = 80;
-        int cost = base * (100 - camp.researchDiscountPercent()) / 100;
-        if (gold < cost)
-            return "Researching a skill scroll costs " + cost + " gold, you have " + gold + ".";
-        gold -= cost;
-        String[] learnable = {"wirbelwind","feuerball","eislanze","schattenschritt",
-            "blutrausch","donnerfaust","giftpfeil","honigregen","schildwall",
-            "steinhaut","flammenklinge","baerensegen"};
-        String id = learnable[rng.nextInt(learnable.length)];
-        inventory.add("Skill Scroll: " + SKILL_NAMES[skillIndex(id)]);
-        String msg = "📜 Research at the campfire creates a real Skill Scroll: "
-            + SKILL_NAMES[skillIndex(id)] + " (-" + cost + " gold). Learn it from the bag.";
-        recordJournal(msg, Journal.LOOT);
-        return msg;
+    private Effect generateEffect(boolean scroll,String branch) {
+        JSONObject plan=registry.plans.remove(scroll?"create_scroll":"create_skill");
+        String kind=plan==null?branch:plan.optString("kind");
+        String element=plan==null?new String[]{"fire","ice","thunder","poison"}[rng.nextInt(4)]
+            :plan.optString("element","fire");
+        String parent="attack".equals(kind)?"angriff":"heal".equals(kind)?"brumo_heil":"verteidigen";
+        int tier=Math.max(1,depth);
+        if(!scroll)for(String id:skills){
+            Effect known=effect(id);
+            if(known.kind.equals(kind)&&known.tier>=tier){parent=id;tier=known.tier+1;}
+        }
+        String title=kind.equals("attack")?element+" strike":kind.equals("heal")?"Hearthlight":"Iron shelter";
+        String name=plan==null?title+" #"+(registry.records.length()+1):plan.optString("name");
+        String desc=(plan==null?"":plan.optString("description")+" · ")+
+            (kind.equals("attack")?"Strike one foe":kind.equals("heal")?"Heal the most wounded":"Guard and recover");
+        return registry.forge(name,desc,kind,element,scroll?"scroll":"research",turn,tier,parent);
     }
+
+    public String researchScroll(){return researchScroll("attack");}
+    String researchScroll(String branch) {
+        if(finished||fighting()||!camp.campOpen)return "Research requires a quiet campfire.";
+        if(!java.util.Arrays.asList("attack","defense","heal").contains(branch))return "Unknown branch.";
+        int cost=80*(100-camp.researchDiscountPercent())/100;
+        if(gold<cost||camp.experience<2)return "Research costs "+cost+" gold and 2 camp XP.";
+        Effect e=generateEffect(false,branch);
+        gold-=cost;
+        camp.experience-=2;
+        skills.add(e.id);
+        String root=e.kind.equals("attack")?"angriff":e.kind.equals("heal")?"brumo_heil":"verteidigen";
+        skillLevels.put(root,skillLevel(root)+1);
+        return "Research learned "+e.name+" T"+e.tier+" · "+e.description+
+            " · "+effect(root).name+" improved. Spent "+cost+" gold and 2 XP.";
+    }
+
+    private void addGenerated(List<String[]> pool,String kind){
+        for(Effect e:registry.effects.values()){
+            if(!e.id.startsWith("gen_")||!kind.equals(e.kind))continue;
+            boolean scroll=registry.scrolls.containsKey(e.name);
+            if(scroll?!inventory.contains("Combat Scroll: "+e.name):
+                skillRejection(e.id)!=null||playerMana*3<e.cost)continue;
+            if(!fighting()||("heal".equals(kind)&&healTarget().isEmpty()))continue;
+            pool.add(new String[]{String.valueOf(10+e.high),scroll?"scroll":"skill",scroll?e.name:e.id});
+        }
+    }
+
+    String scrollDescription(String name){
+        String id=registry.scrolls.get(name);
+        return id==null?combatScrollDesc(name):effect(id).description;
+    }
+
     public String hireAlly(String role) {
         if (!CampWorld.oneOf(role, CampWorld.ALLY_ROLES))
             return "Unknown ally role.";
@@ -2846,7 +2892,7 @@ public class GameState {
         if (t.contains("fertigkeiten") || t.contains("skills") || t.contains("fähigkeiten"))
             return "Brumo: " + skillsText();
         for (String id : new ArrayList<>(skills)) {
-            if (t.contains(SKILL_NAMES[skillIndex(id)].toLowerCase())
+            if (t.contains(effect(id).name.toLowerCase())
                     && !id.equals("angriff") && !id.equals("verteidigen")
                     && !id.equals("negotiate") && !id.equals("heiltrank")
                     && !id.equals("manatrank"))
@@ -3054,6 +3100,7 @@ public class GameState {
     public String smartAttack() {
         if (!fighting()) return "No fight here, Spetzl.";
         List<String[]> pool = new ArrayList<>();
+        addGenerated(pool,"attack");
         String[][] offensive = {
             {"feuerball","16"},{"wirbelwind","14"},{"schattenschritt","15"},
             {"donnerfaust","13"},{"eislanze","11"},{"giftpfeil","11"},
@@ -3089,6 +3136,7 @@ public class GameState {
     public String smartDefense() {
         if (!fighting()) return "No fight here, Spetzl.";
         List<String[]> pool = new ArrayList<>();
+        addGenerated(pool,"defense");
         String[][] defensive = {
             {"schildwall","15"},{"steinhaut","14"},{"verteidigen","10"},
             {"baerensegen","12"}};
@@ -3125,6 +3173,7 @@ public class GameState {
         if (worst < 35 && inventory.contains("Heal Potion"))
             return "💚 Smart Heal → " + usePotion() + research;
         List<String[]> pool = new ArrayList<>();
+        addGenerated(pool,"heal");
         if (skills.contains("honigregen") && skillCooldown("honigregen") == 0)
             pool.add(new String[]{"15", "skill", "honigregen"});
         if (skills.contains("baerensegen") && skillCooldown("baerensegen") == 0)
