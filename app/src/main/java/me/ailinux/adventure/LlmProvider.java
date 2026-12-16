@@ -3,8 +3,6 @@ package me.ailinux.adventure;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -40,13 +38,12 @@ public class LlmProvider {
     void researchAsync(String summary,String branch,java.util.function.Consumer<String> done){
         new Thread(()->{
             String reply="";
-            for(String m:new java.util.LinkedHashSet<>(java.util.Arrays.asList(gamemaster,GAMEMASTER_FALLBACK_MODEL))){
-                try{
-                    reply=new LlmProvider(m,gamemaster).chat("Gamemaster",summary,
-                        "Return one JSON object only. tool=create_skill, kind="+branch+
-                        ", element=fire|ice|thunder|poison, name and atmospheric description in English. Do not promise mechanics. Fire burns, ice slows, poison ticks, thunder hits directly. No numbers.");
-                    break;
-                }catch(Exception unavailable){ /* fall back to the next verified model */ }
+            try {
+                reply=chat("Gamemaster",summary,
+                    "Return one JSON object only. tool=create_skill, kind="+branch+
+                    ", element=fire|ice|thunder|poison, name and atmospheric description in English. Do not promise mechanics. Fire burns, ice slows, poison ticks, thunder hits directly. No numbers.");
+            } catch (Exception unavailable) {
+                // Empty reply selects local research.
             }
             done.accept(reply);
         }).start();
@@ -132,9 +129,36 @@ public class LlmProvider {
     public String chat(String role, String stateSummary, String userText)
             throws Exception {
         if(!isConfigured())throw new java.io.IOException("App key unavailable");
-        for(CuratedCatalog.Entry e:CuratedCatalog.fetch())
-            if(e.id.equals(model))return chatTriforce(role,stateSummary,userText);
-        throw new java.io.IOException("No verified free quota for this model");
+        java.util.List<CuratedCatalog.Entry> entries = CuratedCatalog.fetch();
+        Exception last = null;
+        for (String id : candidates(entries, role)) {
+            try {
+                return new LlmProvider(id, gamemaster).chatTriforce(role, stateSummary, userText);
+            } catch (Exception failure) {
+                last = failure;
+                // Do not retry an app-wide auth or rate-limit failure.
+                if ("HTTP 401".equals(failure.getMessage()) || "HTTP 429".equals(failure.getMessage())) break;
+            }
+        }
+        if (last != null) throw last;
+        throw new java.io.IOException("No verified free chat model available");
+    }
+
+    java.util.List<String> candidates(java.util.List<CuratedCatalog.Entry> entries, String role) {
+        boolean gm = "Gamemaster".equals(role);
+        java.util.Set<String> allowed = new java.util.HashSet<>();
+        for (CuratedCatalog.Entry e : entries) if (e.available()) allowed.add(e.id);
+        java.util.LinkedHashSet<String> choices = new java.util.LinkedHashSet<>();
+        if (gm) {
+            choices.add(gamemaster);
+            choices.add(GAMEMASTER_FALLBACK_MODEL);
+        }
+        choices.add(model);
+        choices.retainAll(allowed);
+        for (CuratedCatalog.Entry e : CuratedCatalog.select(entries, gm ? role : "Dialog", true))
+            choices.add(e.id);
+        java.util.List<String> ids = new java.util.ArrayList<>(choices);
+        return ids.subList(0, Math.min(2, ids.size()));
     }
 
     /** TriForce client chat: system prompt per NPC, key stays server-side. */
@@ -159,25 +183,23 @@ public class LlmProvider {
         conn.setReadTimeout(60000);
         conn.setDoOutput(true);
         conn.setRequestProperty("Content-Type", "application/json");
-        conn.setRequestProperty("User-Agent", "AIAdventure/0.6.8 Android");
+        conn.setRequestProperty("User-Agent", "AIAdventure Android");
         conn.setRequestProperty("X-AILinux-App-Key", CuratedCatalog.appKey());
         try (OutputStream os = conn.getOutputStream()) {
             os.write(body.toString().getBytes(StandardCharsets.UTF_8));
         }
-        int code = conn.getResponseCode();
-        BufferedReader reader = new BufferedReader(new InputStreamReader(
-            code >= 200 && code < 300 ? conn.getInputStream()
-                                      : conn.getErrorStream(),
-            StandardCharsets.UTF_8));
-        StringBuilder sb = new StringBuilder();
-        String line;
-        while ((line = reader.readLine()) != null) sb.append(line);
-        if (code < 200 || code >= 300)
-            throw new RuntimeException("HTTP " + code);
-        JSONObject json = new JSONObject(sb.toString());
-        String content=json.optString("response","").trim();
-        if (content.isEmpty()) throw new RuntimeException("Empty model reply");
-        return content;
+        try {
+            int code = conn.getResponseCode();
+            if (code != 200) throw new java.io.IOException("HTTP " + code);
+            try (java.io.InputStream in = conn.getInputStream()) {
+                JSONObject json = new JSONObject(SaveTransfer.read(in));
+                String content = json.optString("response","").trim();
+                if (content.isEmpty()) throw new java.io.IOException("Empty model reply");
+                return content;
+            }
+        } finally {
+            conn.disconnect();
+        }
     }
 
     /**
@@ -186,13 +208,12 @@ public class LlmProvider {
      * enemies, quests, intrigues and secrets. The player waits once,
      * then button-mashes through a fresh story. Stats and loot stay in
      * the state machine; the LLM owns names, lines and fate. One call
-     * per dungeon; model chain Mistral Medium -> Mistral Small ->
-     * configured model, then the caller falls back to the procedural
-     * generator (same schema).
+     * per dungeon with at most one verified fallback. The caller uses
+     * the local generator if neither returns a usable response.
      */
     public void generateDungeonAsync(String stateSummary, Callback cb) {
         new Thread(() -> {
-            String[] models = gamemaster.equals(GAMEMASTER_FALLBACK_MODEL) ? new String[]{gamemaster} : new String[]{gamemaster,GAMEMASTER_FALLBACK_MODEL};
+
             String prompt =
                 "You are the gamemaster of an endless hardcore text "
                 + "button-mashing survival RPG. Generate ONE complete "
@@ -247,19 +268,11 @@ public class LlmProvider {
                 + "Connect the room dialogue and boss to the same quest arc. Match mood to party "
                 + "strength: a weak party gets no elite squad. "
                 + "Use the supplied game state and narrative context.";
-            Exception last = null;
-            for (String m : models) {
-                try {
-                    LlmProvider p = new LlmProvider(m,gamemaster);
-                    String reply = p.chat("Gamemaster", stateSummary, prompt);
-                    cb.onReply("Gamemaster", reply);
-                    return;
-                } catch (Exception e) {
-                    last = e;
-                }
+            try {
+                cb.onReply("Gamemaster", chat("Gamemaster", stateSummary, prompt));
+            } catch (Exception failure) {
+                cb.onError("Gamemaster", String.valueOf(failure.getMessage()));
             }
-            cb.onError("Gamemaster",
-                String.valueOf(last == null ? "" : last.getMessage()));
         }).start();
     }
 }

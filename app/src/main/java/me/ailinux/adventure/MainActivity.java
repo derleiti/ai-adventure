@@ -1220,7 +1220,7 @@ public class MainActivity extends Activity {
                         actionButton("🎒 Inventory", true, v -> showInventory())));
                 }
                 actionArea.addView(actionRow(
-                    actionButton("🤝 Hire Companion · " + game.hireCost() + " Gold", true,
+                    actionButton("🤝 Hire Companion · " + game.hireCost() + " Gold", game.canHireCompanion(),
                         v -> { append(game.encounterAction("hire")); afterTurn(); }),
                     actionButton("End Dialogue", true,
                         v -> { append(game.encounterAction("leave")); afterTurn(); })));
@@ -1409,7 +1409,7 @@ public class MainActivity extends Activity {
             }
             section("Party & services");
             offer("Hire Companion", game.partySize() + "/" + GameState.MAX_PARTY + " party members",
-                game.hireCost() + " Gold", game.gold >= game.hireCost() && game.partySize() < GameState.MAX_PARTY,
+                game.hireCost() + " Gold", game.canHireCompanion(),
                 () -> game.encounterAction("hire"));
             offers.addView(actionButton("Review surplus sale", !game.items.isEmpty(), v -> showSalePreview(() -> refresh())));
             offer("Learn all skill scrolls", "Read the scrolls in your bag", "Learn",
@@ -1912,14 +1912,14 @@ public class MainActivity extends Activity {
 
     private void chooseCuratedRole(java.util.List<CuratedCatalog.Entry> entries,EditText model,EditText gm){
         String[] roles={"Dialog","Gamemaster"};
-        new AlertDialog.Builder(this).setTitle("Model preference (heuristic)")
+        new AlertDialog.Builder(this).setTitle("Choose a role")
             .setItems(roles,(d,i)->chooseCuratedModel(entries,roles[i],model,gm))
             .setNegativeButton("Cancel",null).show();
     }
     private void chooseCuratedModel(java.util.List<CuratedCatalog.Entry> entries,String role,EditText model,EditText gm){
         java.util.List<CuratedCatalog.Entry> choices=CuratedCatalog.select(entries,role,true);
         if(choices.isEmpty()){
-            new AlertDialog.Builder(this).setMessage("No matching models. Current model unchanged; offline fallback remains available.").setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setMessage("No matching models. Current model unchanged. Offline fallback remains available.").setPositiveButton("OK",null).show();
             return;
         }
         String[] labels=new String[choices.size()];
@@ -2078,7 +2078,7 @@ public class MainActivity extends Activity {
                     : (game.roomsCompleted % 10 + 1) + "/10"))
             + " · 🪙 " + game.gold + " · Reputation " + game.reputation
             + " · Wins " + game.kills
-            + (llm.isConfigured() ? " · LLM ready" : " · LLM offline")
+            + (llm.isConfigured() ? " · AI configured" : " · LLM offline")
             + (game.finished ? " · [finished]" : ""));
 
         playerLabel.setText("Party " + game.partySize() + "/5 · "
@@ -2093,8 +2093,7 @@ public class MainActivity extends Activity {
             + Mechanics.LOCKPICK_CAP
             + (game.lockedChest ? " · 🔒 locked chest here" : ""));
 
-        if ("combat".equals(game.encounter)) {
-            int ePct = GameState.percent(game.enemyHp, game.enemyMaxHp);
+        if (game.fighting()) {
             enemyLabel.setText("Enemy " + game.enemiesAlive() + "/5 · " + game.enemyDisplayName
                 + " " + game.enemyHp + "/" + game.enemyMaxHp
                 + " · AC " + game.enemyAc()
@@ -2106,10 +2105,10 @@ public class MainActivity extends Activity {
         } else {
             enemyHpBar.setVisibility(View.GONE);
             enemyManaBar.setVisibility(View.GONE);
-            enemyLabel.setText(encounterTitle());
+            enemyLabel.setText("combat".equals(game.encounter) ? (game.enemyNeutral ? "Peaceful passage" : "Battle over") : encounterTitle());
         }
         if (input != null) input.setHint(
-            "combat".equals(game.encounter) && game.enemiesAlive() > 0
+            game.fighting()
                 ? "Your turn: write a line, Send, then press a skill …"
                 : "Talk to your party or NPCs by name …");
         supplies.setText("Heal " + countItem("Heal Potion") + "/" + Mechanics.HEAL_POTION_CAP
