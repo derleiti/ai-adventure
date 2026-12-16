@@ -16,7 +16,11 @@ public class EnduranceTest {
         GameState g=new GameState(1L);
         g.enemyHp=0;g.extraEnemies.clear();g.gold=100000;
         g.camp.openCamp("Boss",0);g.camp.experience=900;
-        for(int i=0;i<400;i++)g.researchScroll(new String[]{"attack","defense","heal"}[i%3]);
+        for(int i=0;i<400;i++){
+            // Stress the registry independently of time advancement.
+            Effect e=g.registry.forge("Technique "+i,"",GameState.BRANCHES[i%3],"ice","research",i,i+1,"angriff");
+            g.skills.add(e.id);g.equipFreeSlot(e.id);
+        }
         String data=SaveTransfer.export(g);
         GameState h=SaveTransfer.parse(data);
         check(h.skills.size()==407&&h.effect("gen_400").tier>100,"long run");

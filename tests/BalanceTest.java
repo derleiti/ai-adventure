@@ -10,10 +10,10 @@ public class BalanceTest {
         check(g.researchReply(design,"attack").contains("Rejected"),"branch mismatch");
         check(g.researchReply(design,"heal").contains("queued"),"valid design");
         check(g.researchScroll("heal").contains("Foxglove"),"named research");
-        g.discuss();g.campFeast();int xp=g.camp.experience;
+        ResearchTest.finish(g);g.discuss();g.campFeast();int xp=g.camp.experience;
         g=GameState.fromJson(g.toJson());g.discuss();g.campFeast();
         check(g.camp.experience==xp,"once per feast");
-        g.rollLoot("kill",true);g.learnAllScrolls();check(g.skills.size()==9,"boss skill scroll");
+        g.learnAllScrolls();int before=g.skills.size();g.rollLoot("kill",true);g.learnAllScrolls();check(g.skills.size()==before+1,"boss skill scroll");
         int total=0;
         for(int i=1;i<=500;i++){
             GameState p=new GameState(i);

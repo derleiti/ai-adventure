@@ -949,7 +949,7 @@ public class GameState {
                 for (int i = 0; i < SKILL_IDS.length; i++)
                     if (SKILL_NAMES[i].equals(name)) id = SKILL_IDS[i];
                 if(id==null)for(Effect candidate:registry.effects.values())
-                    if(candidate.name.equals(name)&&registry.usable(candidate.id))id=candidate.id;
+                    if(candidate.name.equals(name)&&!candidate.id.equals(project)&&registry.usable(candidate.id))id=candidate.id;
                 if (id == null) return "Brumo: The scroll '" + name + "' is unreadable.";
                 inventory.remove(item);
                 Effect learned=effect(id);
@@ -959,9 +959,10 @@ public class GameState {
                         + " reaches level " + skillLevels.get(id) + ". Stronger than before!";
                 }
                 skills.add(id);
+                equipFreeSlot(id);
                 skillLevels.put(id, 1);
                 return "📜 New skill learned: " + learned.icon + " " + name
-                    + "! " + learned.description + " Find it in your skill bar.";
+                    + "! " + learned.description + (equipped(id)?" Find it in your skill bar.":" In reserve. Equip at camp.");
             }
         }
         return "Brumo: No skill scrolls in the bag. Try defeating enemies.";
@@ -1050,6 +1051,8 @@ public class GameState {
         if (e == null || !skills.contains(id)) return "Skill not learned.";
         if (finished) return "The adventure is over.";
         if (playerHp <= 0 || playerDown > 0) return "You are down. Let the party fight.";
+        if(!equipped(id))return "Skill in reserve. Equip it in camp.";
+        if(!owner(id).isEmpty()&&!readyMember(owner(id)))return owner(id)+" cannot act.";
         if (skillCooldown(id) > 0) return "Skill is on cooldown.";
         boolean support = id.equals("heiltrank") || id.equals("manatrank")
             || id.equals("brumo_heil") || id.equals("honigregen") || id.equals("baerensegen");
@@ -1149,7 +1152,7 @@ public class GameState {
         beginTurn();
         playerMana = Math.max(0, playerMana - manaCost);
         if (e.cooldown > 0) skillCooldowns.put(id, e.cooldown);
-        return execute(e)+partialNote;
+        return (owner(id).isEmpty()?"":owner(id)+" · ")+execute(e)+partialNote;
     }
 
     private String execute(Effect e) {
@@ -1282,6 +1285,7 @@ public class GameState {
             for (int k = c.length; k < 9; k++) out[k] = "0";
             out[8] = active ? "0" : "1";
             companions.set(i, String.join("|", out));
+            if(active)reassign(name);
             return name + (active
                 ? " rests at the rolling camp and recovers."
                 : " joins the active party.");
@@ -1304,7 +1308,7 @@ public class GameState {
                 String gear=partyGear.remove(gearKey(name,slot));
                 if(gear!=null&&!gear.isEmpty())items.add(gear);
             }
-            companions.remove(actor);camp.retired.add(name);
+            companions.remove(actor);camp.retired.add(name);reassign(name);
             return name+": "+motivation(name)+" My road ends here. My gear is yours.";
         }
         return "Already retired.";
@@ -2095,6 +2099,7 @@ public class GameState {
                     +" "+talent.name+" · "+addConsumable(contribution,1);
             }
         }
+        if(enemiesAlive()==0)msg+=finishHelp();
         lastLoot = msg;
         for(String name:gearRecipients())if(companionSpecial(name,"Honeysegen"))healLivingCompanion(name,4);
         if (hasSpecial("Honeysegen")) {
@@ -2132,18 +2137,31 @@ public class GameState {
         recordJournal(msg, Journal.STORY);
         return msg;
     }
+    private JSONObject helpQuest;
+    boolean canHelp(){
+        return !finished&&!fighting()&&camp.campOpen&&!onRescue()&&helpQuest==null
+            &&(!"combat".equals(encounter)||lootClaimed);
+    }
+    String questStatus(){
+        return helpQuest==null?"No visitor quest active.":"Quest · "+helpQuest.optString("name")
+            +": "+helpQuest.optString("need")+". Secure the road by winning or negotiating the next fight.";
+    }
+    private String finishHelp(){
+        if(helpQuest==null||finished)return "";
+        JSONObject completed=helpQuest;
+        helpQuest=null;
+        return " Quest complete. "+rewardVisitor(completed);
+    }
+    // Keep the 0.9.0 side dungeon only for saves already inside one.
     private JSONObject rescue;
     boolean onRescue(){return rescue!=null;}
 
     public String helpVisitor(int index) {
-        if(finished||fighting()||!camp.campOpen||onRescue()||!lootClaimed
-                ||!"combat".equals(encounter)||index<0||index>=camp.visitors.size())
-            return "Finish the current encounter before accepting a rescue.";
+        if(helpQuest!=null)return questStatus();
+        if(!canHelp()||index<0||index>=camp.visitors.size())return "Accept a quest at a quiet campfire.";
         CampWorld.Visitor v=camp.visitors.remove(index);
         try{
-            rescue=new JSONObject().put("name",v.name).put("need",v.need)
-                .put("reward",v.rewardGold).put("stage",1).put("returnKind",roomKind)
-                .put("returnTitle",currentRoomTitle).put("returnEnemy",enemyDisplayName);
+            helpQuest=new JSONObject().put("name",v.name).put("need",v.need).put("reward",v.rewardGold);
         }catch(JSONException ex){throw new IllegalStateException(ex);}
         String gift;
         int roll = rng.nextInt(4);
@@ -2158,8 +2176,7 @@ public class GameState {
                     "honigregen","schildwall"}[rng.nextInt(6)])]);
             gift = "a skill scroll for research";
         }
-        camp.campOpen=false;
-        return v.name+" arrived with loot: "+gift+". "+v.need+". "+rescueRoom();
+        return v.name+" arrived with loot: "+gift+". "+questStatus();
     }
 
     private String rescueRoom(){
@@ -2180,13 +2197,16 @@ public class GameState {
         lootClaimed=true;encounterResolved=true;camp.campOpen=true;
         JSONObject completed=rescue;rescue=null;
         if(abandoned)return "Rescue abandoned. Back at camp without a reward.";
+        return rewardVisitor(completed)+" Back at the fire.";
+    }
+    private String rewardVisitor(JSONObject completed){
         String faction="faction_reputation:"+completed.optString("name");
         int reward=Math.max(0,Math.min(1000,completed.optInt("reward")+camp.variable(faction)));
         camp.setVariable(faction,camp.variable(faction)+1);
         gold+=reward;reputation++;camp.experience=Math.min(999,camp.experience+1);
         camp.setVariable("alliance_reputation",camp.variable("alliance_reputation")+1);
         signal("on_visitor_helped",1);
-        return completed.optString("name")+" is safe. +"+reward+" gold, reputation +1. Back at the fire.";
+        return completed.optString("name")+" is safe. +"+reward+" gold, reputation +1.";
     }
 
     String retire(String name){
@@ -2221,7 +2241,26 @@ public class GameState {
     }
 
     int researchCost(){return 80*(100-camp.researchDiscountPercent()-camp.variable("research_speed"))/100;}
-    boolean researchReady(){return camp.campOpen&&!finished&&!fighting()&&gold>=researchCost()&&camp.experience>=2;}
+    String project="";
+    int roomsLeft;
+    String researchStatus(){
+        return roomsLeft>0?"Research: "+effect(project).name+" · "+roomsLeft+"/10 rooms left"
+            :"Research: one project, 10 cleared rooms. Start at an open campfire.";
+    }
+
+    private void advanceResearch(){
+        if(roomsLeft==0||--roomsLeft>0)return;
+        Effect e=effect(project);
+        project="";
+        skills.add(e.id);
+        equipFreeSlot(e.id);
+        String root=e.kind.equals("attack")?"angriff":e.kind.equals("heal")?"brumo_heil":"verteidigen";
+        skillLevels.put(root,skillLevel(root)+1);
+        recordJournal("Research complete: "+e.name+" T"+e.tier+" · "+e.rules()
+            +" · "+effect(root).name+" improved. "+(equipped(e.id)?"Equipped by "+owner(e.id):"In reserve. Equip at camp."),Journal.LOOT);
+    }
+
+    boolean researchReady(){return roomsLeft==0&&camp.campOpen&&!finished&&!fighting()&&gold>=researchCost()&&camp.experience>=2;}
 
     String researchReply(String reply,String branch){
         try{
@@ -2238,14 +2277,88 @@ public class GameState {
         if(!java.util.Arrays.asList("attack","defense","heal").contains(branch))return "Unknown branch.";
         int cost=researchCost();
         if(gold<cost||camp.experience<2)return "Research costs "+cost+" gold and 2 camp XP.";
+        if(roomsLeft>0)return researchStatus();
+        JSONObject design=registry.plans.get("create_skill");
+        if(design!=null&&!branch.equals(design.optString("kind")))return "Choose the proposed research branch.";
         Effect e=generateEffect(false,branch);
         gold-=cost;
         camp.experience-=2;
-        skills.add(e.id);
-        String root=e.kind.equals("attack")?"angriff":e.kind.equals("heal")?"brumo_heil":"verteidigen";
-        skillLevels.put(root,skillLevel(root)+1);
-        return "Research learned "+e.name+" T"+e.tier+" · "+e.rules()+
-            " · "+effect(root).name+" improved. Spent "+cost+" gold and 2 XP.";
+        project=e.id;
+        roomsLeft=10;
+        return researchStatus()+". Spent "+cost+" gold and 2 XP.";
+    }
+
+    // Six shared slots. The hero supplies energy, each assigned member must be present and conscious.
+    static final String[] BRANCHES={"attack","defense","heal"};
+    final String[] slots=new String[6];
+    final String[] bearers=new String[6];
+
+    String branchOf(String id){
+        Effect e=effect(id);
+        if(e==null||e.kind.equals("action"))return "";
+        return e.kind.equals("buff")?"attack":e.kind;
+    }
+    List<String> members(){
+        List<String> names=new ArrayList<>(java.util.Arrays.asList("You","Brumo"));
+        for(String c:companions)if(companionActive(c))names.add(c.substring(0,c.indexOf('|')));
+        return names;
+    }
+    private int slotOf(String id){return java.util.Arrays.asList(slots).indexOf(id);}
+    boolean equipped(String id){return branchOf(id).isEmpty()||slotOf(id)>=0;}
+    String owner(String id){
+        int i=slotOf(id);
+        return i<0?"":bearers[i];
+    }
+    private boolean readyMember(String name){
+        if(name.equals("You"))return playerHp>0&&playerDown==0;
+        if(name.equals("Brumo"))return companionHp>0&&brumoDown==0;
+        for(String actor:companions)if(actor.startsWith(name+"|")&&companionActive(actor)){
+            String[] c=actor.split("\\|",-1);
+            return Integer.parseInt(c[2])>0&&Integer.parseInt(c[7])==0;
+        }
+        return false;
+    }
+    void equipFreeSlot(String id){
+        if(equipped(id)||!skills.contains(id))return;
+        List<String> team=members();
+        for(int i=0;i<6;i++)if(slots[i]==null&&BRANCHES[i/2].equals(branchOf(id))){
+            slots[i]=id;
+            String best=team.get(0);
+            List<String> assigned=java.util.Arrays.asList(bearers);
+            for(String member:team)
+                if(java.util.Collections.frequency(assigned,member)<java.util.Collections.frequency(assigned,best))best=member;
+            bearers[i]=best;
+            return;
+        }
+    }
+    String assignSkill(int index,String id,String name){
+        if(finished||fighting())return "Change skills between fights.";
+        if(index<0||index>=6||!skills.contains(id)||!BRANCHES[index/2].equals(branchOf(id))
+                ||!members().contains(name))return "Invalid skill assignment.";
+        int old=slotOf(id);
+        if(old>=0&&old!=index){slots[old]=slots[index];bearers[old]=bearers[index];}
+        slots[index]=id;bearers[index]=name;
+        return name+" equipped "+effect(id).name+".";
+    }
+    private void reassign(String member){
+        for(int i=0;i<6;i++)if(member.equals(bearers[i]))bearers[i]="You";
+    }
+    private JSONArray saveSlots() throws JSONException{
+        JSONArray a=new JSONArray();
+        for(int i=0;i<6;i++)a.put(new JSONObject().put("id",slots[i]).put("owner",bearers[i]));
+        return a;
+    }
+    private void loadSlots(JSONArray a){
+        if(a!=null)for(int i=0;i<6;i++){
+            JSONObject row=a.optJSONObject(i);
+            if(row==null)continue;
+            String id=row.optString("id"),name=row.optString("owner");
+            if(skills.contains(id)&&BRANCHES[i/2].equals(branchOf(id))&&slotOf(id)<0){
+                slots[i]=id;bearers[i]=members().contains(name)?name:"You";
+            }
+        }
+        // Old saves retain every skill. Give the most recent ones the open slots.
+        for(int i=skills.size()-1;i>=0;i--)equipFreeSlot(skills.get(i));
     }
 
     private void addGenerated(List<String[]> pool,String kind){
@@ -2284,7 +2397,7 @@ public class GameState {
     }
     public String campText() {
         StringBuilder sb = new StringBuilder();
-        sb.append("World: ").append(camp.variables).append("\nStyle: ").append(camp.stylePreset);
+        sb.append(researchStatus()).append("\n").append(questStatus()).append("\nWorld: ").append(camp.variables).append("\nStyle: ").append(camp.stylePreset);
         if (!camp.styleText.isEmpty()) sb.append(" — ").append(camp.styleText);
         sb.append("\nFocus: ").append(camp.focus)
           .append(" · Feasts: ").append(camp.feastCount)
@@ -2897,7 +3010,7 @@ public class GameState {
         if (!prefix.isEmpty() && !prefix.endsWith(" ")) prefix += " ";
         boolean extraTrader = "trader".equals(encounter) && currentScriptIndex == -1
             && roomsCompleted > 0 && roomsCompleted % 10 == 0;
-        if (!extraTrader) roomsCompleted++;
+        if (!extraTrader) {roomsCompleted++;advanceResearch();}
         if (!extraTrader && roomsCompleted % 10 == 0) {
             // Keep the old chapter before the next generated asset replaces it.
             rememberChapter();
@@ -3153,7 +3266,7 @@ public class GameState {
                 + " and lets you go. Reputation +1 (now " + reputation + "). "
                 + rollLoot("negotiate", false)
                 + resetManaAfterBattle("agreement")
-                + grow("negotiate", "agreement reached");
+                + grow("negotiate", "agreement reached")+finishHelp();
         }
         enemyAngry = true;
         return "Negotiation: you roll " + roll + " vs DC " + dc + ". " + enemyName
@@ -3298,7 +3411,7 @@ public class GameState {
             {"donnerfaust","13"},{"eislanze","11"},{"giftpfeil","11"},
             {"blutrausch","12"},{"flammenklinge","9"}};
         for (String[] o : offensive) {
-            if (!skills.contains(o[0]) || skillCooldown(o[0]) > 0) continue;
+            if(skillRejection(o[0])!=null||playerMana*3<effect(o[0]).cost)continue;
             if ("blutrausch".equals(o[0]) && playerHp < playerMaxHp / 3) continue;
             if ("flammenklinge".equals(o[0]) && flameBladeTurns > 0) continue;
             int score = Integer.parseInt(o[1]) + skillLevel(o[0]) * 2;
@@ -3546,7 +3659,8 @@ public class GameState {
             o.put("manifest", manifest.toJson());
             o.put("camp", camp.toJson());
             o.put("registry",registry.json());
-            o.put("rescue",rescue);
+            o.put("rescue",rescue).put("helpQuest",helpQuest);
+            o.put("project",project).put("researchRooms",roomsLeft).put("slots",saveSlots());
             o.put("lastFeast",lastFeast);o.put("lastDiscussion",lastDiscussion);
             o.put("growthThisDungeon", growthThisDungeon);
             o.put("lockedChest", lockedChest);
@@ -3714,9 +3828,14 @@ public class GameState {
             g.smartUses = Math.max(0, o.optInt("smartUses", 0));
             g.manifest = Manifest.State.fromJson(o.optJSONObject("manifest"));
             g.lastFeast=o.optInt("lastFeast",-1);g.lastDiscussion=o.optInt("lastDiscussion",-1);
-            g.rescue=o.optJSONObject("rescue");
+            g.rescue=o.optJSONObject("rescue");g.helpQuest=g.onRescue()?null:o.optJSONObject("helpQuest");
             g.registry=Registry.read(o.optJSONObject("registry"));
             g.skills.removeIf(id -> !g.registry.usable(id));
+            g.project=o.optString("project","");
+            g.roomsLeft=o.optInt("researchRooms",0);
+            if(g.roomsLeft<0||g.roomsLeft>10||g.roomsLeft>0&&(!g.registry.usable(g.project)
+                ||!g.project.startsWith("gen_")||g.skills.contains(g.project)))throw new JSONException("Invalid research");
+            g.loadSlots(o.optJSONArray("slots"));
             g.camp = CampWorld.fromJson(o.optJSONObject("camp"));
             for(CampWorld.Person person:g.camp.roster)g.registry.talent(person,g.turn);
             g.growthThisDungeon = Math.max(0, o.optInt("growthThisDungeon", 0));

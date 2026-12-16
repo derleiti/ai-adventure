@@ -8,7 +8,7 @@ public class BurnTest {
             GameState g=new GameState(i);
             g.enemyHp=g.enemyMaxHp=100;g.enemyName="Goblin";
             Effect e=g.registry.forge("Scorching Ember","A searing flash","attack","fire","research",0,1,"angriff");
-            g.skills.add(e.id);
+            {g.skills.add(e.id); g.equipFreeSlot(e.id);}
             String msg=g.useSkill(e.id);
             if(!msg.contains("burning")){check(g.burnTurns==0,"miss");continue;}
             hit=true;

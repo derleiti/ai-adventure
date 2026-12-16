@@ -6,7 +6,7 @@ public class EffectTest {
         check(Effect.seeds.size()==19,"seed count");
         for(String id:GameState.SKILL_IDS){
             GameState g=new GameState(17L);
-            if(!g.skills.contains(id))g.skills.add(id);
+            if(!g.skills.contains(id)){g.skills.add(id); g.equipFreeSlot(id);}
             Effect e=g.effect(id);
             check(e.cost==GameState.SKILL_MANA[GameState.skillIndex(id)],id);
             if(!e.kind.equals("action")){

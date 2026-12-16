@@ -28,7 +28,7 @@ public class EnergyBarsTest {
         check(r.enemyMana >= 3, "enemy energy regen");
         // Partial mana: weaker cast, not a hard rejection.
         GameState p = new GameState(17L);
-        if (!p.skills.contains("feuerball")) p.skills.add("feuerball");
+        if (!p.skills.contains("feuerball")) {p.skills.add("feuerball"); p.equipFreeSlot("feuerball");}
         p.playerMana = 2; // fireball costs 4
         check(p.skillRejection("feuerball") == null, "partial allowed");
         String msg = p.useSkill("feuerball");
@@ -36,7 +36,7 @@ public class EnergyBarsTest {
         check(p.playerMana <= 3, "partial spends energy");
         // Almost no energy: fizzle into desperate strike.
         GameState f = new GameState(19L);
-        if (!f.skills.contains("baerensegen")) f.skills.add("baerensegen");
+        if (!f.skills.contains("baerensegen")) {f.skills.add("baerensegen"); f.equipFreeSlot("baerensegen");}
         f.playerMana = 1; // costs 5
         String fmsg = f.useSkill("baerensegen");
         check(fmsg.contains("fizzles"), "fizzle: " + fmsg);
