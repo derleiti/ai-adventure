@@ -264,20 +264,20 @@ public class MainActivity extends Activity {
         activeDialogue = req;
         llm.chatAsync(req.role, stateSummary(), req.message, new LlmProvider.Callback() {
             @Override public void onReply(String r, String reply) {
-                runOnUiThread(() -> completeDialogue(req, sanitizeDialogue(reply), false));
+                runOnUiThread(() -> completeDialogue(req, sanitizeDialogue(reply), null));
             }
             @Override public void onError(String r, String error) {
-                runOnUiThread(() -> completeDialogue(req, req.fallback, true));
+                runOnUiThread(() -> completeDialogue(req, req.fallback, error));
             }
         });
     }
 
-    private void completeDialogue(DialogueRequest req, String line, boolean offline) {
+    private void completeDialogue(DialogueRequest req, String line, String error) {
         if (activeDialogue != req) return;
         activeDialogue = null;
         if (!isFinishing() && !isDestroyed() && req.current()) {
             append(req.speaker + ": " + (line.isEmpty() ? req.fallback : line)
-                + (offline ? " (Offline dialogue)" : ""), Journal.DIALOGUE);
+                + (error != null ? " (Offline dialogue · " + error + ")" : ""), Journal.DIALOGUE);
             afterTurn();
         }
         drainDialogue();
@@ -1865,47 +1865,28 @@ public class MainActivity extends Activity {
             prefs.getString("gm_model",LlmProvider.GAMEMASTER_MODEL));
     }
 
-    // The curated list is the only inference list now. If an update leaves a
-    // stored model outside it, move once to a verified dialogue model instead
-    // of letting every request fail with model_not_curated.
+    // Resolve both roles on startup. A temporary outage must not overwrite saved preferences.
     private void syncCuratedModelOnStartup() {
-        if (llm == null || !llm.endpoint.contains("api.ailinux.me")
-                || !llm.endpoint.contains("/client/chat")) return;
-        final String current = llm.model;
+        final LlmProvider current = llm;
+        if (current == null || !current.isConfigured()) return;
         new Thread(() -> {
             try {
                 java.util.List<CuratedCatalog.Entry> entries = CuratedCatalog.fetch();
-                for (CuratedCatalog.Entry entry : entries)
-                    if (entry.id.equals(current)) return;
-                String replacement = null;
-                for (String preferred : new String[]{
-                        "mistral/ministral-3b-latest",
-                        "mistral/mistral-small-latest"}) {
-                    for (CuratedCatalog.Entry entry : entries)
-                        if (entry.id.equals(preferred)) replacement = preferred;
-                    if (replacement != null) break;
-                }
-                if (replacement == null) {
-                    java.util.List<CuratedCatalog.Entry> choices =
-                        CuratedCatalog.select(entries, "Dialog", true);
-                    if (!choices.isEmpty()) replacement = choices.get(0).id;
-                }
-                if (replacement == null || replacement.equals(current)) return;
-                final String chosen = replacement;
+                String dialog = current.candidates(entries, "Dialog").get(0);
+                String gm = current.candidates(entries, "Gamemaster").get(0);
+                if (dialog.equals(current.model) && gm.equals(current.gamemaster)) return;
                 runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    if (llm == null || !current.equals(llm.model)) return;
-                    getSharedPreferences("ai-adventure", MODE_PRIVATE).edit()
-                        .putString("llm_endpoint", LlmProvider.DEFAULT_ENDPOINT)
-                        .putString("llm_model", chosen)
-                        .apply();
-                    loadLlmConfig();
-                    append("Brumo: Curated model list synced. " + current
-                        + " is not verified right now, so I switched to " + chosen + ".");
+                    if (isFinishing() || isDestroyed() || llm != current) return;
+                    llm = new LlmProvider(dialog,gm);
+                    append("TriForce · " + entries.size() + " verified free models. Dialogue: "
+                        + dialog + ". Gamemaster: " + gm + ".");
                     checkpoint();
                 });
-            } catch (Exception ignored) {
-                // Offline start: keep the stored model and the offline fallback.
+            } catch (Exception failure) {
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed() && llm == current)
+                        append("Model sync: " + LlmProvider.safeError(failure) + ". Preferences kept.");
+                });
             }
         }).start();
     }
@@ -1956,12 +1937,35 @@ public class MainActivity extends Activity {
                     runOnUiThread(() -> {
                         if (isFinishing() || isDestroyed()) return;
                         v.setEnabled(true);
-                        catalogStatus.setText("Curated catalog unavailable ("+e.getMessage()+"). Retry; current model unchanged.");
+                        catalogStatus.setText("Curated catalog unavailable ("+LlmProvider.safeError(e)+"). Retry; current model unchanged.");
                     });
                 }
             }).start();
         });
         form.addView(catalogButton);
+        form.addView(smallButton("Test dialogue model", v -> {
+            final String id = model.getText().toString().trim();
+            v.setEnabled(false);
+            catalogStatus.setText("Testing " + id + "…");
+            new Thread(() -> {
+                String result;
+                try {
+                    LlmProvider probe = new LlmProvider(id,id);
+                    java.util.List<CuratedCatalog.Entry> matches = CuratedCatalog.fetch();
+                    matches.removeIf(entry -> !entry.id.equals(id));
+                    probe.request(matches,"Brumo","Campfire","Greet the party in one short sentence.");
+                    result = "Reply received from " + id;
+                } catch (Exception failure) {
+                    result = id + " · " + LlmProvider.safeError(failure);
+                }
+                final String message = result;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    v.setEnabled(true);
+                    catalogStatus.setText(message);
+                });
+            }).start();
+        }));
         android.widget.SeekBar music = volumeField(form, "Music volume", audio.musicVolume);
         android.widget.SeekBar effects = volumeField(form, "Sound effects", audio.effectsVolume);
         form.addView(smallButton("Online rankings", v -> leaderboard.settings()));
@@ -1973,7 +1977,7 @@ public class MainActivity extends Activity {
         settingsScroll.addView(form);
         new AlertDialog.Builder(this)
             .setTitle("Game settings")
-            .setMessage("Current: " + llm.statusText()
+            .setMessage(llm.statusText()
                 + "\nDefault: TriForce verified free models via AI Adventure app key, no login.")
             .setView(settingsScroll)
             .setPositiveButton("Save", (d, w) -> {
@@ -1988,7 +1992,7 @@ public class MainActivity extends Activity {
                     .apply();
                 loadLlmConfig();
                 append(llm.isConfigured()
-                    ? "Brumo: LLM connected. Now I can really talk, friend!"
+                    ? "AI preferences saved. The next request will check availability."
                     : "Brumo: No LLM configured yet.");
                 afterTurn();
             })

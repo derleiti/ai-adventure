@@ -1,6 +1,8 @@
 package me.ailinux.adventure;
 
-import org.json.JSONArray;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.*;
 import org.json.JSONObject;
 
 import java.io.OutputStream;
@@ -25,6 +27,8 @@ public class LlmProvider {
     public final String endpoint;
     public final String model;
     final String gamemaster;
+    private volatile String lastResult = "No inference yet";
+    private final Map<String,Long> cooldowns = new java.util.concurrent.ConcurrentHashMap<>();
     LlmProvider(String dialogue,String gm) {
         endpoint=DEFAULT_ENDPOINT;
         model=dialogue;
@@ -50,7 +54,7 @@ public class LlmProvider {
     }
 
     public String statusText() {
-        if (isConfigured()) return "LLM: " + model + " @ " + endpoint;
+        if (isConfigured()) return "Dialogue: " + model + "\nGamemaster: " + gamemaster + "\nLast inference: " + lastResult;
         return "Offline · TriForce app access unavailable";
     }
 
@@ -121,27 +125,69 @@ public class LlmProvider {
                 String reply = chat(role, stateSummary, userText);
                 cb.onReply(role, reply);
             } catch (Exception e) {
-                cb.onError(role, String.valueOf(e.getMessage()));
+                cb.onError(role, safeError(e));
             }
         }).start();
     }
 
     public String chat(String role, String stateSummary, String userText)
             throws Exception {
-        if(!isConfigured())throw new java.io.IOException("App key unavailable");
-        java.util.List<CuratedCatalog.Entry> entries = CuratedCatalog.fetch();
-        Exception last = null;
-        for (String id : candidates(entries, role)) {
+        return chat(role,stateSummary,userText,false);
+    }
+
+    private String chat(String role,String stateSummary,String userText,boolean dungeon) throws Exception {
+        try {
+            if(!isConfigured())throw new Failure("App access unavailable",false);
+            return request(CuratedCatalog.fetch(),role,stateSummary,userText,dungeon);
+        } catch(Exception failure) {
+            lastResult=safeError(failure);
+            throw failure;
+        }
+    }
+
+    static final class Failure extends IOException {
+        final boolean retry;
+        Failure(String reason, boolean retry) { super(reason); this.retry=retry; }
+    }
+
+    static String safeError(Exception e) {
+        if(e instanceof Failure)return e.getMessage();
+        if(e instanceof java.net.SocketTimeoutException)return "Connection timeout";
+        if(e instanceof java.net.UnknownHostException)return "Network unavailable";
+        if(e.getMessage()!=null && e.getMessage().matches("HTTP [0-9]{3}"))return e.getMessage();
+        if("Empty curated catalog".equals(e.getMessage()))return "No verified free chat models";
+        if(e instanceof org.json.JSONException)return "Invalid TriForce response";
+        return "TriForce unavailable";
+    }
+
+    String request(List<CuratedCatalog.Entry> entries,String role,String state,String text) throws Exception {
+        return request(entries,role,state,text,false);
+    }
+
+    String request(List<CuratedCatalog.Entry> entries,String role,String state,String text,boolean dungeon) throws Exception {
+        Exception last=null;
+        long deadline=System.nanoTime()+("Gamemaster".equals(role)?110L:55L)*1_000_000_000L;
+        for(String id:candidates(entries,role)) {
+            long left=(deadline-System.nanoTime())/1_000_000L;
+            if(left<1000)break;
+            boolean reasoning=false;
+            for(CuratedCatalog.Entry entry:entries)if(entry.id.equals(id))reasoning=entry.reasoning;
             try {
-                return new LlmProvider(id, gamemaster).chatTriforce(role, stateSummary, userText);
-            } catch (Exception failure) {
-                last = failure;
-                // Do not retry an app-wide auth or rate-limit failure.
-                if ("HTTP 401".equals(failure.getMessage()) || "HTTP 429".equals(failure.getMessage())) break;
+                String reply=chatTriforce(id,role,state,text,reasoning,(int)left);
+                if (dungeon)
+                    reply = dungeonJson(reply);
+                cooldowns.remove(id);
+                lastResult=role+" via "+id;
+                return reply;
+            } catch(IOException failure) {
+                last=failure;
+                if(failure instanceof Failure && !((Failure)failure).retry)break;
+                if(failure instanceof java.net.UnknownHostException || failure instanceof javax.net.ssl.SSLException)break;
+                cooldowns.put(id,System.nanoTime()+60_000_000_000L);
             }
         }
-        if (last != null) throw last;
-        throw new java.io.IOException("No verified free chat model available");
+        if(last!=null)throw last;
+        throw new Failure("No verified free chat model ready",false);
     }
 
     java.util.List<String> candidates(java.util.List<CuratedCatalog.Entry> entries, String role) {
@@ -158,48 +204,114 @@ public class LlmProvider {
         for (CuratedCatalog.Entry e : CuratedCatalog.select(entries, gm ? role : "Dialog", true))
             choices.add(e.id);
         java.util.List<String> ids = new java.util.ArrayList<>(choices);
-        return ids.subList(0, Math.min(2, ids.size()));
+        long now=System.nanoTime();
+        ids.removeIf(id -> cooldowns.getOrDefault(id,now)>now);
+        return ids.subList(0, Math.min(3, ids.size()));
     }
 
     /** TriForce client chat: system prompt per NPC, key stays server-side. */
-    private String chatTriforce(String role, String stateSummary,
-                                String userText) throws Exception {
-        JSONObject body = new JSONObject();
-        body.put("model", model);
-        body.put("system_prompt",
-            persona(role) + "\nCurrent game state: " + stateSummary);
-        body.put("message", userText);
-        body.put("max_tokens", role.contains("Gamemaster") ? 2500 : 180);
-        body.put("temperature", 0.8);
-        return post(body);
+    static String dungeonJson(String text) throws Failure {
+        int start=text.indexOf('{'), end=text.lastIndexOf('}');
+        if(start>=0 && end>start)try {
+            JSONObject data=new JSONObject(text.substring(start,end+1));
+            org.json.JSONArray rooms=data.optJSONArray("rooms");
+            if(rooms!=null && rooms.length()==10) {
+                for(int i=0;i<10;i++) {
+                    JSONObject room=rooms.optJSONObject(i);
+                    if(room==null || room.optString("title","").trim().isEmpty())
+                        throw new Failure("Incomplete dungeon",true);
+                }
+                return data.toString();
+            }
+        } catch(org.json.JSONException ignored) { }
+        throw new Failure("Invalid dungeon JSON",true);
     }
 
-    private String post(JSONObject body) throws Exception {
-        HttpURLConnection conn =
-            (HttpURLConnection) new URL(DEFAULT_ENDPOINT).openConnection();
-        conn.setInstanceFollowRedirects(false);
-        conn.setRequestMethod("POST");
-        conn.setConnectTimeout(10000);
-        conn.setReadTimeout(60000);
-        conn.setDoOutput(true);
-        conn.setRequestProperty("Content-Type", "application/json");
-        conn.setRequestProperty("User-Agent", "AIAdventure Android");
-        conn.setRequestProperty("X-AILinux-App-Key", CuratedCatalog.appKey());
-        try (OutputStream os = conn.getOutputStream()) {
-            os.write(body.toString().getBytes(StandardCharsets.UTF_8));
-        }
-        try {
-            int code = conn.getResponseCode();
-            if (code != 200) throw new java.io.IOException("HTTP " + code);
-            try (java.io.InputStream in = conn.getInputStream()) {
-                JSONObject json = new JSONObject(SaveTransfer.read(in));
-                String content = json.optString("response","").trim();
-                if (content.isEmpty()) throw new java.io.IOException("Empty model reply");
-                return content;
+    static int outputBudget(String role,boolean reasoning) {
+        if("Gamemaster".equals(role))return reasoning?4096:2500;
+        return reasoning?1024:180;
+    }
+
+    private String chatTriforce(String id,String role,String state,String text,
+                                boolean reasoning,int timeout) throws Exception {
+        JSONObject body=new JSONObject();
+        body.put("model",id);
+        body.put("system_prompt",persona(role)+"\nCurrent game state: "+state);
+        body.put("message",text);
+        body.put("max_tokens",outputBudget(role,reasoning));
+        body.put("temperature",0.8);
+        return post(body,timeout);
+    }
+
+    // The keepalive transport can return an HTTP 200 envelope with an inner error.
+    static String decode(int status,String raw,String id) throws Failure {
+        JSONObject json;
+        try { json=new JSONObject(raw); }
+        catch(org.json.JSONException bad) { json=new JSONObject(); }
+        JSONObject error=json.optJSONObject("error");
+        if(status==200 && json.has("error") && !json.isNull("error"))
+            status=error==null?502:error.optInt("status",502);
+        if(status!=200 || error!=null) {
+            JSONObject envelope=error==null?json:error;
+            JSONObject detail=envelope.optJSONObject("detail");
+            String reason=detail==null?"":detail.optString("error");
+            if(status==401)throw new Failure("App authentication failed",false);
+            if(reason.startsWith("app_"))throw new Failure(
+                "app_daily_budget_exhausted".equals(reason)?"Daily app budget reached":"App limit reached",false);
+            if(status==429) {
+                boolean provider=detail!=null && detail.has("provider")
+                    || envelope.optString("detail","").matches("[a-z0-9_]+ API 429:.*");
+                throw new Failure(provider?"Provider rate limit":"Rate limit reached",provider);
             }
-        } finally {
-            conn.disconnect();
+            if("empty_provider_response".equals(reason)) {
+                JSONObject diag=detail.optJSONObject("provider_diagnostics");
+                throw new Failure(diag!=null && "length".equals(diag.optString("finish_reason"))
+                    ?"Output token limit":"Empty model reply",true);
+            }
+            throw new Failure("TriForce HTTP "+status,status>=500 || status==408 || status==404
+                || "model_not_curated".equals(reason));
         }
+        if(json.length()==0)throw new Failure("Invalid TriForce response",true);
+        if(!"app".equals(json.optString("tier")) || !id.equals(json.optString("model"))
+            || json.optBoolean("fallback_used",false))throw new Failure("Unexpected model route",false);
+        if("length".equals(json.optString("finish_reason")))throw new Failure("Output token limit",true);
+        Object value=json.opt("response");
+        if(!(value instanceof String)||((String)value).trim().isEmpty())throw new Failure("Empty model reply",true);
+        return ((String)value).trim();
+    }
+
+    String post(JSONObject body,int timeout) throws Exception {
+        long deadline=System.nanoTime()+timeout*1_000_000L;
+        HttpURLConnection conn=(HttpURLConnection)new URL(DEFAULT_ENDPOINT).openConnection();
+        try {
+            conn.setInstanceFollowRedirects(false);
+            conn.setRequestMethod("POST");
+            conn.setConnectTimeout(Math.min(timeout,10000));
+            conn.setReadTimeout(timeout);
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type","application/json");
+            conn.setRequestProperty("User-Agent","AIAdventure Android");
+            conn.setRequestProperty("X-AICoder-Keepalive","json");
+            conn.setRequestProperty("X-AILinux-App-Key",CuratedCatalog.appKey());
+            try(OutputStream os=conn.getOutputStream()){
+                os.write(body.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            int code=conn.getResponseCode();
+            try(InputStream in=code>=400?conn.getErrorStream():conn.getInputStream()){
+                java.io.ByteArrayOutputStream data=new java.io.ByteArrayOutputStream();
+                byte[] chunk=new byte[4096];
+                while(in!=null) {
+                    long left=(deadline-System.nanoTime())/1_000_000L;
+                    if(left<=0)throw new java.net.SocketTimeoutException();
+                    conn.setReadTimeout((int)left);
+                    int n=in.read(chunk);
+                    if(n<0)break;
+                    if(data.size()+n>1024*1024)throw new Failure("Oversized model response",true);
+                    data.write(chunk,0,n);
+                }
+                return decode(code,data.toString("UTF-8"),body.getString("model"));
+            }
+        } finally {conn.disconnect();}
     }
 
     /**
@@ -208,70 +320,30 @@ public class LlmProvider {
      * enemies, quests, intrigues and secrets. The player waits once,
      * then button-mashes through a fresh story. Stats and loot stay in
      * the state machine; the LLM owns names, lines and fate. One call
-     * per dungeon with at most one verified fallback. The caller uses
-     * the local generator if neither returns a usable response.
+     * per dungeon with at most two verified fallbacks. The caller uses
+     * the local generator if none returns a usable response.
      */
     public void generateDungeonAsync(String stateSummary, Callback cb) {
         new Thread(() -> {
 
-            String prompt =
-                "You are the gamemaster of an endless hardcore text "
-                + "button-mashing survival RPG. Generate ONE complete "
-                + "10-room dungeon in English. Answer ONLY JSON, no "
-                + "numbers in dialogue, exactly this schema: "
-                + "{\"title\":\"dungeon title\",\"area\":\"area\","
-                + "\"boss\":\"named boss\",\"quest\":\"legendary quest\","
-                + "\"party_quest\":\"party fate quest\","
-                + "\"intrigue\":\"secret intrigue\","
-                + "\"palette\":\"crypt|ember|frost|swamp|void|honey\","
-                + "\"image_prompt\":\"scene image prompt\","
-                + "\"skill_scroll\":\"exactly one of: Whirlwind, Fireball, "
-                + "Ice Lance, Shadow Step, Blood Rage, Thunder Fist, "
-                + "Poison Arrow, Honey Rain, Shield Wall, Stone Skin, "
-                + "Flame Blade, Bear Blessing\","
-                + "\"rooms\":[{\"title\":\"room title\","
-                + "\"type\":\"combat|elite|boss|trader|shrine|wanderer|"
-                + "crossroads|event|rest\","
-                + "\"speaker\":\"speaker name\","
-                + "\"line\":\"spoken dialogue line\","
-                + "\"enemy\":{\"archetype\":\"goblin|skeleton|spider|"
-                + "cultist|orc|golem|beast|wraith\","
-                + "\"name\":\"enemy name\",\"taunt\":\"enemy taunt\"},"
-                + "\"secret\":{\"hint\":\"visible hint\","
-                + "\"trigger\":\"search|negotiate|kill|pray|pay\","
-                + "\"reward\":\"chest|scroll|potion|gold|reputation|none\"},"
-                + "\"loot_theme\":\"one word\","
-                + "\"image_prompt\":\"room image prompt\"}],"
-                + "\"manifest\":{\"manifest_version\":1,"
-                + "\"timers\":[{\"label\":\"rival approaches\",\"rooms\":3,\"hook\":\"wanderer\"}],"
-                + "\"encounter_hooks\":[{\"type\":\"wanderer\",\"in_rooms\":2,\"person\":\"name\",\"goal\":\"shared goal\"}],"
-                + "\"world_flags\":[\"rival_near\"],"
-                + "\"loot_bias\":\"lockpick\",\"trader_bias\":\"armor\","
-                + "\"element_bias\":\"fire\"}} "
-                + Manifest.guideline() + " "
-                + "Optional top-level tool_calls array: Game-MCP proposals "
-                + "with allowlisted tools create_stranger, create_ally "
-                + "(role Cook|Smith|Scout|Healer|Merchant|Scholar|Driver), "
-                + "set_world_variable, schedule_trigger "
-                + "(type stranger|camp_visitor|ambush|trader|shrine|help_quest), "
-                + "set_focus, camp_event, grant_experience. Propose create_skill/create_scroll (kind attack|defense|heal, element fire|ice|thunder|poison), define_stat (effect damage_pct|defense_pct|heal_pct), create_set or create_item. Supply name and description in plain words, no numbers. These are designs, never promise a reward. The engine "
-                + "validates caps, saves the run and enforces triggers. "
-                + "Design strangers, alliances and camp visitors who heard "
-                + "of the party and ask for help, matching the world style. "
-                + "Exactly 10 rooms. Room 5 is elite, room 10 is the boss "
-                + "room. At least 5 combat rooms, at most one trader, one "
-                + "shrine, one wanderer. Enemies want the party dead. "
-                + "Companions have fates: revenge, murder, honor, caste. "
-                + "A fresh dungeon in the SAME unfolding campaign. Build on a recorded "
-                + "quest, promise, character, rivalry or clue rather than resetting their history. "
-                + "Don't assume victory, death, allegiance or fulfilled goals not established in the state. "
-                + "Connect the room dialogue and boss to the same quest arc. Match mood to party "
-                + "strength: a weak party gets no elite squad. "
-                + "Use the supplied game state and narrative context.";
+            String prompt = "Write a compact English dungeon in this campaign. JSON only. "
+                + "Return title, area, boss, quest, party_quest, intrigue, palette, skill_scroll, rooms. "
+                + "Use a named boss, one unresolved promise, and a short quest. No invented outcomes. "
+                + "Choose palette crypt, ember, frost, swamp, void or honey. "
+                + "Choose a scroll from Fireball, Ice Lance, Whirlwind, Shield Wall or Honey Rain. "
+                + "rooms is an array of exactly ten objects, each with title, speaker and line. "
+                + "Use a unique title and one line of at most eight words. No numbers in speech. "
+                + "Room five is elite and the last is the boss. The engine fills mechanics. "
+                + "Optionally include enemy {name,taunt} in the boss room. "
+                + "Optional tool_calls array with one proposal for create_stranger, create_ally, "
+                + "set_focus, camp_event, set_world_variable, schedule_trigger, grant_experience, "
+                + "create_skill, create_scroll, define_stat, create_set or create_item. "
+                + "Use the group's style and history. Keep the whole reply under five hundred words. "
+                + Manifest.guideline();
             try {
-                cb.onReply("Gamemaster", chat("Gamemaster", stateSummary, prompt));
+                cb.onReply("Gamemaster", chat("Gamemaster", stateSummary, prompt,true));
             } catch (Exception failure) {
-                cb.onError("Gamemaster", String.valueOf(failure.getMessage()));
+                cb.onError("Gamemaster", safeError(failure));
             }
         }).start();
     }
