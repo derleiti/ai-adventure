@@ -781,6 +781,14 @@ public class MainActivity extends Activity {
             }));
     }
 
+    private Button campButton(String label, boolean enabled, View.OnClickListener listener){
+        Button b=actionButton(label,enabled,listener);
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);
+        params.setMargins(0,dp(4),0,dp(4));
+        b.setLayoutParams(params);
+        return b;
+    }
+
     private void showCamp() {
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
@@ -793,19 +801,19 @@ public class MainActivity extends Activity {
             .setTitle("🔥 Rolling Camp & Alliances").setView(scroll)
             .setPositiveButton("Close", null).create();
         Runnable refresh = () -> { view.setText(game.campText()); afterTurn(); };
-        form.addView(actionButton("🍖 Feast together", game.camp.campOpen,
+        form.addView(campButton("🍖 Feast together", game.camp.campOpen,
             v -> { append(game.campFeast(), Journal.STORY);
                    if (audio != null) audio.play("embers"); refresh.run(); }));
         for (int i = 0; i < game.camp.visitors.size(); i++) {
             final int idx = i;
             CampWorld.Visitor vis = game.camp.visitors.get(i);
-            form.addView(actionButton("🤝 Help " + vis.name + " ("
+            form.addView(campButton("🤝 Help " + vis.name + " ("
                 + vis.rewardGold + " gold)", true,
                 v -> { append(game.helpVisitor(idx), Journal.STORY);
                        if (audio != null) audio.play("coins"); refresh.run(); dialog.dismiss(); }));
         }
         for(CampWorld.Person person:game.camp.roster){
-            form.addView(actionButton("Retire "+person.name,game.camp.campOpen&&!game.fighting(),
+            form.addView(campButton("Retire "+person.name,game.camp.campOpen&&!game.fighting(),
                 v->new AlertDialog.Builder(this).setTitle("Say farewell to "+person.name+"?")
                 .setMessage(person.fate).setPositiveButton("Retire",(d,i)->{
                     append(game.retire(person.name),Journal.STORY);refresh.run();dialog.dismiss();
@@ -814,16 +822,16 @@ public class MainActivity extends Activity {
         org.json.JSONObject plan=game.registry.plans.get("create_skill");
         for(String branch:new String[]{"attack","defense","heal"}){
             if(plan!=null&&!branch.equals(plan.optString("kind")))continue;
-            form.addView(actionButton("Research "+(plan==null?branch:plan.optString("name"))+" · 2 XP + "+game.researchCost()+" gold",true,
+            form.addView(campButton("Research "+(plan==null?branch:plan.optString("name"))+" · 2 XP + "+game.researchCost()+" gold",true,
                 v->{dialog.dismiss();research(branch);}));
         }
-        form.addView(actionButton("🧑 Hire ally (60 gold) ▾", true, v ->
+        form.addView(campButton("🧑 Hire ally (60 gold) ▾", true, v ->
             new AlertDialog.Builder(this).setTitle("Ally role (non-combat)")
                 .setItems(CampWorld.ALLY_ROLES, (d, i) -> {
                     append(game.hireAlly(CampWorld.ALLY_ROLES[i]), Journal.STORY);
                     refresh.run();
                 }).setNegativeButton("Cancel", null).show()));
-        form.addView(actionButton("🌳 Campfire skill tree (2 XP) ▾", true, v ->
+        form.addView(campButton("🌳 Campfire skill tree (2 XP) ▾", true, v ->
             new AlertDialog.Builder(this)
                 .setTitle("Skill tree — XP " + game.camp.experience)
                 .setItems(CampWorld.SKILL_NODES, (d, i) -> {
@@ -834,7 +842,7 @@ public class MainActivity extends Activity {
                         Journal.STORY);
                     refresh.run();
                 }).setNegativeButton("Cancel", null).show()));
-        form.addView(actionButton("🎯 Focus: " + game.camp.focus + " ▾", true, v ->
+        form.addView(campButton("🎯 Focus: " + game.camp.focus + " ▾", true, v ->
             new AlertDialog.Builder(this).setTitle("Prompt focus")
                 .setItems(CampWorld.FOCUS, (d, i) -> {
                     game.camp.setFocus(CampWorld.FOCUS[i]);
@@ -844,12 +852,13 @@ public class MainActivity extends Activity {
         for (String c : game.companions) {
             String name = c.split("\\|", -1)[0];
             boolean active = GameState.companionActive(c);
-            form.addView(actionButton((active ? "🏕 Bench " : "⚔ Activate ")
+            form.addView(campButton((active ? "🏕 Bench " : "⚔ Activate ")
                 + name, true, v -> {
                     append(game.toggleCompanion(name), Journal.STORY);
                     refresh.run();
                 }));
         }
+        form.addView(campButton("Talk around the fire",true,v->{dialog.dismiss();groupDialogue();}));
         dialog.show();
     }
 
