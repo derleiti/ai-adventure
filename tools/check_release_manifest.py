@@ -5,8 +5,19 @@ import sys
 from pathlib import Path
 badging = Path(sys.argv[1]).read_text()
 m = re.search(r"^package: name='([^']+)' versionCode='([^']+)' versionName='([^']+)'", badging, re.M)
-assert m and m.groups() == ('me.ailinux.adventure', '45', '0.8.1'), "Unexpected package/version"
+assert m and m.groups() == ('me.ailinux.adventure', '48', '0.9.2'), "Unexpected package/version"
 assert not re.search(r'^application-debuggable', badging, re.M), "Debuggable release"
 permissions = set(re.findall(r"^uses-permission(?:-sdk-\d+)?: name='([^']+)'", badging, re.M))
-assert permissions == {'android.permission.INTERNET', 'android.permission.REQUEST_INSTALL_PACKAGES'}, "Unexpected permissions: " + repr(permissions)
-print("Manifest PASS: package, version 0.8.1/45, non-debuggable, exact permission allowlist")
+expected = {
+    'android.permission.INTERNET',
+    'android.permission.REQUEST_INSTALL_PACKAGES',
+    'android.permission.POST_NOTIFICATIONS',
+    # AndroidX WorkManager scheduling and reboot recovery
+    'android.permission.ACCESS_NETWORK_STATE',
+    'android.permission.WAKE_LOCK',
+    'android.permission.RECEIVE_BOOT_COMPLETED',
+    # AndroidX Core signature permission scoped to this app
+    'me.ailinux.adventure.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION',
+}
+assert permissions == expected, "Unexpected permissions: " + repr(permissions)
+print("Manifest PASS: package, version 0.9.2/48, non-debuggable, exact permission allowlist")

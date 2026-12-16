@@ -6,9 +6,9 @@ public class SmartButtonsTest {
     }
     public static void main(String[] args) {
         GameState g = new GameState(11L);
-        if (!g.skills.contains("feuerball")) g.skills.add("feuerball");
-        if (!g.skills.contains("schildwall")) g.skills.add("schildwall");
-        if (!g.skills.contains("honigregen")) g.skills.add("honigregen");
+        if (!g.skills.contains("feuerball")) {g.skills.add("feuerball"); g.equipFreeSlot("feuerball");}
+        if (!g.skills.contains("schildwall")) {g.skills.add("schildwall"); g.equipFreeSlot("schildwall");}
+        if (!g.skills.contains("honigregen")) {g.skills.add("honigregen"); g.equipFreeSlot("honigregen");}
         g.playerMaxHp = 100; g.playerHp = 20;
         g.companionHp = g.companionMaxHp;
         g.playerMaxMana = 60; g.playerMana = 60;
@@ -33,6 +33,7 @@ public class SmartButtonsTest {
         check(g.camp.experience >= 1, "skill research progress");
         GameState r = GameState.fromJson(g.toJson());
         check(r != null && r.smartUses == g.smartUses, "smartUses saved");
+        g.enemyHp=0;g.extraEnemies.clear();g.lootClaimed=true;
         g.camp.openCamp("Test Arch-Enemy", 5);
         int invBefore = g.inventory.size();
         String help = g.helpVisitor(0);
