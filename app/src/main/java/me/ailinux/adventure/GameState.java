@@ -856,6 +856,8 @@ public class GameState {
         }
     }
 
+    Effect effect(String id) { return Effect.seeds.get(id); }
+
     public int skillLevel(String id) {
         Integer lvl = skillLevels.get(id);
         return lvl == null ? 1 : lvl;
@@ -938,10 +940,10 @@ public class GameState {
             if (flameBladeTurns > 0) dmg += 4;
             // Special attacks are upgraded by living group members.
             int idx = skillIndex(id);
-            if (idx >= 0 && SKILL_MANA[idx] > 0)
+            if (effect(id).cost > 0)
                 dmg += Mechanics.synergyBonus(livingCompanions());
             // Enemies resist their own element.
-            String element = Mechanics.skillElement(id);
+            String element = effect(id).element;
             if (!element.isEmpty()
                     && element.equals(Mechanics.enemyElement(enemyName)))
                 dmg = Mechanics.applyResistance(dmg, 30);
@@ -989,8 +991,8 @@ public class GameState {
 
     /** Null means the action is legal. No mutation or RNG. */
     public String skillRejection(String id) {
-        int idx = skillIndex(id);
-        if (idx < 0 || !skills.contains(id)) return "Skill not learned.";
+        Effect e = effect(id);
+        if (e == null || !skills.contains(id)) return "Skill not learned.";
         if (finished) return "The adventure is over.";
         if (playerHp <= 0 || playerDown > 0) return "You are down. Let the party fight.";
         if (skillCooldown(id) > 0) return "Skill is on cooldown.";
@@ -1021,19 +1023,19 @@ public class GameState {
     }
 
     public String useSkill(String id) {
-        int idx = skillIndex(id);
+        Effect e = effect(id);
         String rejection = skillRejection(id);
         if (rejection != null) return rejection;
-        if (idx < 0) return "Unknown skill.";
+        if (e == null) return "Unknown skill.";
         if (!skills.contains(id))
-            return "Brumo: " + SKILL_NAMES[idx] + " is not learned yet. "
+            return "Brumo: " + e.name + " is not learned yet. "
                 + "Finde a Skill Scroll bei Enemyn.";
         if (finished) return "The adventure is over. Start a new run.";
         if (skillCooldown(id) > 0)
-            return "⏳ " + SKILL_ICONS[idx] + " " + SKILL_NAMES[idx]
+            return "⏳ " + e.icon + " " + e.name
                 + " still " + skillCooldown(id)
                 + (skillCooldown(id) == 1 ? " round" : " rounds") + " to wait.";
-        int manaCost = SKILL_MANA[idx];
+        int manaCost = e.cost;
         partialPowerPercent = 100;
         String partialNote = "";
         if (manaCost > 0 && playerMana < manaCost) {
@@ -1042,10 +1044,10 @@ public class GameState {
                 // a desperate different attack instead of a clean cast.
                 beginTurn();
                 playerMana = 0;
-                if (SKILL_CD[idx] > 0) skillCooldowns.put(id, SKILL_CD[idx] / 2);
+                if (e.cooldown > 0) skillCooldowns.put(id, e.cooldown / 2);
                 int dmg = Math.max(1, (rng.nextInt(6) + 2 + weaponPower()) / 2);
                 damagePrimary(dmg);
-                return "💥 " + SKILL_NAMES[idx] + " fizzles for lack of energy"
+                return "💥 " + e.name + " fizzles for lack of energy"
                     + " and collapses into a desperate strike for " + dmg
                     + ". Enemy HP: " + enemyHp + gainIrritation(6);
             }
@@ -1061,12 +1063,12 @@ public class GameState {
         // Cooldowns also apply to dispatched starter skills.
         if ((id.equals("negotiate") || id.equals("brumo_heil")
                 || id.equals("heiltrank") || id.equals("manatrank"))
-                && SKILL_CD[idx] > 0) {
+                && e.cooldown > 0) {
             boolean usable = true;
             if (id.equals("heiltrank")) usable = inventory.contains("Heal Potion");
             if (id.equals("manatrank")) usable = inventory.contains("Mana Potion");
             if (id.equals("brumo_heil")) usable = companionMana >= 3 && healCooldown == 0 && !healTarget().isEmpty();
-            if (usable) skillCooldowns.put(id, SKILL_CD[idx]);
+            if (usable) skillCooldowns.put(id, e.cooldown);
         }
         if (id.equals("daemonenform")) {
             if (demonFormTurns > 0)
@@ -1081,7 +1083,7 @@ public class GameState {
         if (id.equals("angriff")) return playerAttack();
         if (id.equals("negotiate")) {
             beginTurn();
-            skillCooldowns.put(id, SKILL_CD[idx]);
+            skillCooldowns.put(id, e.cooldown);
             return negotiate();
         }
         if (id.equals("brumo_heil")) return companionHealSpell();
@@ -1089,90 +1091,70 @@ public class GameState {
         if (id.equals("manatrank")) return useManaPotion();
         beginTurn();
         playerMana = Math.max(0, playerMana - manaCost);
-        if (SKILL_CD[idx] > 0) skillCooldowns.put(id, SKILL_CD[idx]);
-        int wp = weaponPower();
-        int lvl = skillLevel(id);
-        int[] hit;
-        switch (id) {
+        if (e.cooldown > 0) skillCooldowns.put(id, e.cooldown);
+        return execute(e);
+    }
+
+    private String execute(Effect e) {
+        int lvl = skillLevel(e.id);
+        int bonus = (e.weapon ? weaponPower() : 0) + (e.depth ? depth : 0);
+        String label = e.icon + " " + e.name + " Lv" + lvl + ": ";
+        String op = e.operation;
+        switch (op) {
             case "verteidigen":
                 guarding = true;
-                return "🛡 Defend: Brumo steps in front of you. Next Hit half Damage.";
-            case "wirbelwind": {
-                int total = skillHit(id, 1, 2 + wp, 7 + wp)[2]
-                    + skillHit(id, 1, 2 + wp, 7 + wp)[2];
-                return "🌪 Whirlwind Lv" + lvl + ": two strikes for "
-                    + total + ". Enemy HP: " + enemyHp;
-            }
-            case "feuerball":
-                hit = skillHit(id, -2, 6 + depth, 14 + depth);
-                return "🔥 Fireball Lv" + lvl + ": roll " + hit[0] + " vs AC " + hit[1]
-                    + (hit[2] > 0 ? ", Hit for " + hit[2] + ". Enemy HP: " + enemyHp
-                                  : ", verfehlt.");
-            case "eislanze":
-                hit = skillHit(id, 0, 4, 10);
-                if (hit[2] > 0) enemySlowed = true;
-                return "❄ Ice Lance Lv" + lvl + ": roll " + hit[0] + " vs AC " + hit[1]
-                    + (hit[2] > 0 ? ", " + hit[2] + " Damage and Enemy verlangsamt. HP: " + enemyHp
-                                  : ", verfehlt.");
-            case "schattenschritt": {
-                int dmg = 8 + rng.nextInt(7) + wp + (lvl - 1) * 2;
-                damagePrimary(dmg);
-                return "🌑 Shadow Step Lv" + lvl
-                    + ": garantierter kritischer Hit for " + dmg + ". Enemy HP: " + enemyHp;
-            }
-            case "blutrausch":
-                playerHp = Math.max(1, playerHp - 5);
-                hit = skillHit(id, 0, 10 + wp, 18 + wp);
-                return "🩸 Blood Rage Lv" + lvl + ": -5 HP, Wurf " + hit[0]
-                    + " vs AC " + hit[1]
-                    + (hit[2] > 0 ? ", mighty blow for " + hit[2] + ". Enemy HP: " + enemyHp
-                                  : ", verfehlt.");
-            case "donnerfaust": {
-                hit = skillHit(id, 0, 5, 11);
-                boolean stunned = hit[2] > 0 && rng.nextInt(100) + 1 <= 60;
-                if (stunned) enemyStunned = true;
-                return "⚡ Thunder Fist Lv" + lvl + ": roll " + hit[0] + " vs AC " + hit[1]
-                    + (hit[2] > 0 ? ", " + hit[2] + " Damage"
-                        + (stunned ? " and Enemy stunned!" : ".") + " Enemy HP: " + enemyHp
-                                  : ", verfehlt.");
-            }
-            case "giftpfeil":
-                hit = skillHit(id, 0, 3, 7);
-                if (hit[2] > 0) enemyPoisonTurns = 3;
-                return "☠ Poison Arrow Lv" + lvl + ": roll " + hit[0] + " vs AC " + hit[1]
-                    + (hit[2] > 0 ? ", " + hit[2] + " Damage, Poison works 3 turns. Enemy HP: " + enemyHp
-                                  : ", verfehlt.");
-            case "honigregen": {
-                int heal = 8 + rng.nextInt(6) + (lvl - 1) * 2;
-                playerHp = Math.min(playerMaxHp, playerHp + heal);
-                companionHp = Math.min(companionMaxHp, companionHp + heal / 2);
-                return "🍯 Honey Rain Lv" + lvl + ": +" + heal
-                    + " HP for you, Brumo heilt with. Your HP: " + playerHp;
-            }
-            case "schildwall": {
+                return label + "Next hit deals half damage.";
+            case "stone":
+                stoneSkinTurns = e.low;
+                return label + "+3 AC for " + e.low + " turns.";
+            case "flame":
+                flameBladeTurns = e.low;
+                return label + "+4 damage for " + e.low + " turns.";
+            case "wall":
                 guarding = true;
-                int heal = Math.min(4 + lvl, playerMaxHp - playerHp);
-                playerHp += heal;
-                return "🧱 Shield Wall Lv" + lvl + ": blocking active, +" + heal + " HP.";
-            }
-            case "steinhaut":
-                stoneSkinTurns = 3;
-                return "🪨 Stone Skin Lv" + lvl + ": +3 AC for 3 turns (now AC " + playerAc() + ").";
-            case "flammenklinge":
-                flameBladeTurns = 3;
-                return "🗡 Flame Blade Lv" + lvl + ": weapon burning, +4 damage for 3 turns.";
-            case "baerensegen": {
-                int heal = 10 + rng.nextInt(7) + (lvl - 1) * 2;
-                playerHp = Math.min(playerMaxHp, playerHp + heal);
-                companionHp = Math.min(companionMaxHp, companionHp + heal);
-                playerMana = playerMaxMana;
-                companionMana = companionMaxMana;
-                return "✨ Bear Blessing Lv" + lvl + ": Party +" + heal
-                    + " HP, Mana voll. Brumo brummt zufrieden.";
-            }
-            default:
-                return "Brumo: A skill without effect? I am filing that as a bug.";
+                int hp = Math.min(e.low + lvl - 1, playerMaxHp - playerHp);
+                playerHp += hp;
+                return label + "blocking active, +" + hp + " HP.";
+            case "honey":
+            case "blessing":
+                int heal = scaled(e,lvl);
+                boolean full = op.equals("blessing");
+                if (playerHp > 0) playerHp = Math.min(playerMaxHp, playerHp + heal);
+                if (companionHp > 0) companionHp = Math.min(companionMaxHp,
+                    companionHp + (full ? heal : heal / 2));
+                if (full) {
+                    playerMana = playerMaxMana;
+                    companionMana = companionMaxMana;
+                }
+                return label + "party healing " + heal + (full ? ", energy restored." : ".");
+            case "critical":
+                int crit = scaled(e,lvl) + bonus;
+                damagePrimary(crit);
+                return label + "guaranteed critical hit for " + crit + ". Enemy HP: " + enemyHp;
+            case "blood":
+                playerHp = Math.max(1, playerHp - 5);
+                label += "-5 HP, ";
+                break;
+            case "mend":
+                String target = healTarget();
+                return label + target + " " + applyHeal(target, scaled(e,lvl));
         }
+        int total = 0;
+        for (int i=0; i<e.strikes; i++) {
+            int[] hit = skillHit(e.id,e.accuracy,e.low+bonus,e.high+bonus);
+            total += hit[2];
+            if (e.strikes == 1) label += "roll " + hit[0] + " vs AC " + hit[1] + ", ";
+        }
+        if (total == 0) return label + "missed.";
+        if ("slow".equals(op)) { enemySlowed=true; label+="slowed, "; }
+        if ("stun".equals(op) && rng.nextInt(100)<60) { enemyStunned=true; label+="stunned, "; }
+        if ("poison".equals(op)) { enemyPoisonTurns=3; label+="poisoned, "; }
+        return label + "Hit for " + total + ". Enemy HP: " + enemyHp;
+    }
+
+    private int scaled(Effect e,int lvl) {
+        int power=e.low + rng.nextInt(e.high-e.low+1) + (lvl-1)*2;
+        return Math.max(1,power*partialPowerPercent/100);
     }
 
     public String playerAttack() {
