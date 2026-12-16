@@ -760,6 +760,27 @@ public class MainActivity extends Activity {
             .setPositiveButton("Close", null).show();
     }
 
+    private boolean researching;
+    private void research(String branch){
+        if(researching){append("Research is already under way.");return;}
+        if(!game.researchReady()||game.registry.plans.containsKey("create_skill")||!llm.isConfigured()){
+            append(game.researchScroll(branch),Journal.LOOT);afterTurn();return;
+        }
+        GameState run=game;
+        int chapter=run.chapter,feast=run.camp.feastCount;
+        researching=true;
+        append("The camp is discussing a new "+branch+" technique.");
+        llm.researchAsync(game.registry.summary(game)+" "+game.camp.stylePrompt(),branch,
+            reply->runOnUiThread(()->{
+                researching=false;
+                if(game!=run||chapter!=game.chapter||feast!=game.camp.feastCount
+                        ||isFinishing()||isDestroyed()||!game.researchReady())return;
+                if(!reply.isEmpty())append(game.researchReply(reply,branch),Journal.STORY);
+                else append("The party designs a local technique.",Journal.STORY);
+                append(game.researchScroll(branch),Journal.LOOT);afterTurn();
+            }));
+    }
+
     private void showCamp() {
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
@@ -793,8 +814,8 @@ public class MainActivity extends Activity {
         org.json.JSONObject plan=game.registry.plans.get("create_skill");
         for(String branch:new String[]{"attack","defense","heal"}){
             if(plan!=null&&!branch.equals(plan.optString("kind")))continue;
-            form.addView(actionButton("Research "+(plan==null?branch:plan.optString("name"))+" · 2 XP + gold",true,
-                v->{append(game.researchScroll(branch),Journal.LOOT);refresh.run();}));
+            form.addView(actionButton("Research "+(plan==null?branch:plan.optString("name"))+" · 2 XP + "+game.researchCost()+" gold",true,
+                v->{dialog.dismiss();research(branch);}));
         }
         form.addView(actionButton("🧑 Hire ally (60 gold) ▾", true, v ->
             new AlertDialog.Builder(this).setTitle("Ally role (non-combat)")
@@ -1462,12 +1483,13 @@ public class MainActivity extends Activity {
     private void smartFlow(String kind) {
         boolean wasFighting = game.fighting();
         if (wasFighting) throwPendingLine("Smart " + kind);
+        int turnBefore=game.turn;
         String msg = "attack".equals(kind) ? game.smartAttack()
             : "defense".equals(kind) ? game.smartDefense()
             : game.smartHeal();
         append(msg, Journal.COMBAT);
         if (audio != null) audio.play("heal".equals(kind) ? "heal" : "hit");
-        if (wasFighting && !"heal".equals(kind)) resolveCombatRound();
+        if (wasFighting && game.turn!=turnBefore) resolveCombatRound();
         afterTurn();
     }
 
@@ -1540,7 +1562,7 @@ public class MainActivity extends Activity {
     private void useCombatScrollFlow(String name) {
         if (!game.fighting() || game.playerDown > 0
                 || !game.inventory.contains("Combat Scroll: " + name)
-                || ("Holy Blessing".equals(name) && game.healTarget().isEmpty())) {
+                || (("Holy Blessing".equals(name)||game.registry.scrolls.containsKey(name)&&game.effect(game.registry.scrolls.get(name)).kind.equals("heal")) && game.healTarget().isEmpty())) {
             append("Combat scroll cannot be used right now.");
             afterTurn();
             return;
@@ -1755,6 +1777,7 @@ public class MainActivity extends Activity {
 
     /** Campfire dialogue between fights: the party talks, fates collide. */
     private void groupDialogue() {
+        String xp=game.discuss();if(!xp.isEmpty())append(xp,Journal.STORY);
         append("Campfire: the party talks between fights.", Journal.STORY);
         requestDialogue("Party", "Party",
             "Continue the party's actual conversation and quest. Let present, living companions "

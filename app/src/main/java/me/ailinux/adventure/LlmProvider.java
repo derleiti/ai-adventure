@@ -37,6 +37,21 @@ public class LlmProvider {
         return !model.isEmpty()&&!CuratedCatalog.appKey().isEmpty();
     }
 
+    void researchAsync(String summary,String branch,java.util.function.Consumer<String> done){
+        new Thread(()->{
+            String reply="";
+            for(String m:new java.util.LinkedHashSet<>(java.util.Arrays.asList(gamemaster,GAMEMASTER_FALLBACK_MODEL))){
+                try{
+                    reply=new LlmProvider(m,gamemaster).chat("Gamemaster",summary,
+                        "Return one JSON object only. tool=create_skill, kind="+branch+
+                        ", element=fire|ice|thunder|poison, name and description in English. No numbers.");
+                    break;
+                }catch(Exception unavailable){ /* fall back to the next verified model */ }
+            }
+            done.accept(reply);
+        }).start();
+    }
+
     public String statusText() {
         if (isConfigured()) return "LLM: " + model + " @ " + endpoint;
         return "Offline · TriForce app access unavailable";
