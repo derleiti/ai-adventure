@@ -1319,10 +1319,9 @@ public class MainActivity extends Activity {
         }
     }
 
-    private LinearLayout actionRow(Button a, Button b) {
+    private LinearLayout actionRow(Button... buttons) {
         LinearLayout r = row();
-        r.addView(a);
-        r.addView(b);
+        for (Button button : buttons) r.addView(button);
         return r;
     }
 
