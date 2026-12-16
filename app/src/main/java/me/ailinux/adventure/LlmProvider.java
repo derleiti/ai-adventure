@@ -44,7 +44,7 @@ public class LlmProvider {
                 try{
                     reply=new LlmProvider(m,gamemaster).chat("Gamemaster",summary,
                         "Return one JSON object only. tool=create_skill, kind="+branch+
-                        ", element=fire|ice|thunder|poison, name and description in English. No numbers.");
+                        ", element=fire|ice|thunder|poison, name and atmospheric description in English. Do not promise mechanics. Fire burns, ice slows, poison ticks, thunder hits directly. No numbers.");
                     break;
                 }catch(Exception unavailable){ /* fall back to the next verified model */ }
             }

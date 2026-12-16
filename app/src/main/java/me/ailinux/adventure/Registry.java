@@ -63,18 +63,22 @@ final class Registry {
         String id="gen_"+(records.length()+1);
         boolean attack=kind.equals("attack"),heal=kind.equals("heal");
         int low=(attack?5:heal?7:3)+tier;
-        String op=attack?("ice".equals(element)?"slow":"poison".equals(element)?"poison":"hit")
+        String op=attack?("ice".equals(element)?"slow":"poison".equals(element)?"poison":"fire".equals(element)?"burn":"hit")
             :heal?"mend":"wall";
         int cost=3+Math.min(4,tier/3)+(op.equals("hit")?0:1);
         int cd=2+(op.equals("hit")?0:1);
         if(source.equals("scroll")||source.equals("ally")){cost=0;cd=0;}
+        // Exchange direct power for a two-tick burn, never stack burns.
+        if(op.equals("burn"))low-=2;
         int high=low+(attack?6:heal?4:0);
         Effect e=new Effect(id,name,description,attack?"⚔":heal?"💚":"🛡",kind,
             attack?element:"",op,cost,cd,low,high,0,1,tier,false,false);
         try {
             records.put(new JSONObject().put("id",id).put("name",name)
                 .put("description",description).put("kind",kind).put("element",e.element)
-                .put("operation",op).put("cost_energy",cost).put("cooldown_rounds",cd)
+                .put("operation",op).put("target",attack?"single":heal?"ally_lowest":"self")
+                .put("duration",op.equals("burn")?2:op.equals("poison")?3:1)
+                .put("cost_energy",cost).put("cooldown_rounds",cd)
                 .put("power_min",low).put("power_max",high).put("source",source)
                 .put("turn",turn).put("tier",tier).put("parent",parent));
         } catch(JSONException ex){throw new IllegalStateException(ex);}

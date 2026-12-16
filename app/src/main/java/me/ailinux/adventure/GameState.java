@@ -180,6 +180,7 @@ public class GameState {
     public final Map<String, Integer> skillLevels = new HashMap<>();
     public final Map<String, Integer> skillCooldowns = new HashMap<>();
     public int enemyPoisonTurns = 0;
+    int burnTurns;
     public boolean enemyStunned = false;
     public boolean enemySlowed = false;
     public int stoneSkinTurns = 0;
@@ -1203,6 +1204,7 @@ public class GameState {
             if (e.strikes == 1) label += "roll " + hit[0] + " vs AC " + hit[1] + ", ";
         }
         if (total == 0) return label + "missed.";
+        if ("burn".equals(op)&&enemyHp>0){burnTurns=2;label+="burning for two rounds, ";}
         if ("slow".equals(op)) { enemySlowed=true; label+="slowed, "; }
         if ("stun".equals(op) && rng.nextInt(100)<60) { enemyStunned=true; label+="stunned, "; }
         if ("poison".equals(op)) { enemyPoisonTurns=3; label+="poisoned, "; }
@@ -1482,6 +1484,7 @@ public class GameState {
                 enemyName = e[1];
                 enemyHp = Integer.parseInt(e[2]);
                 enemyMaxHp = Integer.parseInt(e[3]);
+                burnTurns=0;
                 enemyPoisonTurns = Integer.parseInt(e[7]);
                 enemyMana = e.length > 8 ? Integer.parseInt(e[8]) : 6;
                 enemyMaxMana = e.length > 9 ? Integer.parseInt(e[9]) : 6;
@@ -1836,11 +1839,17 @@ public class GameState {
 
     private String statusTick() {
         String notes = "";
+        if(burnTurns>0&&enemyHp>0){
+            burnTurns--;
+            int damage="fire".equals(Mechanics.enemyElement(enemyName))?1:2;
+            damagePrimary(damage);
+            notes+=" Burn deals "+damage+" damage. "+burnTurns+" ticks left.";
+        }
         if (enemyPoisonTurns > 0 && enemyHp > 0) {
             enemyPoisonTurns--;
             int poison = 3 + depth;
             damagePrimary(poison);
-            notes += " Poison works: -" + poison + " HP beim Enemy (HP " + enemyHp + ").";
+            notes += " Poison works: -" + poison + " enemy HP (HP " + enemyHp + ").";
         }
         for (int i = 0; i < extraEnemies.size(); i++) {
             String[] e = extraEnemies.get(i).split("\\|", -1);
@@ -2207,8 +2216,7 @@ public class GameState {
         String motif=motifs[(registry.records.length()+depth)%motifs.length];
         String title=motif+" "+(kind.equals("attack")?element+" strike":kind.equals("heal")?"Hearthlight":"Iron shelter");
         String name=plan==null?title+" #"+(registry.records.length()+1):plan.optString("name");
-        String desc=(plan==null?"":plan.optString("description")+" · ")+
-            (kind.equals("attack")?"Strike one foe":kind.equals("heal")?"Heal the most wounded":"Guard and recover");
+        String desc=plan==null?"":plan.optString("description");
         return registry.forge(name,desc,kind,element,scroll?"scroll":loot?"loot":"research",turn,tier,parent);
     }
 
@@ -2236,7 +2244,7 @@ public class GameState {
         skills.add(e.id);
         String root=e.kind.equals("attack")?"angriff":e.kind.equals("heal")?"brumo_heil":"verteidigen";
         skillLevels.put(root,skillLevel(root)+1);
-        return "Research learned "+e.name+" T"+e.tier+" · "+e.description+
+        return "Research learned "+e.name+" T"+e.tier+" · "+e.rules()+
             " · "+effect(root).name+" improved. Spent "+cost+" gold and 2 XP.";
     }
 
@@ -2253,7 +2261,7 @@ public class GameState {
 
     String scrollDescription(String name){
         String id=registry.scrolls.get(name);
-        return id==null?combatScrollDesc(name):effect(id).description;
+        return id==null?combatScrollDesc(name):effect(id).rules();
     }
 
     public String hireAlly(String role) {
@@ -2760,6 +2768,7 @@ public class GameState {
         enemyMana = enemyMaxMana;
         enemyStunned = false;
         enemySlowed = false;
+        burnTurns=0;
         enemyPoisonTurns = 0;
         enemyNeutral = false;
         enemyAngry = false;
@@ -3503,6 +3512,7 @@ public class GameState {
             o.put("irritation", irritation);
             o.put("smartUses", smartUses);
             o.put("enemyPoisonTurns", enemyPoisonTurns);
+            o.put("burnTurns",burnTurns);
             o.put("enemyStunned", enemyStunned);
             o.put("enemySlowed", enemySlowed);
             o.put("stoneSkinTurns", stoneSkinTurns);
@@ -3636,6 +3646,7 @@ public class GameState {
             if (dungeonJson != null)
                 g.dungeon = Dungeon.validate(dungeonJson, g.seed, g.chapter);
             g.enemyDisplayName = o.optString("enemyDisplayName", g.enemyName);
+            g.burnTurns=CampWorld.clamp(o.optInt("burnTurns",0),0,2);
             g.enemyPoisonTurns = o.optInt("enemyPoisonTurns", 0);
             g.enemyStunned = o.optBoolean("enemyStunned", false);
             g.enemySlowed = o.optBoolean("enemySlowed", false);

@@ -1537,7 +1537,7 @@ public class MainActivity extends Activity {
                 new AlertDialog.Builder(this)
                     .setTitle(spec.icon + " " + spec.name
                         + " Lv" + game.skillLevel(id))
-                    .setMessage(spec.description
+                    .setMessage(spec.rules()
                         + "\nMana: " + mana + " · Cooldown: " + spec.cooldown
                         + " turns\nNew skills drop as 📜 Skill Scrolls "
                         + "from enemies. Duplicates raise the skill level.")

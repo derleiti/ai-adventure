@@ -20,6 +20,21 @@ final class Effect {
         this.weapon=weapon; this.depth=depth;
     }
 
+    String rules(){
+        if(!id.startsWith("gen_"))return description;
+        String action;
+        switch(operation){
+            case "mend":action="Heal the ally with least HP";break;
+            case "wall":action="Guard and recover HP";break;
+            case "slow":action="Ice hit, weaken the next attack";break;
+            case "poison":action="Poison hit, three poison ticks";break;
+            case "burn":action="Fire hit, two burn ticks of 1–2 damage";break;
+            default:action=element+" hit";
+        }
+        return "Effect · "+action+" · base "+low+"–"+high+
+            (description.isEmpty()?"":"\\nStory · "+description);
+    }
+
     private static void seed(int i, String kind, String op, int lo, int hi, int ac,
                              int strikes, boolean weapon, boolean depth) {
         String id=GameState.SKILL_IDS[i];
