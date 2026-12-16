@@ -7,6 +7,23 @@ import org.json.*;
  * Numeric attributes are derived on load too, never imported from prose. */
 final class Registry {
     final Map<String,Effect> effects=new LinkedHashMap<>(Effect.seeds);
+    private final Set<String> names=new HashSet<>();
+    Registry(){
+        for(Effect e:Effect.seeds.values())names.add(key(e.name));
+        seedScroll(0,"attack","fire","area",6,12);
+        seedScroll(1,"attack","thunder","bolt",12,22);
+        seedScroll(2,"attack","poison","cloud",3,3);
+        seedScroll(3,"defense","","courage",3,3);
+        seedScroll(4,"heal","","party",10,10);
+    }
+
+    private void seedScroll(int i,String kind,String element,String op,int low,int high){
+        String name=GameState.COMBAT_SCROLLS[i],id="scroll_"+i;
+        effects.put(id,new Effect(id,name,GameState.combatScrollDesc(name),"📜",kind,element,
+            op,0,0,low,high,0,1,1,false,true));
+        names.add(key(name));scrolls.put(name,id);
+    }
+
     final Map<String,JSONObject> plans=new LinkedHashMap<>();
     final Map<String,String> scrolls=new LinkedHashMap<>();
     final JSONArray records=new JSONArray();
@@ -33,15 +50,14 @@ final class Registry {
     boolean taken(String name) {
         String k=key(name);
         if(k.length()<3||relics.taken(name))return true;
-        for(Effect e:effects.values())if(key(e.name).equals(k))return true;
-        for(String n:GameState.COMBAT_SCROLLS)if(key(n).equals(k))return true;
+        if(names.contains(k))return true;
         for(JSONObject p:plans.values())if(key(p.optString("name")).equals(k))return true;
         return false;
     }
 
     Effect forge(String name,String description,String kind,String element,String source,
                  int turn,int tier,String parent) {
-        if(taken(name)||!Arrays.asList("attack","defense","heal").contains(kind)
+        if(!Arrays.asList("research","loot","scroll","ally").contains(source)||taken(name)||!Arrays.asList("attack","defense","heal").contains(kind)
             ||!Arrays.asList("fire","ice","thunder","poison","").contains(element)
             ||tier<1||tier>1000000)throw new IllegalArgumentException("Invalid effect");
         String id="gen_"+(records.length()+1);
@@ -51,6 +67,7 @@ final class Registry {
             :heal?"mend":"wall";
         int cost=3+Math.min(4,tier/3)+(op.equals("hit")?0:1);
         int cd=2+(op.equals("hit")?0:1);
+        if(source.equals("scroll")||source.equals("ally")){cost=0;cd=0;}
         int high=low+(attack?6:heal?4:0);
         Effect e=new Effect(id,name,description,attack?"⚔":heal?"💚":"🛡",kind,
             attack?element:"",op,cost,cd,low,high,0,1,tier,false,false);
@@ -61,6 +78,7 @@ final class Registry {
                 .put("power_min",low).put("power_max",high).put("source",source)
                 .put("turn",turn).put("tier",tier).put("parent",parent));
         } catch(JSONException ex){throw new IllegalStateException(ex);}
+        names.add(key(name));
         effects.put(id,e);
         if(source.equals("scroll"))scrolls.put(name,id);
         return e;
@@ -77,9 +95,11 @@ final class Registry {
         JSONArray a=data.getJSONArray("records");
         for(int i=0;i<a.length();i++){
             JSONObject o=a.getJSONObject(i);
-            r.forge(o.getString("name"),o.getString("description"),o.getString("kind"),
+            if(!("gen_"+(i+1)).equals(o.getString("id")))throw new JSONException("Invalid effect reference");
+            try{r.forge(o.getString("name"),o.getString("description"),o.getString("kind"),
                 o.getString("element"),o.getString("source"),o.getInt("turn"),
-                o.getInt("tier"),o.getString("parent"));
+                o.getInt("tier"),o.getString("parent"));}
+            catch(IllegalArgumentException ex){throw new JSONException("Invalid effect record");}
         }
         JSONObject talents=data.optJSONObject("talents");
         if(talents!=null)for(Iterator<String> it=talents.keys();it.hasNext();){
@@ -94,6 +114,18 @@ final class Registry {
         }
         r.feedback=data.optString("feedback","");
         return r;
+    }
+
+    private boolean nearMatch(String name){
+        String k=key(name);
+        if(k.length()<5)return false;
+        for(String existing:names){
+            if(existing.length()!=k.length())continue;
+            int edits=0;
+            for(int i=0;i<k.length()&&edits<2;i++)if(k.charAt(i)!=existing.charAt(i))edits++;
+            if(edits<=1)return true;
+        }
+        return false;
     }
 
     String propose(JSONObject o) throws JSONException {
@@ -113,7 +145,7 @@ final class Registry {
         String n=o.optString("name"),d=o.optString("description");
         if(!n.matches("[\\p{L}][\\p{L} '\\-]{2,32}")||d.length()<4||d.length()>120
             ||d.matches("(?s).*[\\p{N}\\p{Cntrl}|].*"))return "Rejected: short plain name and description without numbers required";
-        if(plans.containsKey(tool)||taken(n))return "Rejected: duplicate name or pending design";
+        if(plans.containsKey(tool)||taken(n)||nearMatch(n))return "Rejected: duplicate name or pending design";
         if(stat&&!Arrays.asList("damage_pct","heal_pct","defense_pct").contains(o.optString("effect")))
             return "Rejected: use damage_pct, defense_pct or heal_pct";
         if(spell&&(!Arrays.asList("attack","defense","heal").contains(o.optString("kind"))
@@ -126,7 +158,8 @@ final class Registry {
         StringBuilder b=new StringBuilder("Engine: one pending design per tool. No numbers. Skills: ");
         for(int i=Math.max(0,g.skills.size()-12);i<g.skills.size();i++){
             Effect e=effects.get(g.skills.get(i));
-            if(e!=null)b.append(e.name).append("/").append(e.kind).append(" T").append(e.tier).append(", ");
+            if(e!=null)b.append(e.name).append("/").append(e.kind).append(" T").append(e.tier)
+                .append(" cost ").append(e.cost).append(" cd ").append(g.skillCooldown(e.id)).append(", ");
         }
         return b+" World integer -5..10: "+g.camp.variables
             +" faction_reputation:Name=visitor trust, enemy_density=count, loot_richness=gold%, camp_visitor_rate=visitors, dialogue_weight=negotiation, boss_aggression=damage, research_speed=discount%, weather=enemy AC. schedule_trigger condition on_room (in_rooms 1..10); for help_quest/camp_visitor also on_boss_hp_below (threshold %), on_visitor_helped, on_stat_threshold (gold). "+relics.summary()+" pending="+plans.keySet()+" last decisions="+feedback;

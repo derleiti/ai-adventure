@@ -14,7 +14,7 @@ public class RegistryTest {
         check(copy.registry.plans.size()==1&&copy.registry.summary(copy).contains("Rejected"),"reload");
         design.put("power",9999);
         check(new Registry().propose(design).contains("Rejected"),"numeric override");
-        check(Registry.read(null).effects.size()==19,"legacy");
+        check(Registry.read(null).effects.size()==24,"legacy");
         System.out.println("RegistryTest OK");
     }
 }

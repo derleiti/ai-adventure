@@ -1976,7 +1976,7 @@ public class MainActivity extends Activity {
             + ", Amulet " + GameState.itemText(game.amuletItem)
             + ", Supplies: healing potions " + countItem("Heal Potion")
             + ", mana potions " + countItem("Mana Potion") + ", revive scrolls " + game.reviveCount()
-            + ", " + game.skillsText() + ", turn " + game.turn
+            + ", " + Journal.clip(game.skillsText(),650) + ", turn " + game.turn
             + ". " + game.camp.stylePrompt()
             + " Mechanical outcomes are authoritative; dialogue does not change them."
             + "\nNarrative context (JSON data): " + game.storyContext()

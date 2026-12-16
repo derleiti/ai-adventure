@@ -1152,6 +1152,7 @@ public class GameState {
     }
 
     private String execute(Effect e) {
+        if(e.id.startsWith("scroll_"))return executeScroll(e);
         int lvl = skillLevel(e.id);
         int bonus = (e.weapon ? weaponPower() : 0) + (e.depth ? depth : 0);
         String label = e.icon + " " + e.name + " Lv" + lvl + ": ";
@@ -1506,29 +1507,27 @@ public class GameState {
 
     public String useCombatScroll(String name) {
         String item = "Combat Scroll: " + name;
-        String id=registry.scrolls.get(name);
-        if(id!=null){
-            Effect e=effect(id);
-            if(!fighting()||finished||playerDown>0||playerHp<=0
-                    ||(e.kind.equals("heal")&&healTarget().isEmpty())||!inventory.remove(item))
-                return "Combat scroll cannot be used right now.";
-            beginTurn();
-            partialPowerPercent=100;
-            return "Scroll: "+execute(e);
-        }
-        if (!fighting() || playerDown > 0 || playerHp <= 0
-                || !java.util.Arrays.asList(COMBAT_SCROLLS).contains(name)
-                || ("Holy Blessing".equals(name) && healTarget().isEmpty()))
+        Effect spec=effect(registry.scrolls.get(name));
+        if(spec==null||!fighting()||playerDown>0||playerHp<=0
+                ||(spec.kind.equals("heal")&&healTarget().isEmpty())||!inventory.remove(item))
             return "Combat scroll cannot be used right now.";
-        if (!inventory.remove(item))
-            return "Brumo: Missing combat scroll " + name + " in the bag.";
         beginTurn();
+        partialPowerPercent=100;
+        return execute(spec)+promoteEnemy();
+    }
+
+    private String executeScroll(Effect spec){
         String msg;
-        switch (name) {
-            case "Firestorm": {
-                int dmg = rng.nextInt(7) + 6 + depth;
-                if ("fire".equals(Mechanics.enemyElement(enemyName)))
-                    dmg = Mechanics.applyResistance(dmg, 30);
+        switch(spec.operation){
+            case "area":
+            case "bolt": {
+                int dmg=spec.low+rng.nextInt(spec.high-spec.low+1)+depth;
+                if(spec.element.equals(Mechanics.enemyElement(enemyName)))
+                    dmg=Mechanics.applyResistance(dmg,30);
+                if(spec.operation.equals("bolt")){
+                    damagePrimary(dmg);
+                    return "📜 "+spec.name+": "+dmg+" damage to "+enemyDisplayName+".";
+                }
                 damagePrimary(dmg);
                 for (int i = 0; i < extraEnemies.size(); i++) {
                     String[] e = extraEnemies.get(i).split("\\|", -1);
@@ -1539,31 +1538,22 @@ public class GameState {
                     + enemyGroupText();
                 break;
             }
-            case "Lightning Strike": {
-                int dmg = rng.nextInt(11) + 12 + depth;
-                if ("thunder".equals(Mechanics.enemyElement(enemyName)))
-                    dmg = Mechanics.applyResistance(dmg, 30);
-                damagePrimary(dmg);
-                msg = "📜⚡ Lightning Strike: " + dmg + " damage to " + enemyDisplayName
-                    + " (HP " + enemyHp + ").";
-                break;
-            }
-            case "Poison Cloud": {
-                enemyPoisonTurns = Math.max(enemyPoisonTurns, 3);
+            case "cloud": {
+                enemyPoisonTurns = Math.max(enemyPoisonTurns, spec.low);
                 for (int i = 0; i < extraEnemies.size(); i++) {
                     String[] e = extraEnemies.get(i).split("\\|", -1);
-                    e[7] = String.valueOf(Math.max(Integer.parseInt(e[7]), 3));
+                    e[7] = String.valueOf(Math.max(Integer.parseInt(e[7]), spec.low));
                     extraEnemies.set(i, String.join("|", e));
                 }
                 msg = "📜☠ Poison Cloud: all enemies poisoned for 3 rounds.";
                 break;
             }
-            case "Bear Courage":
-                partyBuffTurns = 3;
+            case "courage":
+                partyBuffTurns = spec.low;
                 msg = "📜🐻 Bear Courage: party deals more damage for 3 rounds.";
                 break;
-            default: {
-                int heal = 10 + depth * 2;
+            case "party": {
+                int heal = boosted(spec.low + depth * 2,"heal_pct");
                 if (playerHp > 0) playerHp = Math.min(playerMaxHp, playerHp + heal);
                 if (companionHp > 0)
                     companionHp = Math.min(companionMaxHp, companionHp + heal);
@@ -1576,9 +1566,11 @@ public class GameState {
                     }
                 }
                 msg = "📜✨ Holy Blessing: party heals " + heal + " HP.";
+                break;
             }
+            default:throw new IllegalArgumentException("Invalid scroll operation");
         }
-        return msg + promoteEnemy();
+        return msg;
     }
 
 
@@ -2211,7 +2203,9 @@ public class GameState {
             Effect known=effect(id);
             if(known.kind.equals(kind)&&known.tier>=tier){parent=id;tier=known.tier+1;}
         }
-        String title=kind.equals("attack")?element+" strike":kind.equals("heal")?"Hearthlight":"Iron shelter";
+        String[] motifs={"Cinder","Winter","Dawn","Hollow","Raven","Amber","Silent","Ember"};
+        String motif=motifs[(registry.records.length()+depth)%motifs.length];
+        String title=motif+" "+(kind.equals("attack")?element+" strike":kind.equals("heal")?"Hearthlight":"Iron shelter");
         String name=plan==null?title+" #"+(registry.records.length()+1):plan.optString("name");
         String desc=(plan==null?"":plan.optString("description")+" · ")+
             (kind.equals("attack")?"Strike one foe":kind.equals("heal")?"Heal the most wounded":"Guard and recover");
@@ -2976,10 +2970,10 @@ public class GameState {
     public String healTarget() {
         String best = "";
         int bestHp = Integer.MAX_VALUE;
-        if (playerDown == 0 && playerHp < playerMaxHp && playerHp < bestHp) {
+        if (playerDown == 0 && playerHp > 0 && playerHp < playerMaxHp && playerHp < bestHp) {
             bestHp = playerHp; best = "du";
         }
-        if (brumoDown == 0 && companionHp < companionMaxHp && companionHp < bestHp) {
+        if (brumoDown == 0 && companionHp > 0 && companionHp < companionMaxHp && companionHp < bestHp) {
             bestHp = companionHp; best = "Brumo";
         }
         for (String c : companions) {
@@ -3383,6 +3377,12 @@ public class GameState {
         return "💚 Smart Heal → " + msg + smartResearch();
     }
 
+    static int potionAmount(int maximum,int percent){
+        int lo=(maximum*35+99)/100,hi=maximum*45/100;
+        int rounded=Math.round(maximum*percent/100f);
+        return Math.max(1,hi<lo?rounded:Math.max(lo,Math.min(hi,rounded)));
+    }
+
     public String usePotion() {
         if (finished) return "The adventure is over.";
         if (!inventory.contains("Heal Potion")) return "No healing potions left in the bag.";
@@ -3391,7 +3391,7 @@ public class GameState {
             return "Brumo: Everyone is healthy, friend. Potion stays in the Inventory.";
         inventory.remove("Heal Potion");
         int pct = 35 + rng.nextInt(11);
-        int heal = Math.max(5, targetMaxHp(target) * pct / 100);
+        int heal = potionAmount(targetMaxHp(target),pct);
         String hp = applyHeal(target, heal);
         return "Heal Potion for " + target + " (+" + heal + " HP, " + pct
             + "% of max, most wounded first). " + target + " HP: " + hp + ".";
@@ -3408,11 +3408,11 @@ public class GameState {
         String mana;
         if (target.equals("du")) {
             playerMana = Math.min(playerMaxMana,
-                playerMana + Math.max(2, playerMaxMana * pct / 100));
+                playerMana + potionAmount(playerMaxMana,pct));
             mana = playerMana + "/" + playerMaxMana;
         } else if (target.equals("Brumo")) {
             companionMana = Math.min(companionMaxMana,
-                companionMana + Math.max(2, companionMaxMana * pct / 100));
+                companionMana + potionAmount(companionMaxMana,pct));
             mana = companionMana + "/" + companionMaxMana;
         } else {
             mana = "";
@@ -3423,7 +3423,7 @@ public class GameState {
                     for (String[] cand : COMPANION_POOL)
                         if (cand[0].equals(f[0])) max = Integer.parseInt(cand[3]);
                     int now = Math.min(max, Integer.parseInt(f[4])
-                        + Math.max(2, max * pct / 100));
+                        + potionAmount(max,pct));
                     f[4] = String.valueOf(now);
                     companions.set(i, String.join("|", f));
                     mana = now + "/" + max;
