@@ -13,7 +13,7 @@ expected = {"crypt", "ember", "frost", "swamp", "void", "honey"}
 art = list((main / "assets/backgrounds").glob("*.webp"))
 assert {p.stem for p in art} == expected, "Missing or unexpected background"
 audio = list((main / "res/raw").glob("*.ogg"))
-assert len(audio) == 13, "Missing audio asset"
+assert len(audio) == 17, "Missing audio asset"
 with zipfile.ZipFile(sys.argv[1]) as apk:
     assert apk.testzip() is None, "Damaged APK"
     aapt2 = os.environ.get("AAPT2", "aapt2")
@@ -35,4 +35,4 @@ with zipfile.ZipFile(sys.argv[1]) as apk:
         if p in audio:
             path = paths[p.stem]
         assert apk.read(path) == p.read_bytes(), "Mismatched " + path
-print("6 backgrounds and 13 audio assets verified byte for byte")
+print("6 backgrounds and 17 audio assets verified byte for byte")

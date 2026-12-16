@@ -204,6 +204,8 @@ public class GameState {
     public String enemyDisplayName = "Goblin";
     // Autopilot Manifest v1 state (declarative, validator-owned).
     public Manifest.State manifest = new Manifest.State();
+    // Campfire world: style, roster/alliances, rolling camp, Game-MCP.
+    public CampWorld camp = new CampWorld();
     public int growthThisDungeon = 0;
     public boolean lockedChest = false;
     // Party: hero + Brumo + hired companions, max 5 heroes. Encoded strings.
@@ -1105,7 +1107,10 @@ public class GameState {
         beginTurn();
         int roll = rollD20();
         if (roll >= enemyAc()) {
-            int dmg = rng.nextInt(8) + 3 + weaponPower()
+            int setBonus = CampWorld.setBonus(java.util.Arrays.asList(
+                itemName(weaponItem), itemName(armorItem), itemName(amuletItem)));
+            int dmg = rng.nextInt(8) + 3 + weaponPower() + setBonus
+                + (camp.skillNodes.contains("battle_cohesion") ? 2 : 0)
                 + (flameBladeTurns > 0 ? 4 : 0);
             if (demonFormTurns > 0) {
                 dmg += 6;
@@ -1113,8 +1118,10 @@ public class GameState {
             }
             chargeDemon(8);
             damagePrimary(dmg);
-            String msg = "You roll " + roll + " (vs AC " + enemyAc()
-                + ") and hit for " + dmg + ". Enemy HP: " + enemyHp;
+            String msg = "⚔ Party volley! You roll " + roll + " (vs AC " + enemyAc()
+                + ") and hit for " + dmg
+                + (setBonus > 0 ? " (set bonus +" + setBonus + ")" : "")
+                + ". Enemy HP: " + enemyHp;
             if (hasSpecial("Vampir") && playerHp < playerMaxHp) {
                 playerHp++;
                 msg += " Vampire heals you by 1 HP.";
@@ -1125,12 +1132,41 @@ public class GameState {
     }
 
     // --- party & enemy groups ---
-    public int partySize() { return 2 + companions.size(); }
+    public int partySize() { return 2 + activeCompanions(); }
+    public int activeCompanions() {
+        int n = 0;
+        for (String c : companions) if (companionActive(c)) n++;
+        return n;
+    }
+    public static boolean companionActive(String encoded) {
+        String[] f = encoded.split("\\|", -1);
+        return f.length < 9 || !"0".equals(f[8]);
+    }
+    /** Group manager: choose who is around when it gets serious. */
+    public String toggleCompanion(String name) {
+        if ("combat".equals(encounter) && enemiesAlive() > 0 && !enemyNeutral)
+            return "No swapping mid-combat, Spetzl.";
+        for (int i = 0; i < companions.size(); i++) {
+            String[] c = companions.get(i).split("\\|", -1);
+            if (!c[0].equals(name)) continue;
+            boolean active = companionActive(companions.get(i));
+            if (!active && partySize() >= MAX_PARTY)
+                return "Active party full (" + MAX_PARTY + "). Bench someone first.";
+            String[] out = java.util.Arrays.copyOf(c, Math.max(9, c.length));
+            for (int k = c.length; k < 9; k++) out[k] = "0";
+            out[8] = active ? "0" : "1";
+            companions.set(i, String.join("|", out));
+            return name + (active
+                ? " rests at the rolling camp and recovers."
+                : " joins the active party.");
+        }
+        return name + " is not in the roster.";
+    }
     public int hireCost() { return 80 + 40 * companions.size(); }
 
     public String hireCompanion() {
-        if (partySize() >= MAX_PARTY)
-            return "Brumo: Party voll (" + MAX_PARTY + " Helden), Spetzl.";
+        if (companions.size() >= CampWorld.MAX_ROSTER)
+            return "Brumo: Camp roster voll, Spetzl.";
         int cost = hireCost();
         if (gold < cost) return "Hiring costs " + cost + " gold, you have " + gold + ".";
         for (String[] cand : COMPANION_POOL) {
@@ -1140,7 +1176,8 @@ public class GameState {
             if (!hired) {
                 gold -= cost;
                 companions.add(cand[0] + "|" + cand[1] + "|" + cand[2] + "|" + cand[2]
-                    + "|" + cand[3] + "|" + cand[4] + "|" + cand[5] + "|0");
+                    + "|" + cand[3] + "|" + cand[4] + "|" + cand[5] + "|0|"
+                    + (partySize() < MAX_PARTY ? "1" : "0"));
                 equipBest();
                 return "🎉 " + cand[0] + " (" + cand[1] + ") joins for "
                     + cost + " Gold! Party now " + partySize() + "/" + MAX_PARTY + ".";
@@ -1424,6 +1461,13 @@ public class GameState {
             String[] c = companions.get(i).split("\\|", -1);
             int hp = Integer.parseInt(c[2]);
             int down = Integer.parseInt(c[7]);
+            if (!companionActive(companions.get(i))) {
+                if (hp > 0 && hp < Integer.parseInt(c[3])) {
+                    c[2] = String.valueOf(Math.min(Integer.parseInt(c[3]), hp + 2));
+                    companions.set(i, String.join("|", c));
+                }
+                continue;
+            }
             if (sb.length() > 0) sb.append(" ");
             if (hp <= 0 || down > 0) {
                 sb.append(c[0]).append(" is fallen (still ").append(down)
@@ -1462,10 +1506,9 @@ public class GameState {
                     sb.append(c[0]).append(" lands an aimed shot for ")
                       .append(dmg).append("!");
                 } else {
-                    String verb = "Warrior".equals(c[1]) ? "strikes"
-                        : "Shadow Mage".equals(c[1]) ? "works Shadowblitz"
-                        : "Ranger".equals(c[1]) ? "shoots"
-                        : "Bard".equals(c[1]) ? "sticht zu" : "greift an";
+                    String verb = "casts " + CampWorld.volleySpell(c[1],
+                        companionGearPower(c[0], "weapon"),
+                        companionGearPower(c[0], "amulet"));
                     sb.append(c[0]).append(" ").append(verb).append(" for ")
                       .append(dmg).append(".");
                 }
@@ -1847,6 +1890,12 @@ public class GameState {
             + resetManaAfterBattle("victory")
             + grow(boss ? "boss" : "victory",
                 boss ? "boss defeated" : "victory");
+        if (boss) {
+            for (String line : camp.openCamp(bossName, reputation)) {
+                recordJournal(line, Journal.STORY);
+                msg += " " + line;
+            }
+        }
         lastLoot = msg;
         for(String name:gearRecipients())if(companionSpecial(name,"Honeysegen"))healLivingCompanion(name,4);
         if (hasSpecial("Honeysegen")) {
@@ -1857,6 +1906,109 @@ public class GameState {
             }
         }
         return msg;
+    }
+
+    // --- rolling camp actions ---
+    public String campFeast() {
+        if (!camp.campOpen) return "No camp is set. Defeat an arch-enemy first.";
+        int heal = 8 + camp.feastHealBonus();
+        String target = healTarget();
+        if (!target.isEmpty()) applyHeal(target, heal);
+        camp.experience += 1;
+        camp.setVariable("camp_morale", camp.variable("camp_morale") + 1);
+        String msg = "🍖 Feast at the campfire: everyone eats together, "
+            + "tactics, quests and loot are discussed."
+            + (target.isEmpty() ? " Everyone is healthy."
+               : " " + target + " recovers " + heal + " HP (least first).")
+            + " Camp experience: " + camp.experience + ".";
+        recordJournal(msg, Journal.STORY);
+        return msg;
+    }
+    public String helpVisitor(int index) {
+        if (index < 0 || index >= camp.visitors.size())
+            return "Nobody is asking for help right now.";
+        CampWorld.Visitor v = camp.visitors.remove(index);
+        gold += v.rewardGold;
+        reputation += 1;
+        camp.setVariable("alliance_reputation",
+            camp.variable("alliance_reputation") + 1);
+        camp.experience += 1;
+        String msg = "🤝 The rolling camp helps " + v.name + ": " + v.need
+            + ". Done. +" + v.rewardGold + " gold, reputation +1. "
+            + "Word spreads: the camp supports humanity.";
+        recordJournal(msg, Journal.STORY);
+        return msg;
+    }
+    public String researchScroll() {
+        int base = 80;
+        int cost = base * (100 - camp.researchDiscountPercent()) / 100;
+        if (gold < cost)
+            return "Researching a skill scroll costs " + cost + " gold, you have " + gold + ".";
+        gold -= cost;
+        String[] learnable = {"wirbelwind","feuerball","eislanze","schattenschritt",
+            "blutrausch","donnerfaust","giftpfeil","honigregen","schildwall",
+            "steinhaut","flammenklinge","baerensegen"};
+        String id = learnable[rng.nextInt(learnable.length)];
+        inventory.add("Skill Scroll: " + SKILL_NAMES[skillIndex(id)]);
+        String msg = "📜 Research at the campfire creates a real Skill Scroll: "
+            + SKILL_NAMES[skillIndex(id)] + " (-" + cost + " gold). Learn it from the bag.";
+        recordJournal(msg, Journal.LOOT);
+        return msg;
+    }
+    public String hireAlly(String role) {
+        if (!CampWorld.oneOf(role, CampWorld.ALLY_ROLES))
+            return "Unknown ally role.";
+        int cost = 60;
+        if (gold < cost) return "An ally costs " + cost + " gold, you have " + gold + ".";
+        String[] names = {"Pell","Runa","Odo","Mirabel","Karg","Selin","Bodo"};
+        for (String name : names) {
+            if (camp.findPerson(name) == null) {
+                gold -= cost;
+                String msg = camp.addPerson(name, role, false, 1,
+                    "travels with the rolling camp");
+                recordJournal(msg, Journal.STORY);
+                return msg + " (-" + cost + " gold)";
+            }
+        }
+        return "No ally available right now.";
+    }
+    public String campText() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Style: ").append(camp.stylePreset);
+        if (!camp.styleText.isEmpty()) sb.append(" — ").append(camp.styleText);
+        sb.append("\nFocus: ").append(camp.focus)
+          .append(" · Feasts: ").append(camp.feastCount)
+          .append(" · Camp experience: ").append(camp.experience)
+          .append("\nAlliance reputation: ").append(camp.variable("alliance_reputation"))
+          .append(" · Morale: ").append(camp.variable("camp_morale"))
+          .append("\nSkill tree: ").append(camp.skillNodes.isEmpty()
+              ? "none yet" : String.join(", ", camp.skillNodes));
+        sb.append("\n\nActive party (").append(partySize()).append("/").append(MAX_PARTY).append("): You, Brumo");
+        for (String c : companions) {
+            String[] f = c.split("\\|", -1);
+            sb.append("\n").append(companionActive(c) ? "⚔ " : "🏕 ")
+              .append(f[0]).append(" (").append(f[1]).append(") HP ")
+              .append(f[2]).append("/").append(f[3])
+              .append(companionActive(c) ? "" : " — resting at camp");
+        }
+        if (!camp.roster.isEmpty()) {
+            sb.append("\n\nAlliances & roster:");
+            for (CampWorld.Person person : camp.roster)
+                sb.append("\n• ").append(person.label());
+        }
+        if (!camp.visitors.isEmpty()) {
+            sb.append("\n\nAt the campfire asking for help:");
+            for (CampWorld.Visitor v : camp.visitors)
+                sb.append("\n🧑 ").append(v.name).append(": ").append(v.need)
+                  .append(" (").append(v.rewardGold).append(" gold)");
+        }
+        if (!camp.triggers.isEmpty()) {
+            sb.append("\n\nArmed triggers:");
+            for (CampWorld.Trigger t : camp.triggers)
+                sb.append("\n⏰ ").append(t.label).append(" in ")
+                  .append(t.roomsLeft).append(" rooms");
+        }
+        return sb.toString();
     }
 
     public String equipmentProfile = "Balanced";
@@ -2421,6 +2573,16 @@ public class GameState {
         // Manifest timers/hooks tick once per room, journal-visible.
         for (String line : Manifest.tick(manifest))
             recordJournal(line, Journal.STORY);
+        for (CampWorld.Trigger trigger : camp.tickTriggers()) {
+            recordJournal("⏰ Trigger fired: " + trigger.label
+                + " (" + trigger.type + ").", Journal.STORY);
+            if ("help_quest".equals(trigger.type)
+                    || "camp_visitor".equals(trigger.type)) {
+                camp.visitors.add(new CampWorld.Visitor(trigger.label,
+                    "asks the rolling camp for help", 100));
+                camp.campOpen = true;
+            }
+        }
         String due = Manifest.dueEncounter(manifest);
         if (!due.isEmpty() && !"boss".equals(roomKind)
                 && currentScriptIndex != -1 || !due.isEmpty()
@@ -2877,6 +3039,7 @@ public class GameState {
                 tags.put(String.valueOf(tag.getKey()), tag.getValue());
             o.put("journalTags", tags);
             o.put("manifest", manifest.toJson());
+            o.put("camp", camp.toJson());
             o.put("growthThisDungeon", growthThisDungeon);
             o.put("lockedChest", lockedChest);
             return o.toString();
@@ -3037,6 +3200,7 @@ public class GameState {
                 }
             }
             g.manifest = Manifest.State.fromJson(o.optJSONObject("manifest"));
+            g.camp = CampWorld.fromJson(o.optJSONObject("camp"));
             g.growthThisDungeon = Math.max(0, o.optInt("growthThisDungeon", 0));
             g.lockedChest = o.optBoolean("lockedChest", false);
             // Old saves may hoard potions past the new caps: sell the

@@ -26,7 +26,7 @@ public class LlmProvider {
 
     public static final String DEFAULT_ENDPOINT =
         "https://api.ailinux.me/v1/client/chat";
-    public static final String DEFAULT_MODEL = "mistral/mistral-medium-latest";
+    public static final String DEFAULT_MODEL = "mistral/mistral-small-latest";
     public static final String GAMEMASTER_MODEL = "mistral/mistral-medium-latest";
     public static final String GAMEMASTER_FALLBACK_MODEL =
         "mistral/mistral-small-latest";
@@ -248,6 +248,15 @@ public class LlmProvider {
                 + "\"loot_bias\":\"lockpick\",\"trader_bias\":\"armor\","
                 + "\"element_bias\":\"fire\"}} "
                 + Manifest.guideline() + " "
+                + "Optional top-level tool_calls array: Game-MCP proposals "
+                + "with allowlisted tools create_stranger, create_ally "
+                + "(role Cook|Smith|Scout|Healer|Merchant|Scholar|Driver), "
+                + "set_world_variable, schedule_trigger "
+                + "(type stranger|camp_visitor|ambush|trader|shrine|help_quest), "
+                + "set_focus, camp_event, grant_experience. The engine "
+                + "validates caps, saves the run and enforces triggers. "
+                + "Design strangers, alliances and camp visitors who heard "
+                + "of the party and ask for help, matching the world style. "
                 + "Exactly 10 rooms. Room 5 is elite, room 10 is the boss "
                 + "room. At least 5 combat rooms, at most one trader, one "
                 + "shrine, one wanderer. Enemies want the party dead. "

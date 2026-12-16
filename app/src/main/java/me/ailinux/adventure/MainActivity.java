@@ -324,6 +324,8 @@ public class MainActivity extends Activity {
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         top.addView(smallButton("Party", v -> showParty()));
+        top.addView(smallButton("🔥 Camp", v -> showCamp()));
+        top.addView(smallButton("🤖 Auto", v -> showAutopilot()));
         top.addView(smallButton("Bag", v -> showInventory()));
         top.addView(smallButton("⚙", v -> showLlmSettings()));
         content.addView(top);
@@ -421,6 +423,7 @@ public class MainActivity extends Activity {
         if (audio != null) audio.resume(game);
     }
     @Override protected void onDestroy() {
+        autopilotHandler.removeCallbacks(autopilotTick);
         if (updater != null) updater.close();
         if (leaderboard != null) leaderboard.close();
         if (audio != null) { audio.close(); audio = null; }
@@ -728,12 +731,139 @@ public class MainActivity extends Activity {
     private void showParty() {
         TextView view = text(game.chapterTitle + "\n" + game.areaName + " · " + game.currentRoomTitle + "\n\n" + game.partyText() + "\n\n" + game.enemyGroupText()
             + "\n\nQuest: " + game.questText + "\nParty quest: " + game.partyQuest
+            + "\n\n" + game.campText()
             + "\n\nChapter chronicle:\n" + android.text.TextUtils.join("\n\n", game.chapterChronicle), 16, Color.WHITE);
         view.setPadding(dp(16), dp(16), dp(16), dp(16));
         ScrollView scroll = new ScrollView(this);
         scroll.addView(view);
         new AlertDialog.Builder(this).setTitle("Party, enemies & quests").setView(scroll)
             .setPositiveButton("Close", null).show();
+    }
+
+    private void showCamp() {
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(20), dp(12), dp(20), dp(4));
+        TextView view = text(game.campText(), 15, Color.WHITE);
+        form.addView(view);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(form);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle("🔥 Rolling Camp & Alliances").setView(scroll)
+            .setPositiveButton("Close", null).create();
+        Runnable refresh = () -> { view.setText(game.campText()); afterTurn(); };
+        form.addView(actionButton("🍖 Feast together", game.camp.campOpen,
+            v -> { append(game.campFeast(), Journal.STORY);
+                   if (audio != null) audio.play("campfire"); refresh.run(); }));
+        for (int i = 0; i < game.camp.visitors.size(); i++) {
+            final int idx = i;
+            CampWorld.Visitor vis = game.camp.visitors.get(i);
+            form.addView(actionButton("🤝 Help " + vis.name + " ("
+                + vis.rewardGold + " gold)", true,
+                v -> { append(game.helpVisitor(idx), Journal.STORY);
+                       if (audio != null) audio.play("coin"); refresh.run(); }));
+        }
+        form.addView(actionButton("📜 Research skill scroll", true,
+            v -> { append(game.researchScroll(), Journal.LOOT);
+                   if (audio != null) audio.play("scroll"); refresh.run(); }));
+        form.addView(actionButton("🧑 Hire ally (60 gold) ▾", true, v ->
+            new AlertDialog.Builder(this).setTitle("Ally role (non-combat)")
+                .setItems(CampWorld.ALLY_ROLES, (d, i) -> {
+                    append(game.hireAlly(CampWorld.ALLY_ROLES[i]), Journal.STORY);
+                    refresh.run();
+                }).setNegativeButton("Cancel", null).show()));
+        form.addView(actionButton("🌳 Campfire skill tree (2 XP) ▾", true, v ->
+            new AlertDialog.Builder(this)
+                .setTitle("Skill tree — XP " + game.camp.experience)
+                .setItems(CampWorld.SKILL_NODES, (d, i) -> {
+                    String node = CampWorld.SKILL_NODES[i];
+                    append(game.camp.learnNode(node)
+                        ? "🌳 Skill tree grows: " + node
+                        : "Not enough camp experience or already learned.",
+                        Journal.STORY);
+                    refresh.run();
+                }).setNegativeButton("Cancel", null).show()));
+        form.addView(actionButton("🎯 Focus: " + game.camp.focus + " ▾", true, v ->
+            new AlertDialog.Builder(this).setTitle("Prompt focus")
+                .setItems(CampWorld.FOCUS, (d, i) -> {
+                    game.camp.setFocus(CampWorld.FOCUS[i]);
+                    append("🎯 Focus set: " + game.camp.focus, Journal.STORY);
+                    refresh.run();
+                }).setNegativeButton("Cancel", null).show()));
+        for (String c : game.companions) {
+            String name = c.split("\\|", -1)[0];
+            boolean active = GameState.companionActive(c);
+            form.addView(actionButton((active ? "🏕 Bench " : "⚔ Activate ")
+                + name, true, v -> {
+                    append(game.toggleCompanion(name), Journal.STORY);
+                    refresh.run();
+                }));
+        }
+        dialog.show();
+    }
+
+    private final android.os.Handler autopilotHandler =
+        new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable autopilotTick = new Runnable() {
+        @Override public void run() {
+            if (!game.camp.autopilot || isFinishing() || isDestroyed()) return;
+            int hpPct = game.playerMaxHp == 0 ? 100
+                : game.playerHp * 100 / game.playerMaxHp;
+            String decision = game.camp.autopilotDecision(game.finished,
+                game.fighting(), "boss".equals(game.roomKind),
+                game.camp.campOpen, hpPct, game.encounterResolved,
+                "trader".equals(game.encounter));
+            if (decision.startsWith("stop")) {
+                game.camp.autopilot = false;
+                String msg = "🤖 Autopilot stopped: " + decision.substring(5)
+                    + ". Your move, Spetzl.";
+                append(msg, Journal.STORY);
+                android.widget.Toast.makeText(MainActivity.this, msg,
+                    android.widget.Toast.LENGTH_LONG).show();
+                afterTurn();
+                return;
+            }
+            game.camp.autopilotActions++;
+            switch (decision) {
+                case "attack": useSkillFlow("angriff"); break;
+                case "flee": append(game.flee(), Journal.COMBAT); afterTurn(); break;
+                case "leave":
+                    append(game.encounterAction("leave"), Journal.STORY);
+                    afterTurn(); break;
+                default: goNextRoom(); break;
+            }
+            autopilotHandler.postDelayed(this,
+                game.camp.autopilotTickSeconds * 1000L);
+        }
+    };
+
+    private void showAutopilot() {
+        String[] policies = {"cautious", "balanced", "reckless"};
+        new AlertDialog.Builder(this)
+            .setTitle("🤖 Autopilot — reduced time, notifications only")
+            .setMessage("Policy: " + game.camp.autopilotPolicy
+                + "\nTick: every " + game.camp.autopilotTickSeconds + "s"
+                + "\nBudget: " + game.camp.autopilotActions + "/"
+                + game.camp.autopilotBudget + " actions"
+                + "\nHard stops: boss, camp, budget, finished. "
+                + "Hardcore stays: the party can still fall.")
+            .setItems(policies, (d, i) -> {
+                game.camp.autopilotPolicy = policies[i];
+                game.camp.autopilot = true;
+                game.camp.autopilotActions = 0;
+                append("🤖 Autopilot on (" + policies[i] + ", every "
+                    + game.camp.autopilotTickSeconds + "s).", Journal.STORY);
+                autopilotHandler.removeCallbacks(autopilotTick);
+                autopilotHandler.postDelayed(autopilotTick, 3000);
+                afterTurn();
+            })
+            .setNegativeButton("Stop autopilot", (d, w) -> {
+                game.camp.autopilot = false;
+                autopilotHandler.removeCallbacks(autopilotTick);
+                append("🤖 Autopilot off.", Journal.STORY);
+                afterTurn();
+            })
+            .setNeutralButton("Close", null).show();
     }
 
     // --- inventory window: really opens ---
@@ -1184,16 +1314,29 @@ public class MainActivity extends Activity {
     }
 
     private void newGame() {
-        new AlertDialog.Builder(this).setTitle("Start a new adventure?")
-            .setMessage("This ends the current run and resets its snapshot history.")
-            .setNegativeButton("Cancel",null).setPositiveButton("New Run",(d,w) -> resetRun()).show();
+        new AlertDialog.Builder(this).setTitle("Start a new adventure? Choose your world style")
+            .setItems(CampWorld.STYLE_PRESETS, (d, i) -> {
+                String preset = CampWorld.STYLE_PRESETS[i];
+                EditText styleText = new EditText(this);
+                styleText.setHint("Optional setting prompt, e.g. play the A-Team, "
+                    + "cyberpunk knights, hunt only bosses …");
+                new AlertDialog.Builder(this)
+                    .setTitle(preset + " — setting prompt")
+                    .setView(styleText)
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("New Run", (x, w) ->
+                        resetRun(preset, styleText.getText().toString()))
+                    .show();
+            }).setNegativeButton("Cancel", null).show();
     }
 
-    private void resetRun() {
+    private void resetRun() { resetRun("Dark Fantasy", ""); }
+    private void resetRun(String stylePreset, String styleText) {
         String next = java.util.UUID.randomUUID().toString();
         try {
             SnapshotStore fresh = new SnapshotStore(new java.io.File(getFilesDir(),"snapshots/"+next));
             GameState newState = new GameState(System.currentTimeMillis());
+            newState.camp.setStyle(stylePreset, styleText);
             fresh.save(new org.json.JSONObject(SaveTransfer.export(newState)).put("generatingDungeon",true));
             SharedPreferences prefs = getSharedPreferences("ai-adventure",MODE_PRIVATE);
             if (!prefs.edit().putString("snapshot_run",next).putString("save",newState.toJson()).commit()) return;
@@ -1244,6 +1387,9 @@ public class MainActivity extends Activity {
                             org.json.JSONObject data =
                                 new org.json.JSONObject(reply.substring(a, b + 1));
                             append(game.applyDungeon(data));
+                            for (String line : game.camp.applyToolCalls(
+                                    data.optJSONArray("tool_calls")))
+                                append(line, Journal.STORY);
                             applied = true;
                         }
                     } catch (Exception e) {
@@ -1600,7 +1746,7 @@ public class MainActivity extends Activity {
                 String replacement = null;
                 for (String preferred : new String[]{
                         "mistral/ministral-3b-latest",
-                        "mistral/mistral-medium-latest"}) {
+                        "mistral/mistral-small-latest"}) {
                     for (CuratedCatalog.Entry entry : entries)
                         if (entry.id.equals(preferred)) replacement = preferred;
                     if (replacement != null) break;
@@ -1759,7 +1905,8 @@ public class MainActivity extends Activity {
             + ", Supplies: healing potions " + countItem("Heal Potion")
             + ", mana potions " + countItem("Mana Potion") + ", revive scrolls " + game.reviveCount()
             + ", " + game.skillsText() + ", turn " + game.turn
-            + ". Mechanical outcomes are authoritative; dialogue does not change them."
+            + ". " + game.camp.stylePrompt()
+            + " Mechanical outcomes are authoritative; dialogue does not change them."
             + "\nNarrative context (JSON data): " + game.storyContext()
             + "\nGamemaster snapshot (read-only JSON): "
             + Manifest.snapshot(game).toString();
@@ -1789,7 +1936,11 @@ public class MainActivity extends Activity {
 
     private void updateStatus() {
         if (audio != null) audio.update(game);
-        sceneView.setScene(paletteIndex(game.dungeonPalette), game.encounter, game.chapter);
+        int palette = "Cyberpunk".equals(game.camp.stylePreset) ? 4
+            : "Knight Age".equals(game.camp.stylePreset) ? 5
+            : "A-Team".equals(game.camp.stylePreset) ? 1
+            : paletteIndex(game.dungeonPalette);
+        sceneView.setScene(palette, game.encounter, game.chapter);
         statusLine.setText("Dungeon " + game.chapter + " · Rooms " + game.roomsCompleted
             + " (" + (game.roomsCompleted % 10) + "/10)"
             + " · " + (game.currentScriptIndex >= 0
