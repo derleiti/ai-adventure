@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.1 (build 42)
+
+- Segmented bars rebuilt: fixed allocation of exactly 5 equal slots for party and enemy group, black dividers, name plus HP/MP values inside each clearly separated segment; benched companions no longer occupy a combat slot, empty slots stay visible.
+- Enemies have real mana/energy with their own segmented mana bar; enemy special attacks cost energy and become weaker attacks when energy runs out.
+- Mana is energy: fast regeneration every turn for party and enemies. Skills with partial energy cast weaker instead of being rejected; with almost no energy a spell fizzles into a desperate different strike.
+- Irritation: taking hits and fizzled spells build irritation; low energy plus irritation grants noticeable HP toughness and boils over into healing.
+
 ## 0.7.0 (build 41)
 
 - Campfire world: after every defeated arch-enemy a feast and rolling camp open; people who heard of the heroic deed seek the campfire and ask for help (real rewards, reputation, alliances).

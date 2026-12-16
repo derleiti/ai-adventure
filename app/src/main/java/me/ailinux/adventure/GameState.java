@@ -153,6 +153,11 @@ public class GameState {
     public int companionMana = 6;
     public int companionMaxMana = 6;
     public int enemyHp = 14;
+    public int enemyMana = 8;
+    public int enemyMaxMana = 8;
+    public int irritation = 0;
+    private int partialPowerPercent = 100;
+    public String lastPartialNote = "";
     public int enemyMaxHp = 14;
     public int enemyAcBonus = 0;
     public int enemyDmgBonus = 0;
@@ -712,6 +717,7 @@ public class GameState {
         maxima.add(mana ? companionMaxMana : companionMaxMana);
         down.add(brumoDown);
         for (String c : companions) {
+            if (!companionActive(c)) continue;
             String[] f = c.split("\\|", -1);
             names.add(f[0]);
             if (mana) {
@@ -728,6 +734,51 @@ public class GameState {
             down.add(Integer.parseInt(f[7]));
         }
         return Mechanics.segments(names, values, maxima, down);
+    }
+
+    /** Segmented enemy bar model: same 5-slot allocation as the party. */
+    public List<Mechanics.Segment> enemySegments(boolean mana) {
+        List<String> names = new ArrayList<>();
+        List<Integer> values = new ArrayList<>();
+        List<Integer> maxima = new ArrayList<>();
+        List<Integer> down = new ArrayList<>();
+        if (enemyMaxHp > 0) {
+            names.add(enemyDisplayName);
+            values.add(mana ? enemyMana : enemyHp);
+            maxima.add(mana ? enemyMaxMana : enemyMaxHp);
+            down.add(enemyHp <= 0 ? 1 : 0);
+        }
+        for (String e : extraEnemies) {
+            String[] f = e.split("\\|", -1);
+            names.add(f[0]);
+            if (mana) {
+                values.add(f.length > 8 ? Integer.parseInt(f[8]) : 6);
+                maxima.add(f.length > 9 ? Integer.parseInt(f[9]) : 6);
+            } else {
+                values.add(Integer.parseInt(f[2]));
+                maxima.add(Integer.parseInt(f[3]));
+            }
+            down.add(Integer.parseInt(f[2]) <= 0 ? 1 : 0);
+        }
+        return Mechanics.segments(names, values, maxima, down);
+    }
+
+    /** Irritation: low energy makes you noticeably tougher. */
+    public int irritationHpBonus() {
+        int deficit = Math.max(0, playerMaxMana - playerMana);
+        return Math.min(15, irritation / 2 + deficit / 2);
+    }
+    public String gainIrritation(int amount) {
+        irritation = Math.min(30, irritation + amount);
+        if (irritation >= 20 && playerHp > 0 && playerHp < playerMaxHp) {
+            int bonus = Math.max(3, irritationHpBonus());
+            int heal = Math.min(bonus, playerMaxHp - playerHp);
+            playerHp += heal;
+            irritation /= 2;
+            return " 😤 Irritation boils over: +" + heal
+                + " HP (low-energy toughness).";
+        }
+        return "";
     }
 
     public static int percent(int value, int maximum) {
@@ -780,14 +831,27 @@ public class GameState {
                 companions.set(i, String.join("|", c));
             }
         }
-        int regen = hasSpecial("Manafluss") ? 2 : 1;
+        // Mana is energy: fast regeneration when not under load.
+        int regen = hasSpecial("Manafluss") ? 5 : 3;
         playerMana = Math.min(playerMaxMana, playerMana + regen);
-        companionMana = Math.min(companionMaxMana, companionMana + Math.max(regen,companionSpecial("Brumo","Manafluss")?2:1));
+        companionMana = Math.min(companionMaxMana, companionMana
+            + (companionSpecial("Brumo","Manafluss") ? 5 : 3));
         for(int i=0;i<companions.size();i++){
             String[] c=companions.get(i).split("\\|",-1);
-            if(Integer.parseInt(c[2])<=0||!companionSpecial(c[0],"Manafluss"))continue;
-            for(String[] base:COMPANION_POOL)if(base[0].equals(c[0]))c[4]=String.valueOf(Math.min(Integer.parseInt(base[3]),Integer.parseInt(c[4])+1));
+            if(Integer.parseInt(c[2])<=0)continue;
+            for(String[] base:COMPANION_POOL)if(base[0].equals(c[0]))
+                c[4]=String.valueOf(Math.min(Integer.parseInt(base[3]),
+                    Integer.parseInt(c[4]) + (companionSpecial(c[0],"Manafluss") ? 4 : 2)));
             companions.set(i,String.join("|",c));
+        }
+        enemyMana = Math.min(enemyMaxMana, enemyMana + 3);
+        for(int i=0;i<extraEnemies.size();i++){
+            String[] e=extraEnemies.get(i).split("\\|",-1);
+            if(e.length>9 && Integer.parseInt(e[2])>0){
+                e[8]=String.valueOf(Math.min(Integer.parseInt(e[9]),
+                    Integer.parseInt(e[8])+2));
+                extraEnemies.set(i,String.join("|",e));
+            }
         }
     }
 
@@ -880,6 +944,8 @@ public class GameState {
             if (!element.isEmpty()
                     && element.equals(Mechanics.enemyElement(enemyName)))
                 dmg = Mechanics.applyResistance(dmg, 30);
+            if (partialPowerPercent < 100)
+                dmg = Math.max(1, dmg * partialPowerPercent / 100);
             damagePrimary(dmg);
         }
         return new int[]{roll, ac, dmg};
@@ -927,7 +993,6 @@ public class GameState {
         if (finished) return "The adventure is over.";
         if (playerHp <= 0 || playerDown > 0) return "You are down. Let the party fight.";
         if (skillCooldown(id) > 0) return "Skill is on cooldown.";
-        if (SKILL_MANA[idx] > playerMana) return "Not enough mana.";
         boolean support = id.equals("heiltrank") || id.equals("manatrank")
             || id.equals("brumo_heil") || id.equals("honigregen") || id.equals("baerensegen");
         if (!support && !fighting()) return "There is no active fight.";
@@ -967,9 +1032,26 @@ public class GameState {
             return "⏳ " + SKILL_ICONS[idx] + " " + SKILL_NAMES[idx]
                 + " still " + skillCooldown(id)
                 + (skillCooldown(id) == 1 ? " round" : " rounds") + " to wait.";
-        if (SKILL_MANA[idx] > playerMana)
-            return "Brumo: Nicht genug Mana for " + SKILL_NAMES[idx]
-                + " (" + playerMana + "/" + SKILL_MANA[idx] + "). Drink a Mana Potion or wait.";
+        int manaCost = SKILL_MANA[idx];
+        partialPowerPercent = 100;
+        String partialNote = "";
+        if (manaCost > 0 && playerMana < manaCost) {
+            if (playerMana * 3 < manaCost) {
+                // Not enough energy to shape the spell: it collapses into
+                // a desperate different attack instead of a clean cast.
+                beginTurn();
+                playerMana = 0;
+                if (SKILL_CD[idx] > 0) skillCooldowns.put(id, SKILL_CD[idx] / 2);
+                int dmg = Math.max(1, (rng.nextInt(6) + 2 + weaponPower()) / 2);
+                damagePrimary(dmg);
+                return "💥 " + SKILL_NAMES[idx] + " fizzles for lack of energy"
+                    + " and collapses into a desperate strike for " + dmg
+                    + ". Enemy HP: " + enemyHp + gainIrritation(6);
+            }
+            partialPowerPercent = Math.max(35, playerMana * 100 / manaCost);
+            lastPartialNote = partialNote = " (partial energy " + playerMana + "/" + manaCost
+                + ", weaker cast)";
+        }
         boolean combatOnly = !id.equals("heiltrank") && !id.equals("manatrank")
             && !id.equals("brumo_heil") && !id.equals("honigregen")
             && !id.equals("baerensegen") && !id.equals("verteidigen");
@@ -1005,7 +1087,7 @@ public class GameState {
         if (id.equals("heiltrank")) return usePotion();
         if (id.equals("manatrank")) return useManaPotion();
         beginTurn();
-        playerMana -= SKILL_MANA[idx];
+        playerMana = Math.max(0, playerMana - manaCost);
         if (SKILL_CD[idx] > 0) skillCooldowns.put(id, SKILL_CD[idx]);
         int wp = weaponPower();
         int lvl = skillLevel(id);
@@ -1110,6 +1192,7 @@ public class GameState {
             int setBonus = CampWorld.setBonus(java.util.Arrays.asList(
                 itemName(weaponItem), itemName(armorItem), itemName(amuletItem)));
             int dmg = rng.nextInt(8) + 3 + weaponPower() + setBonus
+                + irritation / 10
                 + (camp.skillNodes.contains("battle_cohesion") ? 2 : 0)
                 + (flameBladeTurns > 0 ? 4 : 0);
             if (demonFormTurns > 0) {
@@ -1339,6 +1422,8 @@ public class GameState {
                 enemyHp = Integer.parseInt(e[2]);
                 enemyMaxHp = Integer.parseInt(e[3]);
                 enemyPoisonTurns = Integer.parseInt(e[7]);
+                enemyMana = e.length > 8 ? Integer.parseInt(e[8]) : 6;
+                enemyMaxMana = e.length > 9 ? Integer.parseInt(e[9]) : 6;
                 enemyAcBonus = Math.min(4, (depth - 1) / 2);
                 enemyDmgBonus = Math.min(5, depth - 1);
                 enemyStunned = false;
@@ -1557,12 +1642,19 @@ public class GameState {
             }
             int[] d = enemyDmgFor(atk[1]);
             boolean primary = "1".equals(atk[2]);
+            int energyCost = primary ? 3 : 2;
+            boolean weakAttack = false;
+            if (primary) {
+                if (enemyMana < energyCost) weakAttack = true;
+                enemyMana = Math.max(0, enemyMana - energyCost);
+            }
             int bonus = primary ? enemyDmgBonus : Math.min(5, depth - 1);
             int dmg = d[0] + bonus + rng.nextInt(d[1] - d[0] + 1);
             if (primary && enemyAngry) dmg += 2;
             if (primary && enemySlowed) {
                 dmg = Math.max(1, dmg - 3); enemySlowed = false;
             }
+            if (weakAttack) dmg = Math.max(1, dmg / 2);
             if ("player".equals(target) && guarding) {
                 dmg = Math.max(1, dmg / 2); guarding = false;
             }
@@ -1576,6 +1668,8 @@ public class GameState {
                         atkElement);
                 if (pct > 0) dmg = Mechanics.applyResistance(dmg, pct);
             }
+            if (weakAttack) sb.append(atk[0])
+                .append(" lacks energy, weaker attack. ");
             sb.append(hurtParty(target, dmg, atk[0]));
             if (("player".equals(target) ? hasSpecial("Dornen") : companionSpecial("brumo".equals(target)?"Brumo":target,"Dornen")) && primary
                     && enemyHp > 0) {
@@ -1637,6 +1731,7 @@ public class GameState {
     private String hurtParty(String target, int dmg, String attacker) {
         if ("player".equals(target)) {
             playerHp = Math.max(0, playerHp - dmg);
+            irritation = Math.min(30, irritation + 3);
             String line = attacker + " hits you for " + dmg
                 + ". Your HP: " + playerHp + ".";
             if (playerHp <= 0 && playerDown == 0) {
@@ -2450,6 +2545,8 @@ public class GameState {
             enemyDmgBonus += 3;
         }
         enemyHp = enemyMaxHp;
+        enemyMaxMana = bossRoom ? 14 : eliteRoom ? 11 : 8;
+        enemyMana = enemyMaxMana;
         enemyStunned = false;
         enemySlowed = false;
         enemyPoisonTurns = 0;
@@ -2481,7 +2578,7 @@ public class GameState {
             String mname = (chapter > 1 && !chapterEnemyAdj.isEmpty())
                 ? chapterEnemyAdj + "-" + mtype : mtype;
             extraEnemies.add(mname + " " + (i + 2) + "|" + mtype + "|" + mhp
-                + "|" + mhp + "|0|0|0|0");
+                + "|" + mhp + "|0|0|0|0|6|6");
         }
     }
 
@@ -3007,6 +3104,9 @@ public class GameState {
             o.put("dungeon", dungeon == null ? JSONObject.NULL
                                              : dungeon.toJson());
             o.put("enemyDisplayName", enemyDisplayName);
+            o.put("enemyMana", enemyMana);
+            o.put("enemyMaxMana", enemyMaxMana);
+            o.put("irritation", irritation);
             o.put("enemyPoisonTurns", enemyPoisonTurns);
             o.put("enemyStunned", enemyStunned);
             o.put("enemySlowed", enemySlowed);
@@ -3199,6 +3299,9 @@ public class GameState {
                     }
                 }
             }
+            g.enemyMana = Math.max(0, o.optInt("enemyMana", 8));
+            g.enemyMaxMana = Math.max(1, o.optInt("enemyMaxMana", 8));
+            g.irritation = Math.max(0, Math.min(30, o.optInt("irritation", 0)));
             g.manifest = Manifest.State.fromJson(o.optJSONObject("manifest"));
             g.camp = CampWorld.fromJson(o.optJSONObject("camp"));
             g.growthThisDungeon = Math.max(0, o.optInt("growthThisDungeon", 0));

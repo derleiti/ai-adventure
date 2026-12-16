@@ -61,9 +61,9 @@ final class SaveTransfer {
 
     private static void validateActor(String actor) throws IOException {
         String[] parts = actor.split("\\|",-1);
-        if (parts.length != 8 && parts.length != 9) throw new IOException("Invalid actor record");
+        if (parts.length < 8 || parts.length > 10) throw new IOException("Invalid actor record");
         if (parts.length == 9 && !"0".equals(parts[8]) && !"1".equals(parts[8])) throw new IOException("Invalid actor active flag");
-        for (int i=2;i<8;i++) {
+        for (int i=2;i<parts.length;i++) {
             try { if (Integer.parseInt(parts[i]) < 0) throw new IOException("Negative actor attribute"); }
             catch (NumberFormatException e) { throw new IOException("Invalid actor attribute"); }
         }

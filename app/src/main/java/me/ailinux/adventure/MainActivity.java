@@ -207,7 +207,8 @@ public class MainActivity extends Activity {
     private TextView enemyLabel;
     private LinearLayout partyHpBar;
     private LinearLayout partyManaBar;
-    private ProgressBar enemyHpBar;
+    private LinearLayout enemyHpBar;
+    private LinearLayout enemyManaBar;
     private ListView journalView;
     private JournalAdapter journalAdapter;
     private int journalFilter = Journal.ALL;
@@ -343,13 +344,17 @@ public class MainActivity extends Activity {
         enemyLabel.setMaxLines(2);
         enemyLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
         enemyLabel.setOnClickListener(v -> showParty());
-        enemyHpBar = bar(Color.rgb(220, 60, 60));
+        enemyHpBar = new LinearLayout(this);
+        enemyHpBar.setOrientation(LinearLayout.HORIZONTAL);
+        enemyManaBar = new LinearLayout(this);
+        enemyManaBar.setOrientation(LinearLayout.HORIZONTAL);
         content.addView(playerLabel);
         content.addView(partyHpBar);
         content.addView(partyManaBar);
         content.addView(companionLabel);
         content.addView(enemyLabel);
         content.addView(enemyHpBar);
+        content.addView(enemyManaBar);
 
         LinearLayout stage = panel();
         LinearLayout filters = row();
@@ -486,15 +491,15 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Segmented party bar: one segment per member, width proportional
-     * to the maximum, black dividers, name above each segment.
+     * Segmented bar: fixed 5 equal slots, black dividers, name and
+     * HP/MP values inside each clearly separated segment.
      */
     private void rebuildSegmentBar(LinearLayout container,
                                    List<Mechanics.Segment> segments,
                                    boolean mana) {
         container.removeAllViews();
-        for (int i = 0; i < segments.size(); i++) {
-            Mechanics.Segment seg = segments.get(i);
+        for (int i = 0; i < 5; i++) {
+            Mechanics.Segment seg = i < segments.size() ? segments.get(i) : null;
             if (i > 0) {
                 View divider = new View(this);
                 divider.setBackgroundColor(Color.BLACK);
@@ -503,9 +508,9 @@ public class MainActivity extends Activity {
             }
             LinearLayout column = new LinearLayout(this);
             column.setOrientation(LinearLayout.VERTICAL);
-            TextView name = text(seg.name
-                + (seg.downRounds > 0 ? " (" + seg.downRounds + ")" : ""),
-                10, Color.WHITE);
+            TextView name = text(seg == null ? "—"
+                : seg.name + (seg.downRounds > 0 ? " (" + seg.downRounds + ")" : ""),
+                10, seg == null ? Color.rgb(110, 115, 130) : Color.WHITE);
             name.setMaxLines(1);
             name.setEllipsize(android.text.TextUtils.TruncateAt.END);
             name.setGravity(Gravity.CENTER);
@@ -513,7 +518,7 @@ public class MainActivity extends Activity {
             LinearLayout track = new LinearLayout(this);
             track.setOrientation(LinearLayout.HORIZONTAL);
             track.setBackgroundColor(Color.rgb(40, 40, 48));
-            int pct = seg.percent();
+            int pct = seg == null ? 0 : seg.percent();
             View fill = new View(this);
             fill.setBackgroundColor(mana ? Color.rgb(70, 130, 240)
                 : hpColor(pct));
@@ -523,13 +528,14 @@ public class MainActivity extends Activity {
             track.addView(rest, new LinearLayout.LayoutParams(
                 0, dp(mana ? 6 : 9), Math.max(0, 100 - pct)));
             column.addView(track);
-            TextView value = text(seg.value + "/" + seg.maximum, 9,
+            TextView value = text(seg == null ? "empty"
+                : (mana ? "MP " : "HP ") + seg.value + "/" + seg.maximum, 9,
                 Color.rgb(220, 225, 235));
             value.setGravity(Gravity.CENTER);
             value.setMaxLines(1);
             column.addView(value);
-            container.addView(column, new LinearLayout.LayoutParams(
-                0, -2, seg.weight()));
+            // Fixed allocation: exactly 5 equal slots, clearly separated.
+            container.addView(column, new LinearLayout.LayoutParams(0, -2, 1));
         }
     }
 
@@ -1971,10 +1977,12 @@ public class MainActivity extends Activity {
                 + " · AC " + game.enemyAc()
                 + ("boss".equals(game.roomKind) ? " · BOSS" : ""));
             enemyHpBar.setVisibility(View.VISIBLE);
-            enemyHpBar.setProgress(ePct);
-            enemyHpBar.setProgressTintList(ColorStateList.valueOf(hpColor(ePct)));
+            enemyManaBar.setVisibility(View.VISIBLE);
+            rebuildSegmentBar(enemyHpBar, game.enemySegments(false), false);
+            rebuildSegmentBar(enemyManaBar, game.enemySegments(true), true);
         } else {
             enemyHpBar.setVisibility(View.GONE);
+            enemyManaBar.setVisibility(View.GONE);
             enemyLabel.setText(encounterTitle());
         }
         if (input != null) input.setHint(
@@ -1985,7 +1993,9 @@ public class MainActivity extends Activity {
             + " · Mana " + countItem("Mana Potion") + "/" + Mechanics.MANA_POTION_CAP
             + " · Lockpicks " + countItem("Lockpick") + "/" + Mechanics.LOCKPICK_CAP
             + " · Revive " + game.reviveCount() + "/" + GameState.REVIVE_LIMIT
-            + " · Demon " + game.demonCharge + "/100");
+            + " · Demon " + game.demonCharge + "/100"
+            + " · 😤 Irritation " + game.irritation
+            + " (+" + game.irritationHpBonus() + " HP toughness)");
         refreshJournal();
         rebuildSkills();
         rebuildActions();
