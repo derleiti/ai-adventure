@@ -2,7 +2,7 @@
 
 An endless Android text RPG with Brumo the bear, a travelling camp and a game master that can improvise. Pick a setting, recruit a party and see how far you get on one life.
 
-[Download the signed Android APK](https://github.com/derleiti/ai-adventure/releases/latest/download/ai-adventure.apk) · [Release notes](https://github.com/derleiti/ai-adventure/releases/latest) · [Source for v0.9.2](https://github.com/derleiti/ai-adventure/tree/v0.9.2)
+[Download the signed Android APK](https://github.com/derleiti/ai-adventure/releases/latest/download/ai-adventure.apk) · [Release notes](https://github.com/derleiti/ai-adventure/releases/latest) · [Source for v0.9.2](https://github.com/derleiti/ai-adventure/tree/v0.9.3)
 
 ## Install or update
 
@@ -36,7 +36,7 @@ Online AI sends game context and messages to TriForce for processing. Avoid putt
 For the version described here, check out the release tag. The default branch may contain older gameplay code.
 
 ```sh
-git clone --branch v0.9.2 https://github.com/derleiti/ai-adventure.git
+git clone --branch v0.9.3 https://github.com/derleiti/ai-adventure.git
 cd ai-adventure
 bash tools/test_java.sh
 gradle :app:assembleDebug
