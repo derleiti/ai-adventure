@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.3
+
+- Restores AI dialogue and dungeon generation with TriForce verified free models (PR #13 inference fix on top of 0.9.2).
+- Main now contains the full 0.9.0-0.9.2 camp/generative stack plus updated README and asset licensing.
+- No gameplay balance change beyond the inference fix; camp research overhaul and truth-in-UI fixes are tracked as issues #15 and #16.
+
+Update from 0.9.2 in Game settings -> Check for updates. Keep your existing installation to retain your saves.
+
 ## 0.9.2
 
 - Jorin tells one of four rotating stories per visit. Gain one Camp XP up to the cap. A Charisma result of 12 or higher earns a healing potion even if you have some already. At capacity, the normal overflow sale applies.
