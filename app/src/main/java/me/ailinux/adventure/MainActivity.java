@@ -1539,21 +1539,9 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 java.util.List<CuratedCatalog.Entry> entries = CuratedCatalog.fetch();
-                for (CuratedCatalog.Entry entry : entries)
-                    if (entry.id.equals(current)) return;
-                String replacement = null;
-                for (String preferred : new String[]{
-                        "mistral/ministral-3b-latest",
-                        "mistral/mistral-medium-latest"}) {
-                    for (CuratedCatalog.Entry entry : entries)
-                        if (entry.id.equals(preferred)) replacement = preferred;
-                    if (replacement != null) break;
-                }
-                if (replacement == null) {
-                    java.util.List<CuratedCatalog.Entry> choices =
-                        CuratedCatalog.select(entries, "Dialog", true);
-                    if (!choices.isEmpty()) replacement = choices.get(0).id;
-                }
+                // Profile-first replacement; name preference only as
+                // fallback when no measured profile exists.
+                String replacement = CuratedCatalog.replacementFor(current, entries);
                 if (replacement == null || replacement.equals(current)) return;
                 final String chosen = replacement;
                 runOnUiThread(() -> {
@@ -1564,8 +1552,8 @@ public class MainActivity extends Activity {
                         .putString("llm_model", chosen)
                         .apply();
                     loadLlmConfig();
-                    append("Brumo: Curated model list synced. " + current
-                        + " is not verified right now, so I switched to " + chosen + ".");
+                    append("Brumo: Curated model list synced. Switched model from " + current
+                        + " to " + chosen + " (profile recommendation).");
                     checkpoint();
                 });
             } catch (Exception ignored) {
@@ -1576,7 +1564,7 @@ public class MainActivity extends Activity {
 
     private void chooseCuratedRole(java.util.List<CuratedCatalog.Entry> entries,EditText endpoint,EditText model,EditText key){
         String[] roles={"Dialog","Gamemaster","Companion","All"};
-        new AlertDialog.Builder(this).setTitle("Model preference (heuristic)")
+        new AlertDialog.Builder(this).setTitle("Model preference (measured profile)")
             .setItems(roles,(d,i)->chooseCuratedModel(entries,roles[i],endpoint,model,key))
             .setNegativeButton("Cancel",null).show();
     }
@@ -1587,7 +1575,7 @@ public class MainActivity extends Activity {
             return;
         }
         String[] labels=new String[choices.size()];
-        for(int j=0;j<labels.length;j++)labels[j]=choices.get(j).toString();
+        for(int j=0;j<labels.length;j++)labels[j]=choices.get(j).label(role);
         new AlertDialog.Builder(this).setTitle(role+" — curated HTTP 200")
             .setItems(labels,(x,j)->{
                 endpoint.setText(LlmProvider.DEFAULT_ENDPOINT);

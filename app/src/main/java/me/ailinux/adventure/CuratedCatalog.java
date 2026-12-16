@@ -8,21 +8,79 @@ final class CuratedCatalog {
     static final String URL = "https://api.ailinux.me/v1/client/models";
     static final class Entry {
         final String id, availability, freeStatus;
+        // Measured role profile from TriForce; empty when the payload has
+        // no profile (old backend). Profile beats name heuristics.
+        final Map<String,Double> profileScores=new HashMap<>();
+        final Map<String,String> profileStatus=new HashMap<>();
+        final Map<String,Long> profileLatency=new HashMap<>();
         Entry(String id,String availability,String freeStatus){
             this.id=id;this.availability=availability;this.freeStatus=freeStatus;
         }
         boolean available(){return "ok".equals(availability);}
+        static String profileRole(String role){
+            if("Dialog".equals(role))return "dialogue_fast";
+            if("Gamemaster".equals(role))return "gamemaster_json";
+            if("Companion".equals(role))return "companion_decision";
+            return null;
+        }
+        boolean hasProfile(String role){
+            String key=profileRole(role);
+            return key!=null&&profileScores.containsKey(key)
+                &&!"not_checked".equals(profileStatus.get(key))
+                &&!"stale".equals(profileStatus.get(key));
+        }
         int roleScore(String role){
-            String name=id.toLowerCase(Locale.ROOT);
             int score=available()?100:0;
+            if(hasProfile(role)){
+                String key=profileRole(role);
+                score+=(int)Math.round(profileScores.get(key)*100);
+                if("recommended".equals(profileStatus.get(key)))score+=30;
+                Long latency=profileLatency.get(key);
+                if(latency!=null&&latency>0)score-=Math.min(20,(int)(latency/500));
+                return score;
+            }
+            // Fallback only when no measured profile exists.
+            String name=id.toLowerCase(Locale.ROOT);
             if("Dialog".equals(role)&&(name.contains("flash")||name.contains("mini")||name.contains("small")||name.contains("nano")||name.contains("ministral")))score+=20;
             if("Gamemaster".equals(role)&&(name.contains("large")||name.contains("pro")||name.contains("397b")||name.contains("120b")||name.contains("medium")||name.contains("sonnet")||name.contains("gpt-5")||name.contains("ultra")))score+=20;
             if("Companion".equals(role)&&(name.contains("gemma")||name.contains("small")||name.contains("kimi")||name.contains("ministral")))score+=20;
             return score;
         }
+        String profileLabel(String role){
+            if(!hasProfile(role))return "";
+            String key=profileRole(role);
+            return " ["+role+": "+profileStatus.get(key)+" "
+                +Math.round(profileScores.get(key)*100)+"]";
+        }
         @Override public String toString(){
             return id+" [curated HTTP 200]";
         }
+        String label(String role){return toString()+profileLabel(role);}
+    }
+    // Replacement for a stored model: null keeps the stored model. Switch
+    // only when it left the curated list, or its measured Dialog profile
+    // is clearly unsuitable and a recommended model exists.
+    static String replacementFor(String current,List<Entry> entries){
+        Entry stored=null;
+        for(Entry entry:entries)if(entry.id.equals(current))stored=entry;
+        List<Entry> choices=select(entries,"Dialog",true);
+        if(choices.isEmpty())return null;
+        if(stored==null){
+            for(String preferred:new String[]{
+                    "mistral/ministral-3b-latest","mistral/mistral-medium-latest"})
+                for(Entry entry:choices)
+                    if(entry.id.equals(preferred)&&!entry.hasProfile("Dialog"))
+                        return preferred;
+            return choices.get(0).id.equals(current)?null:choices.get(0).id;
+        }
+        if(stored.hasProfile("Dialog")
+                &&"not_recommended".equals(stored.profileStatus.get("dialogue_fast"))){
+            Entry best=choices.get(0);
+            if(!best.id.equals(current)
+                    &&"recommended".equals(best.profileStatus.get("dialogue_fast")))
+                return best.id;
+        }
+        return null;
     }
     static List<Entry> select(List<Entry> entries,String role,boolean availableOnly){
         List<Entry> result=new ArrayList<>();
@@ -62,7 +120,23 @@ final class CuratedCatalog {
                 for(int j=0;j<capabilities.length();j++)if("chat".equals(capabilities.optString(j)))chat=true;
                 if(!chat)continue;
             }
-            result.add(new Entry(id,state,d.optString("free_status","unknown")));
+            Entry entry=new Entry(id,state,d.optString("free_status","unknown"));
+            JSONObject profile=d.optJSONObject("profile");
+            JSONObject roles=profile==null?null:profile.optJSONObject("roles");
+            if(roles!=null){
+                Iterator<String> keys=roles.keys();
+                while(keys.hasNext()){
+                    String role=keys.next();
+                    JSONObject r=roles.optJSONObject(role);
+                    if(r==null)continue;
+                    if(r.has("score")&&!r.isNull("score"))
+                        entry.profileScores.put(role,r.optDouble("score",0));
+                    entry.profileStatus.put(role,r.optString("status","not_checked"));
+                    if(r.has("latency_ms_p50")&&!r.isNull("latency_ms_p50"))
+                        entry.profileLatency.put(role,r.optLong("latency_ms_p50",0));
+                }
+            }
+            result.add(entry);
         }
         if(result.isEmpty())throw new IOException("Empty curated catalog");
         return result;
