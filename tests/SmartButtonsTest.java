@@ -33,6 +33,7 @@ public class SmartButtonsTest {
         check(g.camp.experience >= 1, "skill research progress");
         GameState r = GameState.fromJson(g.toJson());
         check(r != null && r.smartUses == g.smartUses, "smartUses saved");
+        g.enemyHp=0;g.extraEnemies.clear();g.lootClaimed=true;
         g.camp.openCamp("Test Arch-Enemy", 5);
         int invBefore = g.inventory.size();
         String help = g.helpVisitor(0);

@@ -774,7 +774,14 @@ public class MainActivity extends Activity {
             form.addView(actionButton("🤝 Help " + vis.name + " ("
                 + vis.rewardGold + " gold)", true,
                 v -> { append(game.helpVisitor(idx), Journal.STORY);
-                       if (audio != null) audio.play("coin"); refresh.run(); }));
+                       if (audio != null) audio.play("coin"); refresh.run(); dialog.dismiss(); }));
+        }
+        for(CampWorld.Person person:game.camp.roster){
+            form.addView(actionButton("Retire "+person.name,game.camp.campOpen&&!game.fighting(),
+                v->new AlertDialog.Builder(this).setTitle("Say farewell to "+person.name+"?")
+                .setMessage(person.fate).setPositiveButton("Retire",(d,i)->{
+                    append(game.retire(person.name),Journal.STORY);refresh.run();dialog.dismiss();
+                }).setNegativeButton("Stay",null).show()));
         }
         org.json.JSONObject plan=game.registry.plans.get("create_skill");
         for(String branch:new String[]{"attack","defense","heal"}){
@@ -1646,7 +1653,7 @@ public class MainActivity extends Activity {
             }
         }
         // An NPC may start the dialogue: the enemy taunts first.
-        String script = game.scriptLineForRoom();
+        String script = game.onRescue()?"":game.scriptLineForRoom();
         if (!script.isEmpty()) append(script);
         if ("combat".equals(game.encounter) && game.enemiesAlive() > 0 && !game.enemyNeutral) {
             append(game.enemyDisplayName + ": " + enemyTaunt(), Journal.DIALOGUE);

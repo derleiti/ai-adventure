@@ -684,6 +684,7 @@ public class GameState {
             return "Flee roll " + roll + ": the way is blocked! "
                 + enemyTurn();
         }
+        if(onRescue())return advanceRescue(true);
         encounter = "crossroads";
         roomKind = "crossroads";
         encounterResolved = false;
@@ -1691,7 +1692,7 @@ public class GameState {
             }
             if (weakAttack) dmg = Math.max(1, dmg / 2);
             if ("player".equals(target) && guarding) {
-                dmg = Math.max(1, dmg / 2); guarding = false;
+                dmg = Math.max(1, dmg / 2 - Math.min(3,skillLevel("verteidigen")-1)); guarding = false;
             }
             // Gear resistances reduce elemental enemy damage.
             String atkElement = Mechanics.enemyElement(atk[1]);
@@ -2033,8 +2034,8 @@ public class GameState {
         if (lootClaimed) return "The enemy is defeated. Der Loot is already eingesammelt.";
         lootClaimed = true;
         kills++;
-        boolean boss = "boss".equals(roomKind)
-            || (dungeon == null && room >= ROOM_NAMES.length - 1);
+        boolean boss = !onRescue() && ("boss".equals(roomKind)
+            || (dungeon == null && room >= ROOM_NAMES.length - 1));
         camp.experience=Math.min(999,camp.experience+1);
         String msg = "Enemy Party defeated! " + rollLoot("kill", boss)
             + resetManaAfterBattle("victory")
@@ -2047,6 +2048,12 @@ public class GameState {
                 msg += " " + line;
             }
             camp.visitors.addAll(waiting);
+            for(CampWorld.Person person:camp.roster){
+                if(person.combatant)continue;
+                String contribution=person.role.equals("Scholar")?"Mana Potion":"Heal Potion";
+                msg+=" "+person.name+": "+(person.fate.isEmpty()?"We look after our own.":person.fate)
+                    +" "+addConsumable(contribution,1);
+            }
         }
         lastLoot = msg;
         for(String name:gearRecipients())if(companionSpecial(name,"Honeysegen"))healLivingCompanion(name,4);
@@ -2076,16 +2083,19 @@ public class GameState {
         recordJournal(msg, Journal.STORY);
         return msg;
     }
+    private JSONObject rescue;
+    boolean onRescue(){return rescue!=null;}
+
     public String helpVisitor(int index) {
-        if (index < 0 || index >= camp.visitors.size())
-            return "Nobody is asking for help right now.";
-        CampWorld.Visitor v = camp.visitors.remove(index);
-        gold += v.rewardGold;
-        reputation += 1;
-        camp.setVariable("alliance_reputation",
-            camp.variable("alliance_reputation") + 1);
-        camp.experience += 1;
-        signal("on_visitor_helped",1);
+        if(finished||fighting()||!camp.campOpen||onRescue()||!lootClaimed
+                ||!"combat".equals(encounter)||index<0||index>=camp.visitors.size())
+            return "Finish the current encounter before accepting a rescue.";
+        CampWorld.Visitor v=camp.visitors.remove(index);
+        try{
+            rescue=new JSONObject().put("name",v.name).put("need",v.need)
+                .put("reward",v.rewardGold).put("stage",1).put("returnKind",roomKind)
+                .put("returnTitle",currentRoomTitle).put("returnEnemy",enemyDisplayName);
+        }catch(JSONException ex){throw new IllegalStateException(ex);}
         String gift;
         int roll = rng.nextInt(4);
         if (roll == 0) { gift = addConsumable("Heal Potion", 2); }
@@ -2099,13 +2109,43 @@ public class GameState {
                     "honigregen","schildwall"}[rng.nextInt(6)])]);
             gift = "a skill scroll for research";
         }
-        String msg = "🤝 The rolling camp helps " + v.name + ": " + v.need
-            + ". Done. +" + v.rewardGold + " gold, reputation +1. "
-            + v.name + " arrived with loot to help out: " + gift + ". "
-            + "Word spreads: the camp supports humanity.";
-        recordJournal(msg, Journal.STORY);
-        return msg;
+        camp.campOpen=false;
+        return v.name+" arrived with loot: "+gift+". "+v.need+". "+rescueRoom();
     }
+
+    private String rescueRoom(){
+        encounter="combat";roomKind="rescue";encounterResolved=false;
+        currentRoomTitle=rescue.optInt("stage")==1?"Rescue 1/2 · Blocked road":"Rescue 2/2 · The hideout";
+        spawnEnemy();
+        return currentRoomTitle+" · "+rescue.optString("name")+" needs us. Fight or negotiate.";
+    }
+
+    private String advanceRescue(boolean abandoned){
+        if(!abandoned&&rescue.optInt("stage")==1){
+            try{rescue.put("stage",2);}catch(JSONException ex){throw new IllegalStateException(ex);}
+            return rescueRoom();
+        }
+        encounter="combat";roomKind=rescue.optString("returnKind");
+        currentRoomTitle=rescue.optString("returnTitle");enemyDisplayName=rescue.optString("returnEnemy");
+        enemyHp=0;extraEnemies.clear();enemyNeutral=false;enemyAngry=false;
+        lootClaimed=true;encounterResolved=true;camp.campOpen=true;
+        JSONObject completed=rescue;rescue=null;
+        if(abandoned)return "Rescue abandoned. Back at camp without a reward.";
+        int reward=Math.max(0,Math.min(1000,completed.optInt("reward")));
+        gold+=reward;reputation++;camp.experience=Math.min(999,camp.experience+1);
+        camp.setVariable("alliance_reputation",camp.variable("alliance_reputation")+1);
+        signal("on_visitor_helped",1);
+        return completed.optString("name")+" is safe. +"+reward+" gold, reputation +1. Back at the fire.";
+    }
+
+    String retire(String name){
+        if(fighting()||finished||!camp.campOpen)return "Wait for a quiet campfire.";
+        CampWorld.Person p=camp.findPerson(name);
+        if(p==null)return "Already gone.";
+        camp.removePerson(name);
+        return name+": My watch is over. Keep a place for me by the fire. "+p.fate;
+    }
+
     private Effect generateEffect(boolean scroll,String branch) {
         JSONObject plan=registry.plans.remove(scroll?"create_scroll":"create_skill");
         String kind=plan==null?branch:plan.optString("kind");
@@ -2746,6 +2786,8 @@ public class GameState {
         String prefix = "";
         if (enemiesAlive() == 0 && !lootClaimed && "combat".equals(encounter))
             prefix = claimLoot() + " ";
+        if(onRescue())return prefix+advanceRescue(false);
+        camp.campOpen=false;
         prefix += claimSecret().trim();
         if (!prefix.isEmpty() && !prefix.endsWith(" ")) prefix += " ";
         boolean extraTrader = "trader".equals(encounter) && currentScriptIndex == -1
@@ -2906,7 +2948,7 @@ public class GameState {
                 + "/3). A Heal Potion would be now the Alternative.";
         companionMana -= 3;
         healCooldown = 3;
-        int heal = rng.nextInt(5) + 6 + Math.min(3,companionGearPower("Brumo","amulet")/2);
+        int heal = rng.nextInt(5) + 6 + Math.min(5,skillLevel("brumo_heil")-1) + Math.min(3,companionGearPower("Brumo","amulet")/2);
         String hp = applyHeal(target, heal);
         return "Brumo: I heal you, " + target + "! Brumo casts his heal on "
             + target + " (+" + heal + " HP, Mana " + companionMana + "/"
@@ -3392,6 +3434,7 @@ public class GameState {
             o.put("manifest", manifest.toJson());
             o.put("camp", camp.toJson());
             o.put("registry",registry.json());
+            o.put("rescue",rescue);
             o.put("growthThisDungeon", growthThisDungeon);
             o.put("lockedChest", lockedChest);
             return o.toString();
@@ -3556,6 +3599,7 @@ public class GameState {
             g.irritation = Math.max(0, Math.min(30, o.optInt("irritation", 0)));
             g.smartUses = Math.max(0, o.optInt("smartUses", 0));
             g.manifest = Manifest.State.fromJson(o.optJSONObject("manifest"));
+            g.rescue=o.optJSONObject("rescue");
             g.registry=Registry.read(o.optJSONObject("registry"));
             g.skills.removeIf(id -> g.effect(id)==null || g.registry.scrolls.containsValue(id));
             g.camp = CampWorld.fromJson(o.optJSONObject("camp"));
