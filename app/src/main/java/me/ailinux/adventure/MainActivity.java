@@ -321,9 +321,6 @@ public class MainActivity extends Activity {
         root.addView(content, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout top = row();
-        TextView title = text("AI Adventure", 16, Color.WHITE);
-        title.setTypeface(null, android.graphics.Typeface.BOLD);
-        top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         for (Button b : new Button[]{
                 smallButton("Party", v -> showParty()),
                 smallButton("🔥 Camp", v -> showCamp()),
@@ -384,7 +381,12 @@ public class MainActivity extends Activity {
         content.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
 
         // Scrollable unified skill bar: attack is one skill among many.
-        TextView skillLabel = text("Skills · swipe · long-press: description",
+        LinearLayout smartRow = row();
+        smartRow.addView(actionButton("⚔ Attack", true, v -> smartFlow("attack")));
+        smartRow.addView(actionButton("🛡 Defense", true, v -> smartFlow("defense")));
+        smartRow.addView(actionButton("💚 Heal", true, v -> smartFlow("heal")));
+        content.addView(smartRow);
+        TextView skillLabel = text("Manual skills · swipe · long-press: description",
             11, Color.rgb(220, 225, 235));
         content.addView(skillLabel);
         HorizontalScrollView skillScroll = new HorizontalScrollView(this);
@@ -1437,6 +1439,18 @@ public class MainActivity extends Activity {
                 });
             }
         });
+    }
+
+    private void smartFlow(String kind) {
+        boolean wasFighting = game.fighting();
+        if (wasFighting) throwPendingLine("Smart " + kind);
+        String msg = "attack".equals(kind) ? game.smartAttack()
+            : "defense".equals(kind) ? game.smartDefense()
+            : game.smartHeal();
+        append(msg, Journal.COMBAT);
+        if (audio != null) audio.play("heal".equals(kind) ? "heal" : "hit");
+        if (wasFighting && !"heal".equals(kind)) resolveCombatRound();
+        afterTurn();
     }
 
     private void rebuildSkills() {

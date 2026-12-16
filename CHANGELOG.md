@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.0
+- Smart buttons Attack / Defense / Heal pick the most useful available skill or scroll by situation and cooldown (random among the top choices); manual skill selection stays below them.
+- Heal and mana potions restore 35-45% of the target's maximum; Smart Heal goes most-wounded first and uses a potion when critical.
+- Campfire visitors arrive with loot to help out (potions, combat or skill scrolls); smart-button use drives skill research (camp XP).
+
 ## 0.7.2 (build 43)
 
 - Segment names now appear once, on the HP bar; the MP bar below shows values only (party and enemies).

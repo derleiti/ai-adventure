@@ -156,6 +156,7 @@ public class GameState {
     public int enemyMana = 8;
     public int enemyMaxMana = 8;
     public int irritation = 0;
+    public int smartUses = 0;
     private int partialPowerPercent = 100;
     public String lastPartialNote = "";
     public int enemyMaxHp = 14;
@@ -2028,8 +2029,22 @@ public class GameState {
         camp.setVariable("alliance_reputation",
             camp.variable("alliance_reputation") + 1);
         camp.experience += 1;
+        String gift;
+        int roll = rng.nextInt(4);
+        if (roll == 0) { addConsumable("Heal Potion", 2); gift = "2 Heal Potions"; }
+        else if (roll == 1) { addConsumable("Mana Potion", 2); gift = "2 Mana Potions"; }
+        else if (roll == 2) {
+            inventory.add("Combat Scroll: " + COMBAT_SCROLLS[rng.nextInt(COMBAT_SCROLLS.length)]);
+            gift = "a combat scroll";
+        } else {
+            inventory.add("Skill Scroll: " + SKILL_NAMES[skillIndex(
+                new String[]{"wirbelwind","feuerball","eislanze","donnerfaust",
+                    "honigregen","schildwall"}[rng.nextInt(6)])]);
+            gift = "a skill scroll for research";
+        }
         String msg = "🤝 The rolling camp helps " + v.name + ": " + v.need
             + ". Done. +" + v.rewardGold + " gold, reputation +1. "
+            + v.name + " arrived with loot to help out: " + gift + ". "
             + "Word spreads: the camp supports humanity.";
         recordJournal(msg, Journal.STORY);
         return msg;
@@ -2996,6 +3011,139 @@ public class GameState {
         return "✨ Revive Scroll: " + name + " is back up with " + hp + " HP!";
     }
 
+    public int targetMaxHp(String target) {
+        if ("du".equals(target)) return playerMaxHp;
+        if ("Brumo".equals(target)) return companionMaxHp;
+        for (String c : companions) {
+            String[] f = c.split("\\|", -1);
+            if (f[0].equals(target)) return Integer.parseInt(f[3]);
+        }
+        return playerMaxHp;
+    }
+    private int worstHpPercent() {
+        int worst = percent(playerHp, playerMaxHp);
+        worst = Math.min(worst, percent(companionHp, companionMaxHp));
+        for (String c : companions) {
+            if (!companionActive(c)) continue;
+            String[] f = c.split("\\|", -1);
+            if (Integer.parseInt(f[2]) > 0)
+                worst = Math.min(worst, percent(Integer.parseInt(f[2]),
+                    Integer.parseInt(f[3])));
+        }
+        return worst;
+    }
+    private String smartResearch() {
+        if (++smartUses % 5 == 0) {
+            camp.experience += 1;
+            return " 🔬 Skill research progresses (camp XP "
+                + camp.experience + ").";
+        }
+        return "";
+    }
+    private String pickSmart(List<String[]> pool) {
+        // pool entries: score|kind|id ; random among the most useful.
+        pool.sort((a, b) -> Integer.compare(
+            Integer.parseInt(b[0]), Integer.parseInt(a[0])));
+        int top = Math.min(3, pool.size());
+        String[] chosen = pool.get(rng.nextInt(top));
+        return chosen[1] + ":" + chosen[2];
+    }
+    /** Smart Attack: most useful available skill/scroll, cooldown-aware. */
+    public String smartAttack() {
+        if (!fighting()) return "No fight here, Spetzl.";
+        List<String[]> pool = new ArrayList<>();
+        String[][] offensive = {
+            {"feuerball","16"},{"wirbelwind","14"},{"schattenschritt","15"},
+            {"donnerfaust","13"},{"eislanze","11"},{"giftpfeil","11"},
+            {"blutrausch","12"},{"flammenklinge","9"}};
+        for (String[] o : offensive) {
+            if (!skills.contains(o[0]) || skillCooldown(o[0]) > 0) continue;
+            if ("blutrausch".equals(o[0]) && playerHp < playerMaxHp / 3) continue;
+            if ("flammenklinge".equals(o[0]) && flameBladeTurns > 0) continue;
+            int score = Integer.parseInt(o[1]) + skillLevel(o[0]) * 2;
+            if (enemiesAlive() > 1 && "wirbelwind".equals(o[0])) score += 4;
+            pool.add(new String[]{String.valueOf(score), "skill", o[0]});
+        }
+        for (String scroll : combatScrolls()) {
+            int score = "Firestorm".equals(scroll) ? 18
+                : "Lightning Strike".equals(scroll) ? 16
+                : "Poison Cloud".equals(scroll) ? 13 : 0;
+            if (score > 0) {
+                if (enemiesAlive() > 1 && "Firestorm".equals(scroll)) score += 5;
+                pool.add(new String[]{String.valueOf(score), "scroll", scroll});
+            }
+        }
+        if (demonCharge >= 50 && demonFormTurns == 0)
+            pool.add(new String[]{"20", "skill", "daemonenform"});
+        String research = smartResearch();
+        if (pool.isEmpty()) return "⚔ Smart Attack: " + playerAttack() + research;
+        String pick = pickSmart(pool);
+        String msg = pick.startsWith("scroll:")
+            ? useCombatScroll(pick.substring(7))
+            : useSkill(pick.substring(6));
+        return "⚔ Smart Attack → " + msg + research;
+    }
+    /** Smart Defense: protection skills/scrolls by cooldown and situation. */
+    public String smartDefense() {
+        if (!fighting()) return "No fight here, Spetzl.";
+        List<String[]> pool = new ArrayList<>();
+        String[][] defensive = {
+            {"schildwall","15"},{"steinhaut","14"},{"verteidigen","10"},
+            {"baerensegen","12"}};
+        for (String[] d : defensive) {
+            if (!skills.contains(d[0]) || skillCooldown(d[0]) > 0) continue;
+            if ("steinhaut".equals(d[0]) && stoneSkinTurns > 0) continue;
+            if ("verteidigen".equals(d[0]) && guarding) continue;
+            pool.add(new String[]{d[1], "skill", d[0]});
+        }
+        for (String scroll : combatScrolls())
+            if ("Bear Courage".equals(scroll) && partyBuffTurns == 0)
+                pool.add(new String[]{"13", "scroll", scroll});
+        String research = smartResearch();
+        if (pool.isEmpty())
+            return "🛡 Smart Defense: " + useSkill("verteidigen") + research;
+        String pick = pickSmart(pool);
+        String msg = pick.startsWith("scroll:")
+            ? useCombatScroll(pick.substring(7))
+            : useSkill(pick.substring(6));
+        return "🛡 Smart Defense → " + msg + research;
+    }
+    /** Smart Heal: spells + potions, most wounded first, by situation. */
+    public String smartHeal() {
+        String target = healTarget();
+        int worst = worstHpPercent();
+        String research = smartResearch();
+        if (target.isEmpty() || worst >= 95) {
+            if (!manaTarget().isEmpty() && inventory.contains("Mana Potion")
+                    && playerMana < playerMaxMana / 3)
+                return "💚 Smart Heal → " + useManaPotion() + research;
+            return "💚 Smart Heal: everyone is healthy. Energy saved." + research;
+        }
+        // Critical: potion first (35-45%), then group spells.
+        if (worst < 35 && inventory.contains("Heal Potion"))
+            return "💚 Smart Heal → " + usePotion() + research;
+        List<String[]> pool = new ArrayList<>();
+        if (skills.contains("honigregen") && skillCooldown("honigregen") == 0)
+            pool.add(new String[]{"15", "skill", "honigregen"});
+        if (skills.contains("baerensegen") && skillCooldown("baerensegen") == 0)
+            pool.add(new String[]{"14", "skill", "baerensegen"});
+        if (companionHp > 0 && brumoDown == 0 && companionMana >= 3
+                && healCooldown == 0)
+            pool.add(new String[]{"13", "skill", "brumo_heil"});
+        for (String scroll : combatScrolls())
+            if ("Holy Blessing".equals(scroll))
+                pool.add(new String[]{"16", "scroll", scroll});
+        if (inventory.contains("Heal Potion"))
+            pool.add(new String[]{worst < 60 ? "14" : "8", "potion", "heal"});
+        if (pool.isEmpty()) return "💚 Smart Heal: no heal available." + research;
+        String pick = pickSmart(pool);
+        String msg = pick.startsWith("scroll:")
+            ? useCombatScroll(pick.substring(7))
+            : pick.startsWith("potion:") ? usePotion()
+            : useSkill(pick.substring(6));
+        return "💚 Smart Heal → " + msg + research;
+    }
+
     public String usePotion() {
         if (finished) return "The Abenteuer is beendet.";
         if (!inventory.contains("Heal Potion")) return "Kein Heal Potion more im Inventory.";
@@ -3003,10 +3151,11 @@ public class GameState {
         if (target.isEmpty())
             return "Brumo: Alle unverletzt, Spetzl. Potion stays in the Inventory.";
         inventory.remove("Heal Potion");
-        int heal = rng.nextInt(7) + 10;
+        int pct = 35 + rng.nextInt(11);
+        int heal = Math.max(5, targetMaxHp(target) * pct / 100);
         String hp = applyHeal(target, heal);
-        return "Heal Potion for " + target + " (+" + heal
-            + " HP, wenigste HP zuerst). " + target + " HP: " + hp + ".";
+        return "Heal Potion for " + target + " (+" + heal + " HP, " + pct
+            + "% of max, most wounded first). " + target + " HP: " + hp + ".";
     }
 
     public String useManaPotion() {
@@ -3015,12 +3164,15 @@ public class GameState {
         if (target.isEmpty())
             return "Brumo: Mana full everywhere, Spetzl. Potion stays in the Inventory.";
         inventory.remove("Mana Potion");
+        int pct = 35 + rng.nextInt(11);
         String mana;
         if (target.equals("du")) {
-            playerMana = playerMaxMana;
+            playerMana = Math.min(playerMaxMana,
+                playerMana + Math.max(2, playerMaxMana * pct / 100));
             mana = playerMana + "/" + playerMaxMana;
         } else if (target.equals("Brumo")) {
-            companionMana = companionMaxMana;
+            companionMana = Math.min(companionMaxMana,
+                companionMana + Math.max(2, companionMaxMana * pct / 100));
             mana = companionMana + "/" + companionMaxMana;
         } else {
             mana = "";
@@ -3030,14 +3182,16 @@ public class GameState {
                     int max = Integer.parseInt(f[4]);
                     for (String[] cand : COMPANION_POOL)
                         if (cand[0].equals(f[0])) max = Integer.parseInt(cand[3]);
-                    f[4] = String.valueOf(max);
+                    int now = Math.min(max, Integer.parseInt(f[4])
+                        + Math.max(2, max * pct / 100));
+                    f[4] = String.valueOf(now);
                     companions.set(i, String.join("|", f));
-                    mana = max + "/" + max;
+                    mana = now + "/" + max;
                 }
             }
         }
-        return "Mana Potion for " + target + " (wenigstes Mana zuerst). "
-            + target + " Mana: " + mana + ".";
+        return "Mana Potion for " + target + " (" + pct
+            + "% of max, least mana first). " + target + " Mana: " + mana + ".";
     }
 
     public String toJson() {
@@ -3107,6 +3261,7 @@ public class GameState {
             o.put("enemyMana", enemyMana);
             o.put("enemyMaxMana", enemyMaxMana);
             o.put("irritation", irritation);
+            o.put("smartUses", smartUses);
             o.put("enemyPoisonTurns", enemyPoisonTurns);
             o.put("enemyStunned", enemyStunned);
             o.put("enemySlowed", enemySlowed);
@@ -3302,6 +3457,7 @@ public class GameState {
             g.enemyMana = Math.max(0, o.optInt("enemyMana", 8));
             g.enemyMaxMana = Math.max(1, o.optInt("enemyMaxMana", 8));
             g.irritation = Math.max(0, Math.min(30, o.optInt("irritation", 0)));
+            g.smartUses = Math.max(0, o.optInt("smartUses", 0));
             g.manifest = Manifest.State.fromJson(o.optJSONObject("manifest"));
             g.camp = CampWorld.fromJson(o.optJSONObject("camp"));
             g.growthThisDungeon = Math.max(0, o.optInt("growthThisDungeon", 0));
