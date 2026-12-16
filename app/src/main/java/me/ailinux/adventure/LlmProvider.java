@@ -39,7 +39,7 @@ public class LlmProvider {
 
     public String statusText() {
         if (isConfigured()) return "LLM: " + model + " @ " + endpoint;
-        return "LLM: not configured (settings: endpoint, model, API key)";
+        return "Offline · TriForce app access unavailable";
     }
 
     private static final String DIALOGUE_RULE =

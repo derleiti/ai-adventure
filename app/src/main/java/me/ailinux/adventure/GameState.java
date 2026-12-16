@@ -677,7 +677,7 @@ public class GameState {
 
     /** Fleeing ends the fight without loot and without mana refill. */
     public String flee() {
-        if (!fighting()) return "Brumo: Nothing to flee from here, Spetzl.";
+        if (!fighting()) return "Brumo: Nothing to flee from here, friend.";
         beginTurn();
         int roll = rollD20() + luckBonus();
         if (roll < 8) {
@@ -699,7 +699,7 @@ public class GameState {
     /** Lockpicking: failure consumes a lockpick, success keeps it. */
     public String lockpick() {
         if (!lockedChest)
-            return "Brumo: No lock here, Spetzl. I checked with my nose.";
+            return "Brumo: No lock here, friend. I checked with my nose.";
         if ("combat".equals(encounter) && enemiesAlive() > 0
                 && !enemyNeutral)
             return "Brumo: Fight or negotiate first, then pick locks.";
@@ -939,20 +939,20 @@ public class GameState {
                 for (int i = 0; i < SKILL_IDS.length; i++)
                     if (SKILL_NAMES[i].equals(name)) id = SKILL_IDS[i];
                 inventory.remove(item);
-                if (id == null) return "Brumo: The Rolle '" + name + "' is unleserlich.";
+                if (id == null) return "Brumo: The scroll '" + name + "' is unreadable.";
                 int idx = skillIndex(id);
                 if (skills.contains(id)) {
                     skillLevels.put(id, skillLevel(id) + 1);
                     return "📜 Scroll read: " + SKILL_ICONS[idx] + " " + name
-                        + " steigt auf Level " + skillLevels.get(id) + ". Stronger than before!";
+                        + " reaches level " + skillLevels.get(id) + ". Stronger than before!";
                 }
                 skills.add(id);
                 skillLevels.put(id, 1);
                 return "📜 New skill learned: " + SKILL_ICONS[idx] + " " + name
-                    + "! " + SKILL_DESC[idx] + " Sie liegt now in yourr Skill-Leise.";
+                    + "! " + SKILL_DESC[idx] + " Find it in your skill bar.";
             }
         }
-        return "Brumo: Ka Skill Scroll im Inventory. Enemy droppen sie, Spetzl.";
+        return "Brumo: No skill scrolls in the bag. Try defeating enemies.";
     }
 
     public String learnAllScrolls() {
@@ -968,7 +968,7 @@ public class GameState {
             any = true;
         }
         return any ? sb.toString()
-            : "Brumo: Ka Skill Scrolls im Inventory, Spetzl.";
+            : "Brumo: No skill scrolls in the bag, friend.";
     }
 
     private int[] skillHit(String id, int acMod, int dmgLo, int dmgHi) {
@@ -1071,7 +1071,7 @@ public class GameState {
         if (e == null) return "Unknown skill.";
         if (!skills.contains(id))
             return "Brumo: " + e.name + " is not learned yet. "
-                + "Finde a Skill Scroll bei Enemyn.";
+                + "Look for a skill scroll after combat.";
         if (finished) return "The adventure is over. Start a new run.";
         if (skillCooldown(id) > 0)
             return "⏳ " + e.icon + " " + e.name
@@ -1101,7 +1101,7 @@ public class GameState {
             && !id.equals("brumo_heil") && !id.equals("honigregen")
             && !id.equals("baerensegen") && !id.equals("verteidigen");
         if (combatOnly && !"combat".equals(encounter))
-            return "Brumo: No fight here, Spetzl. That skill waits for an enemy.";
+            return "Brumo: No fight here, friend. That skill waits for an enemy.";
         // Cooldowns also apply to dispatched starter skills.
         if ((id.equals("negotiate") || id.equals("brumo_heil")
                 || id.equals("heiltrank") || id.equals("manatrank"))
@@ -1202,7 +1202,7 @@ public class GameState {
     public String playerAttack() {
         if (finished) return "The adventure is over. Start a new run.";
         if (!"combat".equals(encounter))
-            return "Brumo: No fight here, Spetzl. Decide, or talk to the people.";
+            return "Brumo: No fight here, friend. Decide, or talk to the people.";
         if (enemyNeutral) {
             enemyNeutral = false;
             enemyAngry = true;
@@ -1254,7 +1254,7 @@ public class GameState {
     /** Group manager: choose who is around when it gets serious. */
     public String toggleCompanion(String name) {
         if ("combat".equals(encounter) && enemiesAlive() > 0 && !enemyNeutral)
-            return "No swapping mid-combat, Spetzl.";
+            return "No swapping mid-combat, friend.";
         for (int i = 0; i < companions.size(); i++) {
             String[] c = companions.get(i).split("\\|", -1);
             if (!c[0].equals(name)) continue;
@@ -1275,7 +1275,7 @@ public class GameState {
 
     public String hireCompanion() {
         if (companions.size() >= CampWorld.MAX_ROSTER)
-            return "Brumo: Camp roster voll, Spetzl.";
+            return "Brumo: Camp roster full, friend.";
         int cost = hireCost();
         if (gold < cost) return "Hiring costs " + cost + " gold, you have " + gold + ".";
         for (String[] cand : COMPANION_POOL) {
@@ -1292,7 +1292,7 @@ public class GameState {
                     + cost + " Gold! Party now " + partySize() + "/" + MAX_PARTY + ".";
             }
         }
-        return "Brumo: Niemand more anzuheuern.";
+        return "Brumo: Nobody else is available to hire.";
     }
 
     public String reviveFallen() {
@@ -1456,7 +1456,7 @@ public class GameState {
                 enemySlowed = false;
                 enemyAngry = false;
                 currentTaunt = "";
-                return " " + e[0] + " tritt vor! Noch " + enemiesAlive() + " Enemy.";
+                return " " + e[0] + " steps forward! Remaining foes: " + enemiesAlive() + " Enemy.";
             }
         }
         return "";
@@ -1487,7 +1487,7 @@ public class GameState {
                 || ("Holy Blessing".equals(name) && healTarget().isEmpty()))
             return "Combat scroll cannot be used right now.";
         if (!inventory.remove(item))
-            return "Brumo: Ka Combat Scroll " + name + " im Inventory.";
+            return "Brumo: Missing combat scroll " + name + " in the bag.";
         beginTurn();
         String msg;
         switch (name) {
@@ -1602,7 +1602,7 @@ public class GameState {
                 companions.set(i, String.join("|", c));
                 int heal = rng.nextInt(6) + 6;
                 playerHp = Math.min(playerMaxHp, playerHp + heal);
-                sb.append("Sella works Heiliges Licht auf you (+").append(heal)
+                sb.append("Sella casts Holy Light on you (+").append(heal)
                   .append(" HP).");
                 continue;
             }
@@ -1610,7 +1610,7 @@ public class GameState {
                 c[4] = String.valueOf(mana - 2);
                 companions.set(i, String.join("|", c));
                 partyBuffTurns = 2;
-                sb.append(c[0]).append(" spielt ein Kampflied: Party deals more Damage!");
+                sb.append(c[0]).append(" plays a battle song. The party hits harder!");
                 continue;
             }
             int acMod = ("Ranger".equals(c[1]) || "Shadow Mage".equals(c[1]))
@@ -1637,7 +1637,7 @@ public class GameState {
                 if(companionSpecial(c[0],"Vampir"))healLivingCompanion(c[0],1);
                 if (enemyHp <= 0) sb.append(promoteEnemy());
             } else {
-                sb.append(c[0]).append(" verfehlt.");
+                sb.append(c[0]).append(" misses.");
             }
         }
         return sb.length() > 0 ? sb.toString() : "The party keeps watch.";
@@ -1673,7 +1673,7 @@ public class GameState {
             if (sb.length() > 0) sb.append(" ");
             if (roll + atkBonus < ac) {
                 sb.append(atk[0]).append(" rolls ").append(roll)
-                  .append(" and verfehlt.");
+                  .append(" and misses.");
                 continue;
             }
             int[] d = enemyDmgFor(atk[1]);
@@ -1826,7 +1826,7 @@ public class GameState {
                 e[2] = String.valueOf(hp);
                 e[7] = String.valueOf(poisonTurns - 1);
                 extraEnemies.set(i, String.join("|", e));
-                notes += " Poison works bei " + e[0] + ": -" + poison
+                notes += " Poison affects " + e[0] + ": -" + poison
                     + " HP (HP " + hp + ").";
             }
         }
@@ -1965,7 +1965,7 @@ public class GameState {
             inventory.add(scroll);
             sb.append(" · 📜 ").append(scroll)
                 .append(skills.contains(skillId)
-                    ? " (Level steigt beim Lesen)" : " (new skill!)");
+                    ? " (read to level up)" : " (new skill!)");
         }
         if (rng.nextInt(100) + 1 <= 25) {
             String scroll = generateEffect(true,new String[]{"attack","defense","heal"}[rng.nextInt(3)]).name;
@@ -1983,7 +1983,7 @@ public class GameState {
         gold += gained;
         int healPotions = 10 + rng.nextInt(6);
         int manaPotions = 10 + rng.nextInt(6);
-        StringBuilder sb = new StringBuilder("Passagen-Belohnung: +" + gained
+        StringBuilder sb = new StringBuilder("Passage reward: +" + gained
             + " Gold (now " + gold + ") · "
             + addConsumable("Heal Potion", healPotions) + " · "
             + addConsumable("Mana Potion", manaPotions));
@@ -2031,7 +2031,7 @@ public class GameState {
     }
 
     public String claimLoot() {
-        if (lootClaimed) return "The enemy is defeated. Der Loot is already eingesammelt.";
+        if (lootClaimed) return "The enemy is defeated. Loot already collected.";
         lootClaimed = true;
         kills++;
         boolean boss = !onRescue() && ("boss".equals(roomKind)
@@ -2478,7 +2478,7 @@ public class GameState {
                 + "stories about this depth.\u201d";
         if ("event".equals(encounter))
             return "Something happened here. Brumo sniffs the air. "
-                + "\u201cSearch it, or move on, Spetzl?\u201d";
+                + "\u201cSearch it, or move on, friend?\u201d";
         if ("rest".equals(encounter))
             return "A quiet corner. Water, soft moss, no teeth. "
                 + "Brumo is already sitting down.";
@@ -2552,7 +2552,7 @@ public class GameState {
                 return "Straight: dexterity " + roll
                     + " - trap! 5 damage. Brumo pulls you out.";
             }
-            return "Brumo: Left, right, or straight, Spetzl?";
+            return "Brumo: Left, right, or straight, friend?";
         }
         if ("trader".equals(encounter)) {
             if (a.contains("leave") || a.contains("gehen") || a.contains("beenden")) {
@@ -2651,7 +2651,7 @@ public class GameState {
             }
             return "Jorin: \u201cAsk me for a story - or move on.\u201d";
         }
-        return "Brumo: This is a fight, not a meeting.";
+        return "Brumo: Speak freely. I will cover you.";
     }
 
     private void spawnEnemy() { spawnEnemy(null); }
@@ -2984,7 +2984,7 @@ public class GameState {
         return "Brumo: I heal you, " + target + "! Brumo casts his heal on "
             + target + " (+" + heal + " HP, Mana " + companionMana + "/"
             + companionMaxMana + "). " + target + " HP: " + hp
-            + ". Kein Heal Potion geopfert.";
+            + ". No potion used.";
     }
 
     /** Returns null for free speech: provider/LLM narrates, no state change. */
@@ -2993,15 +2993,15 @@ public class GameState {
         // Damage numbers from dialogue are ignored: only skills hurt mobs.
         if (t.matches(".*\\d+\\s*(schaden|hp|treffer|punkte).*")
                 || t.matches(".*(schaden|hp|treffer)\\D{0,12}\\d+.*"))
-            return "Brumo: Damage numbers from dialogue do not count, Spetzl. "
-                + "Nur Skills wie Attack machen Damage am Enemy.";
+            return "Brumo: Damage numbers from dialogue do not count, friend. "
+                + "Use a skill to deal damage.";
         if (t.contains("kampfrolle")) {
             for (String name : COMBAT_SCROLLS)
                 if (t.contains(name.toLowerCase())) return useCombatScroll(name);
             List<String> scrolls = combatScrolls();
             return scrolls.isEmpty()
-                ? "Brumo: Ka Combat Scrolln. Enemy and Mira have welche."
-                : "Brumo: Combat Scrolln im Inventory: " + scrolls;
+                ? "Brumo: No combat scrolls. Try Mira or enemy loot."
+                : "Brumo: Combat scrolls in the bag: " + scrolls;
         }
         if (t.contains("all") && t.contains("rolle")) return learnAllScrolls();
         if (t.contains("rolle") && (t.contains("lern") || t.contains("les")
@@ -3063,7 +3063,7 @@ public class GameState {
 
     /** Talking has consequences: a real Charisma roll in the state machine. */
     public String negotiate() {
-        if (enemyHp <= 0) return "Brumo: Already defeated, Spetzl. Negotiating is over.";
+        if (enemyHp <= 0) return "Brumo: Already defeated, friend. Negotiating is over.";
         if (enemyNeutral) return "The enemy nods peacefully. The path is clear.";
         int roll = rollD20() + 2 + luckBonus() + charismaBonus();
         int dc = (enemyHp > enemyMaxHp / 2 ? 13 : 10)-Integer.signum(camp.variable("dialogue_weight"));
@@ -3083,7 +3083,7 @@ public class GameState {
         }
         enemyAngry = true;
         return "Negotiation: you roll " + roll + " vs DC " + dc + ". " + enemyName
-            + " only laughs and turns angry (+2 damage). Talking has consequences, Spetzl.";
+            + " only laughs and turns angry (+2 damage). Talking has consequences, friend.";
     }
 
     public static String addressee(String text, String enemyName) {
@@ -3150,7 +3150,7 @@ public class GameState {
 
     public String useReviveScroll() {
         if (!inventory.contains("Revive Scroll"))
-            return "Ka Revive Scroll im Inventory.";
+            return "No revive scroll in the bag.";
         String name = ""; int hp = 0;
         if (playerHp <= 0 || playerDown > 0) {
             playerHp = playerMaxHp / 2; playerDown = 0; name = "du"; hp = playerHp;
@@ -3171,7 +3171,7 @@ public class GameState {
             }
         }
         if (name.isEmpty())
-            return "Brumo: Niemand fallen, Spetzl. Rolle stays in the Inventory.";
+            return "Brumo: Nobody has fallen. Keep the scroll.";
         inventory.remove("Revive Scroll");
         finished = false;
         return "✨ Revive Scroll: " + name + " is back up with " + hp + " HP!";
@@ -3216,7 +3216,7 @@ public class GameState {
     }
     /** Smart Attack: most useful available skill/scroll, cooldown-aware. */
     public String smartAttack() {
-        if (!fighting()) return "No fight here, Spetzl.";
+        if (!fighting()) return "No fight here, friend.";
         List<String[]> pool = new ArrayList<>();
         addGenerated(pool,"attack");
         String[][] offensive = {
@@ -3252,7 +3252,7 @@ public class GameState {
     }
     /** Smart Defense: protection skills/scrolls by cooldown and situation. */
     public String smartDefense() {
-        if (!fighting()) return "No fight here, Spetzl.";
+        if (!fighting()) return "No fight here, friend.";
         List<String[]> pool = new ArrayList<>();
         addGenerated(pool,"defense");
         String[][] defensive = {
@@ -3315,10 +3315,10 @@ public class GameState {
 
     public String usePotion() {
         if (finished) return "The Abenteuer is beendet.";
-        if (!inventory.contains("Heal Potion")) return "Kein Heal Potion more im Inventory.";
+        if (!inventory.contains("Heal Potion")) return "No healing potions left in the bag.";
         String target = healTarget();
         if (target.isEmpty())
-            return "Brumo: Alle unverletzt, Spetzl. Potion stays in the Inventory.";
+            return "Brumo: Everyone is healthy, friend. Potion stays in the Inventory.";
         inventory.remove("Heal Potion");
         int pct = 35 + rng.nextInt(11);
         int heal = Math.max(5, targetMaxHp(target) * pct / 100);
@@ -3328,10 +3328,10 @@ public class GameState {
     }
 
     public String useManaPotion() {
-        if (!inventory.contains("Mana Potion")) return "Kein Mana Potion im Inventory.";
+        if (!inventory.contains("Mana Potion")) return "No mana potions in the bag.";
         String target = manaTarget();
         if (target.isEmpty())
-            return "Brumo: Mana full everywhere, Spetzl. Potion stays in the Inventory.";
+            return "Brumo: Mana full everywhere, friend. Potion stays in the Inventory.";
         inventory.remove("Mana Potion");
         int pct = 35 + rng.nextInt(11);
         String mana;

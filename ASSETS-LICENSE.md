@@ -6,3 +6,8 @@
 - Existing retro music and effects: unchanged, as shipped before.
 - Scene backgrounds: code-drawn style palettes; optional generated
   image packs only via a proven free endpoint, never faked.
+- [sfx_fire.ogg](docs/licenses/sfx_fire.ogg.txt) · original synthesis, CC0 1.0.
+- [sfx_ice.ogg](docs/licenses/sfx_ice.ogg.txt) · original synthesis, CC0 1.0.
+- [sfx_mend.ogg](docs/licenses/sfx_mend.ogg.txt) · original synthesis, CC0 1.0.
+- [sfx_embers.ogg](docs/licenses/sfx_embers.ogg.txt) · original synthesis, CC0 1.0.
+- [sfx_coins.ogg](docs/licenses/sfx_coins.ogg.txt) · original synthesis, CC0 1.0.

@@ -25,8 +25,8 @@ final class GameAudio {
             .setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
         pool = new SoundPool.Builder().setMaxStreams(4).setAudioAttributes(attributes).build();
         pool.setOnLoadCompleteListener((p,id,status) -> { if(status == 0) ready.add(id); });
-        String[] names = {"click","hit","critical","miss","heal","loot","room","campfire","coin","scroll","feast"};
-        int[] ids = {R.raw.sfx_click,R.raw.sfx_hit,R.raw.sfx_critical,R.raw.sfx_miss,R.raw.sfx_heal,R.raw.sfx_loot,R.raw.sfx_room,R.raw.sfx_campfire,R.raw.sfx_coin,R.raw.sfx_scroll,R.raw.sfx_feast};
+        String[] names = {"fire","ice","mend","embers","coins","click","hit","critical","miss","heal","loot","room","campfire","coin","scroll","feast"};
+        int[] ids = {R.raw.sfx_fire,R.raw.sfx_ice,R.raw.sfx_mend,R.raw.sfx_embers,R.raw.sfx_coins,R.raw.sfx_click,R.raw.sfx_hit,R.raw.sfx_critical,R.raw.sfx_miss,R.raw.sfx_heal,R.raw.sfx_loot,R.raw.sfx_room,R.raw.sfx_campfire,R.raw.sfx_coin,R.raw.sfx_scroll,R.raw.sfx_feast};
         for(int i=0;i<names.length;i++) samples.put(names[i],pool.load(context,ids[i],1));
     }
     void play(String name) {

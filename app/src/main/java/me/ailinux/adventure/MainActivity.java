@@ -774,14 +774,14 @@ public class MainActivity extends Activity {
         Runnable refresh = () -> { view.setText(game.campText()); afterTurn(); };
         form.addView(actionButton("🍖 Feast together", game.camp.campOpen,
             v -> { append(game.campFeast(), Journal.STORY);
-                   if (audio != null) audio.play("campfire"); refresh.run(); }));
+                   if (audio != null) audio.play("embers"); refresh.run(); }));
         for (int i = 0; i < game.camp.visitors.size(); i++) {
             final int idx = i;
             CampWorld.Visitor vis = game.camp.visitors.get(i);
             form.addView(actionButton("🤝 Help " + vis.name + " ("
                 + vis.rewardGold + " gold)", true,
                 v -> { append(game.helpVisitor(idx), Journal.STORY);
-                       if (audio != null) audio.play("coin"); refresh.run(); dialog.dismiss(); }));
+                       if (audio != null) audio.play("coins"); refresh.run(); dialog.dismiss(); }));
         }
         for(CampWorld.Person person:game.camp.roster){
             form.addView(actionButton("Retire "+person.name,game.camp.campOpen&&!game.fighting(),
@@ -847,7 +847,7 @@ public class MainActivity extends Activity {
                 game.camp.autopilot = false;
                 CampWorker.schedule(MainActivity.this,false);
                 String msg = "🤖 Autopilot stopped: " + decision.substring(5)
-                    + ". Your move, Spetzl.";
+                    + ". Your move, friend.";
                 append(msg, Journal.STORY);
                 CampWorker.notifyPlayer(MainActivity.this,msg);
                 android.widget.Toast.makeText(MainActivity.this, msg,
@@ -1503,7 +1503,7 @@ public class MainActivity extends Activity {
                     .setMessage(spec.description
                         + "\nMana: " + mana + " · Cooldown: " + spec.cooldown
                         + " turns\nNew skills drop as 📜 Skill Scrolls "
-                        + "von Enemyn; doppelte Rollen erhöhen the Level.")
+                        + "from enemies. Duplicates raise the skill level.")
                     .setPositiveButton("Got it", null)
                     .show();
                 return true;
@@ -1526,8 +1526,8 @@ public class MainActivity extends Activity {
                 new AlertDialog.Builder(this)
                     .setTitle("📜 Combat Scroll: " + name)
                     .setMessage(game.scrollDescription(name)
-                        + "\nVerbraucht sich beim Benutzen. Dropppt von Enemyn, "
-                        + "Mira verkauft sie for 50 Gold.")
+                        + "\nSingle use. Find scrolls after combat "
+                        + "or buy one from Mira for 50 gold.")
                     .setPositiveButton("Got it", null)
                     .show();
                 return true;
@@ -1581,7 +1581,8 @@ public class MainActivity extends Activity {
         int before = game.monstersDefeated;
         int hp = game.enemyHp;
         appendCombat(game.useSkill(id));
-        if (audio != null) audio.play(freeAction ? "heal" : game.enemyHp < hp
+        if (audio != null) audio.play(freeAction||game.effect(id).kind.equals("heal") ? "mend"
+            : game.effect(id).element.equals("fire")?"fire":game.effect(id).element.equals("ice")?"ice":game.enemyHp < hp
             ? ("schattenschritt".equals(id) ? "critical" : "hit") : "miss");
         if (wasFighting && !freeAction) resolveCombatRound();
         if (audio != null && game.monstersDefeated > before) audio.play("loot");
@@ -1892,7 +1893,7 @@ public class MainActivity extends Activity {
                     .apply();
                 loadLlmConfig();
                 append(llm.isConfigured()
-                    ? "Brumo: LLM connected. Now I can really talk, Spetzl!"
+                    ? "Brumo: LLM connected. Now I can really talk, friend!"
                     : "Brumo: No LLM configured yet.");
                 afterTurn();
             })
