@@ -10,6 +10,21 @@ final class Registry {
     final Map<String,JSONObject> plans=new LinkedHashMap<>();
     final Map<String,String> scrolls=new LinkedHashMap<>();
     final JSONArray records=new JSONArray();
+    final Map<String,String> talents=new LinkedHashMap<>();
+    String talent(CampWorld.Person p,int turn){
+        if(p.combatant)return "";
+        String id=talents.get(p.name);
+        if(id==null){
+            String title=p.name+" · "+p.role+" #"+(records.length()+1);
+            String kind=p.role.equals("Scholar")||p.role.equals("Scout")?"defense":"heal";
+            Effect e=forge(title,"Camp supply craft",kind,"","ally",turn,1,p.role);
+            talents.put(p.name,e.id);id=e.id;
+        }
+        return id;
+    }
+    boolean usable(String id){
+        return effects.containsKey(id)&&!scrolls.containsValue(id)&&!talents.containsValue(id);
+    }
     final Relics relics=new Relics();
     String feedback="";
     private static String key(String name) {
@@ -52,7 +67,7 @@ final class Registry {
     }
 
     JSONObject json() throws JSONException {
-        return new JSONObject().put("schema",1).put("records",records).put("gear",relics.json())
+        return new JSONObject().put("schema",1).put("records",records).put("gear",relics.json()).put("talents",new JSONObject(talents))
             .put("plans",new JSONObject(plans)).put("feedback",feedback);
     }
     static Registry read(JSONObject data) throws JSONException {
@@ -65,6 +80,11 @@ final class Registry {
             r.forge(o.getString("name"),o.getString("description"),o.getString("kind"),
                 o.getString("element"),o.getString("source"),o.getInt("turn"),
                 o.getInt("tier"),o.getString("parent"));
+        }
+        JSONObject talents=data.optJSONObject("talents");
+        if(talents!=null)for(Iterator<String> it=talents.keys();it.hasNext();){
+            String name=it.next();String id=talents.optString(name);
+            if(r.effects.containsKey(id))r.talents.put(name,id);
         }
         r.relics.read(data.optJSONArray("gear"));
         JSONObject plans=data.optJSONObject("plans");
@@ -109,6 +129,6 @@ final class Registry {
             if(e!=null)b.append(e.name).append("/").append(e.kind).append(" T").append(e.tier).append(", ");
         }
         return b+" World integer -5..10: "+g.camp.variables
-            +" enemy_density=count, loot_richness=gold%, camp_visitor_rate=visitors, dialogue_weight=negotiation, boss_aggression=damage, research_speed=discount%, weather=enemy AC. schedule_trigger condition on_room (in_rooms 1..10); for help_quest/camp_visitor also on_boss_hp_below (threshold %), on_visitor_helped, on_stat_threshold (gold). "+relics.summary()+" pending="+plans.keySet()+" last decisions="+feedback;
+            +" faction_reputation:Name=visitor trust, enemy_density=count, loot_richness=gold%, camp_visitor_rate=visitors, dialogue_weight=negotiation, boss_aggression=damage, research_speed=discount%, weather=enemy AC. schedule_trigger condition on_room (in_rooms 1..10); for help_quest/camp_visitor also on_boss_hp_below (threshold %), on_visitor_helped, on_stat_threshold (gold). "+relics.summary()+" pending="+plans.keySet()+" last decisions="+feedback;
     }
 }

@@ -851,6 +851,11 @@ public class MainActivity extends Activity {
                 }).setNegativeButton("Cancel", null).show()));
         for (String c : game.companions) {
             String name = c.split("\\|", -1)[0];
+            if(game.camp.campOpen&&!game.fighting())form.addView(campButton("Retire "+name,true,
+                v->new AlertDialog.Builder(this).setTitle("Say farewell to "+name+"?")
+                    .setMessage(game.motivation(name)).setPositiveButton("Retire",(d,i)->{
+                        append(game.retireCompanion(name),Journal.STORY);refresh.run();dialog.dismiss();
+                    }).setNegativeButton("Stay",null).show()));
             boolean active = GameState.companionActive(c);
             form.addView(campButton((active ? "🏕 Bench " : "⚔ Activate ")
                 + name, true, v -> {
@@ -1039,7 +1044,7 @@ public class MainActivity extends Activity {
         String[] labels = new String[scrolls.size()];
         for (int i = 0; i < scrolls.size(); i++)
             labels[i] = "📜 " + scrolls.get(i) + " – "
-                + GameState.combatScrollDesc(scrolls.get(i));
+                + game.scrollDescription(scrolls.get(i));
         new AlertDialog.Builder(this)
             .setTitle("Combat Scroll choose")
             .setItems(labels, (d, which) -> {
@@ -1789,7 +1794,7 @@ public class MainActivity extends Activity {
         String xp=game.discuss();if(!xp.isEmpty())append(xp,Journal.STORY);
         append("Campfire: the party talks between fights.", Journal.STORY);
         requestDialogue("Party", "Party",
-            "Continue the party's actual conversation and quest. Let present, living companions "
+            game.campText()+" Continue the party's actual conversation and quest. Let present, living companions "
             + "discuss a previous decision or an unresolved promise, react to one another, "
             + "and suggest a next step. Do not invent completed goals or change state.",
             "Brumo: We have our quest, and I still guard your honey.");

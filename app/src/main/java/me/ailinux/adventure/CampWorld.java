@@ -50,6 +50,8 @@ public final class CampWorld {
     public boolean campOpen = false;
     public int feastCount = 0;
     public int experience = 0;
+    int lastGrantChapter=-1;
+    final Set<String> retired=new LinkedHashSet<>();
     public final List<Person> roster = new ArrayList<>(); // bench + allies
     public final List<Visitor> visitors = new ArrayList<>();
     public final List<Trigger> triggers = new ArrayList<>();
@@ -135,7 +137,10 @@ public final class CampWorld {
     public int variable(String key) { return variables.getOrDefault(key, 0); }
 
     public boolean setVariable(String key, int value) {
-        if (!oneOf(key, VARIABLE_KEYS)) return false;
+        if(!oneOf(key,VARIABLE_KEYS)){
+            if(!key.matches("faction_reputation:[A-Za-z][A-Za-z _-]{1,28}"))return false;
+            if(!variables.containsKey(key)&&variables.size()>=VARIABLE_KEYS.length+12)return false;
+        }
         variables.put(key, clamp(value, -5, 10));
         return true;
     }
@@ -150,6 +155,7 @@ public final class CampWorld {
         name = clean(name, 32);
         role = clean(role, 32);
         if (name.isEmpty() || role.isEmpty()) return "Invalid person.";
+        if(retired.contains(name))return name+" has retired.";
         if (findPerson(name) != null) return name + " is already with the camp.";
         if (roster.size() >= MAX_ROSTER) return "Camp roster is full (" + MAX_ROSTER + ").";
         roster.add(new Person(name, role, combatant, clamp(level, 1, 20),
@@ -208,6 +214,11 @@ public final class CampWorld {
         int count = clamp(1 + Math.max(0,reputation)/3 + feastCount/3 + Integer.signum(variable("camp_visitor_rate")),1,3);
         for (int i = 0; i < count; i++) {
             String[] v = VISITOR_POOL[(feastCount + i) % VISITOR_POOL.length];
+            if("A-Team".equals(stylePreset)){
+                String[] jobs={"the clinic needs a supply convoy","our mechanic disappeared at the checkpoint",
+                    "the last bus is trapped on the mountain road"};
+                v=new String[]{new String[]{"Casey","Jules","Kit"}[i],jobs[(feastCount+i)%3],v[2]};
+            }
             visitors.add(new Visitor(v[0], v[1], Integer.parseInt(v[2])));
             lines.add("🧑 " + v[0] + " heard of your heroic deed and found "
                 + "your campfire: \"" + v[1] + ". Please help us.\" (reward "
@@ -370,7 +381,7 @@ public final class CampWorld {
             o.put("focus", focus);
             o.put("camp_open", campOpen);
             o.put("feast_count", feastCount);
-            o.put("experience", experience);
+            o.put("experience", experience);o.put("retired",new JSONArray(retired));o.put("lastGrantChapter",lastGrantChapter);
             JSONArray r = new JSONArray();
             for (Person p : roster) {
                 JSONObject e = new JSONObject();
@@ -420,6 +431,9 @@ public final class CampWorld {
         w.setFocus(o.optString("focus", "hunt"));
         w.campOpen = o.optBoolean("camp_open", false);
         w.feastCount = clamp(o.optInt("feast_count", 0), 0, 999);
+        JSONArray retired=o.optJSONArray("retired");
+        if(retired!=null)for(int i=0;i<retired.length();i++)w.retired.add(clean(retired.optString(i),32));
+        w.lastGrantChapter=o.optInt("lastGrantChapter",-1);
         w.experience = clamp(o.optInt("experience", 0), 0, 999);
         JSONArray r = o.optJSONArray("roster");
         if (r != null) for (int i = 0; i < Math.min(MAX_ROSTER, r.length()); i++) {
@@ -429,7 +443,7 @@ public final class CampWorld {
                 e.optInt("level", 1), e.optString("fate", ""));
         }
         JSONArray v = o.optJSONArray("visitors");
-        if (v != null) for (int i = 0; i < Math.min(4, v.length()); i++) {
+        if (v != null) for (int i = 0; i < v.length(); i++) {
             JSONObject e = v.optJSONObject(i);
             if (e != null) w.visitors.add(new Visitor(
                 clean(e.optString("name", ""), 48),
@@ -443,8 +457,9 @@ public final class CampWorld {
                 e.optInt("rooms", 1), e.optString("type", "stranger"),e.optString("condition","on_room"),e.optInt("threshold",50));
         }
         JSONObject vars = o.optJSONObject("variables");
-        if (vars != null) for (String key : VARIABLE_KEYS)
-            if (vars.has(key)) w.setVariable(key, vars.optInt(key, 0));
+        if(vars!=null)for(java.util.Iterator<String> it=vars.keys();it.hasNext();){
+            String key=it.next();w.setVariable(key,vars.optInt(key,0));
+        }
         JSONArray nodes = o.optJSONArray("skill_nodes");
         if (nodes != null) for (int i = 0; i < nodes.length(); i++) {
             String node = nodes.optString(i, "");

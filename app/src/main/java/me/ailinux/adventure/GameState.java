@@ -884,11 +884,20 @@ public class GameState {
             JSONObject o=calls.optJSONObject(i);
             if(o==null)continue;
             String tool=o.optString("tool");
+            if("grant_experience".equals(tool)){
+                if(camp.lastGrantChapter==chapter||camp.experience>=999){
+                    lines.add("Rejected: one camp insight per chapter");continue;
+                }
+                camp.lastGrantChapter=chapter;
+                camp.experience++;
+                lines.add("Game-MCP: shared insight +1 camp XP.");continue;
+            }
             if(java.util.Arrays.asList("create_ally","create_stranger","set_focus","camp_event",
                     "set_world_variable","schedule_trigger","grant_experience").contains(tool)){
                 List<String> result=camp.applyToolCalls(new JSONArray().put(o));
                 if(result.isEmpty())lines.add("Rejected: invalid "+tool);
                 else lines.addAll(result);
+                for(CampWorld.Person person:camp.roster)registry.talent(person,turn);
             }else try{lines.add(registry.propose(o));}
             catch(JSONException ex){lines.add("Rejected: invalid proposal");}
         }
@@ -939,7 +948,7 @@ public class GameState {
                 for (int i = 0; i < SKILL_IDS.length; i++)
                     if (SKILL_NAMES[i].equals(name)) id = SKILL_IDS[i];
                 if(id==null)for(Effect candidate:registry.effects.values())
-                    if(candidate.name.equals(name)&&!registry.scrolls.containsKey(name))id=candidate.id;
+                    if(candidate.name.equals(name)&&registry.usable(candidate.id))id=candidate.id;
                 if (id == null) return "Brumo: The scroll '" + name + "' is unreadable.";
                 inventory.remove(item);
                 Effect learned=effect(id);
@@ -1278,6 +1287,26 @@ public class GameState {
     }
     public int hireCost() { return 80 + 40 * companions.size(); }
 
+    String motivation(String name){
+        String[] motives={"I owe the camp my life.","I still search for my family.",
+            "I want a road that children can travel safely.","I promised to bring everyone home."};
+        return motives[Math.floorMod(name.hashCode(),motives.length)];
+    }
+
+    String retireCompanion(String name){
+        if(finished||fighting()||!camp.campOpen)return "Wait for a quiet campfire.";
+        for(String actor:new ArrayList<>(companions)){
+            if(!actor.startsWith(name+"|"))continue;
+            for(String slot:SLOTS){
+                String gear=partyGear.remove(gearKey(name,slot));
+                if(gear!=null&&!gear.isEmpty())items.add(gear);
+            }
+            companions.remove(actor);camp.retired.add(name);
+            return name+": "+motivation(name)+" My road ends here. My gear is yours.";
+        }
+        return "Already retired.";
+    }
+
     public String hireCompanion() {
         if (companions.size() >= CampWorld.MAX_ROSTER)
             return "Brumo: Camp roster full, friend.";
@@ -1287,7 +1316,7 @@ public class GameState {
             boolean hired = false;
             for (String c : companions)
                 if (c.startsWith(cand[0] + "|")) hired = true;
-            if (!hired) {
+            if (!hired&&!camp.retired.contains(cand[0])) {
                 gold -= cost;
                 companions.add(cand[0] + "|" + cand[1] + "|" + cand[2] + "|" + cand[2]
                     + "|" + cand[3] + "|" + cand[4] + "|" + cand[5] + "|0|"
@@ -1722,8 +1751,8 @@ public class GameState {
         String msg = sb.toString() + statusTick();
         if (partyAllDown()) {
             finished = true;
-            msg += " The ganze Party is fallen. run beendet – "
-                + "neuer run, neue Assets, neues Luck.";
+            msg += " The entire party has fallen. Start again with "
+                + "a new party and a new world.";
         }
         return msg;
     }
@@ -1799,7 +1828,7 @@ public class GameState {
             if (c[0].equals(target)) {
                 int hp = Math.max(0, Integer.parseInt(c[2]) - dmg);
                 c[2] = String.valueOf(hp);
-                String line = attacker + " trifft " + target + " for " + dmg
+                String line = attacker + " hits " + target + " for " + dmg
                     + ". " + target + " HP: " + hp + ".";
                 if (hp <= 0 && Integer.parseInt(c[7]) == 0) {
                     c[7] = String.valueOf(DOWN_ROUNDS);
@@ -2033,7 +2062,7 @@ public class GameState {
         int price = shopPrice(item);
         if (gold < price)
             return "Mira: \u201c" + price + " gold, you have " + gold
-                + ". plunder verkaufen hilft.\u201c";
+                + ". Try selling some loot.\u201c";
         gold -= price;
         traderStock.remove(index);
         return "Mira verkauft for " + price + " Gold: " + addItem(item);
@@ -2059,9 +2088,10 @@ public class GameState {
             camp.visitors.addAll(waiting);
             for(CampWorld.Person person:camp.roster){
                 if(person.combatant)continue;
-                String contribution=person.role.equals("Scholar")?"Mana Potion":"Heal Potion";
+                Effect talent=effect(registry.talent(person,turn));
+                String contribution=talent.kind.equals("defense")?"Mana Potion":"Heal Potion";
                 msg+=" "+person.name+": "+(person.fate.isEmpty()?"We look after our own.":person.fate)
-                    +" "+addConsumable(contribution,1);
+                    +" "+talent.name+" · "+addConsumable(contribution,1);
             }
         }
         lastLoot = msg;
@@ -2149,7 +2179,9 @@ public class GameState {
         lootClaimed=true;encounterResolved=true;camp.campOpen=true;
         JSONObject completed=rescue;rescue=null;
         if(abandoned)return "Rescue abandoned. Back at camp without a reward.";
-        int reward=Math.max(0,Math.min(1000,completed.optInt("reward")));
+        String faction="faction_reputation:"+completed.optString("name");
+        int reward=Math.max(0,Math.min(1000,completed.optInt("reward")+camp.variable(faction)));
+        camp.setVariable(faction,camp.variable(faction)+1);
         gold+=reward;reputation++;camp.experience=Math.min(999,camp.experience+1);
         camp.setVariable("alliance_reputation",camp.variable("alliance_reputation")+1);
         signal("on_visitor_helped",1);
@@ -2160,7 +2192,7 @@ public class GameState {
         if(fighting()||finished||!camp.campOpen)return "Wait for a quiet campfire.";
         CampWorld.Person p=camp.findPerson(name);
         if(p==null)return "Already gone.";
-        camp.removePerson(name);
+        camp.removePerson(name);camp.retired.add(name);
         return name+": My watch is over. Keep a place for me by the fire. "+p.fate;
     }
 
@@ -2237,11 +2269,12 @@ public class GameState {
         if (gold < cost) return "An ally costs " + cost + " gold, you have " + gold + ".";
         String[] names = {"Pell","Runa","Odo","Mirabel","Karg","Selin","Bodo"};
         for (String name : names) {
-            if (camp.findPerson(name) == null) {
+            if (camp.findPerson(name) == null&&!camp.retired.contains(name)) {
+                if(camp.roster.size()>=CampWorld.MAX_ROSTER)return "The camp roster is full.";
                 gold -= cost;
                 String msg = camp.addPerson(name, role, false, 1,
                     "travels with the rolling camp");
-                recordJournal(msg, Journal.STORY);
+                registry.talent(camp.findPerson(name),turn);
                 return msg + " (-" + cost + " gold)";
             }
         }
@@ -2264,12 +2297,15 @@ public class GameState {
             sb.append("\n").append(companionActive(c) ? "⚔ " : "🏕 ")
               .append(f[0]).append(" (").append(f[1]).append(") HP ")
               .append(f[2]).append("/").append(f[3])
-              .append(companionActive(c) ? "" : " — resting at camp");
+              .append(companionActive(c) ? "" : " — resting at camp").append(" · ").append(motivation(f[0]));
         }
         if (!camp.roster.isEmpty()) {
             sb.append("\n\nAlliances & roster:");
-            for (CampWorld.Person person : camp.roster)
+            for (CampWorld.Person person : camp.roster){
                 sb.append("\n• ").append(person.label());
+                Effect e=effect(registry.talents.get(person.name));
+                if(e!=null)sb.append(" · ").append(e.name).append(e.kind.equals("defense")?" supplies mana":" supplies healing");
+            }
         }
         if (!camp.visitors.isEmpty()) {
             sb.append("\n\nAt the campfire asking for help:");
@@ -2280,8 +2316,9 @@ public class GameState {
         if (!camp.triggers.isEmpty()) {
             sb.append("\n\nArmed triggers:");
             for (CampWorld.Trigger t : camp.triggers)
-                sb.append("\n⏰ ").append(t.label).append(" in ")
-                  .append(t.roomsLeft).append(" rooms");
+                sb.append("\n⏰ ").append(t.label).append(" · ").append(t.condition)
+                  .append(t.condition.equals("on_room")?" in "+t.roomsLeft+" rooms":
+                      t.condition.equals("on_visitor_helped")?"":" "+t.threshold);
         }
         return sb.toString();
     }
@@ -3347,7 +3384,7 @@ public class GameState {
     }
 
     public String usePotion() {
-        if (finished) return "The Abenteuer is beendet.";
+        if (finished) return "The adventure is over.";
         if (!inventory.contains("Heal Potion")) return "No healing potions left in the bag.";
         String target = healTarget();
         if (target.isEmpty())
@@ -3361,6 +3398,7 @@ public class GameState {
     }
 
     public String useManaPotion() {
+        if(finished)return "The adventure is over.";
         if (!inventory.contains("Mana Potion")) return "No mana potions in the bag.";
         String target = manaTarget();
         if (target.isEmpty())
@@ -3667,8 +3705,9 @@ public class GameState {
             g.lastFeast=o.optInt("lastFeast",-1);g.lastDiscussion=o.optInt("lastDiscussion",-1);
             g.rescue=o.optJSONObject("rescue");
             g.registry=Registry.read(o.optJSONObject("registry"));
-            g.skills.removeIf(id -> g.effect(id)==null || g.registry.scrolls.containsValue(id));
+            g.skills.removeIf(id -> !g.registry.usable(id));
             g.camp = CampWorld.fromJson(o.optJSONObject("camp"));
+            for(CampWorld.Person person:g.camp.roster)g.registry.talent(person,g.turn);
             g.growthThisDungeon = Math.max(0, o.optInt("growthThisDungeon", 0));
             g.lockedChest = o.optBoolean("lockedChest", false);
             // Old saves may hoard potions past the new caps: sell the
