@@ -381,11 +381,6 @@ public class MainActivity extends Activity {
         content.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
 
         // Scrollable unified skill bar: attack is one skill among many.
-        LinearLayout smartRow = row();
-        smartRow.addView(actionButton("⚔ Attack", true, v -> smartFlow("attack")));
-        smartRow.addView(actionButton("🛡 Defense", true, v -> smartFlow("defense")));
-        smartRow.addView(actionButton("💚 Heal", true, v -> smartFlow("heal")));
-        content.addView(smartRow);
         TextView skillLabel = text("Manual skills · swipe · long-press: description",
             11, Color.rgb(220, 225, 235));
         content.addView(skillLabel);
@@ -1022,13 +1017,13 @@ public class MainActivity extends Activity {
             boolean fighting = game.enemiesAlive() > 0 && !game.enemyNeutral;
             if (fighting) {
                 actionArea.addView(actionRow(
-                    actionButton("Heal ×" + countItem("Heal Potion"), countItem("Heal Potion") > 0
-                        && !game.healTarget().isEmpty(), v -> { append(game.usePotion(), Journal.COMBAT); if (audio != null) audio.play("heal"); afterTurn(); }),
-                    actionButton("Mana ×" + countItem("Mana Potion"), countItem("Mana Potion") > 0
-                        && !game.manaTarget().isEmpty(), v -> { append(game.useManaPotion(), Journal.COMBAT); if (audio != null) audio.play("heal"); afterTurn(); })));
+                    actionButton("⚔ Attack", true, v -> smartFlow("attack")),
+                    actionButton("🛡 Defense", true, v -> smartFlow("defense")),
+                    actionButton("💚 Heal", true, v -> smartFlow("heal"))));
                 actionArea.addView(actionRow(
-                    actionButton("Brumo: Heal", game.skillRejection("brumo_heil") == null, v -> useSkillFlow("brumo_heil")),
-                    actionButton("Bag", true, v -> showInventory())));
+                    actionButton("Bag", true, v -> showInventory()),
+                    actionButton("Heal ×" + countItem("Heal Potion")
+                        + " · Mana ×" + countItem("Mana Potion"), false, v -> {})));
                 actionArea.addView(actionRow(
                     actionButton("🏃 Flee (no mana refill)", true,
                         v -> { append(game.flee(), Journal.COMBAT); afterTurn(); }),
@@ -1324,10 +1319,9 @@ public class MainActivity extends Activity {
         }
     }
 
-    private LinearLayout actionRow(Button a, Button b) {
+    private LinearLayout actionRow(Button... buttons) {
         LinearLayout r = row();
-        r.addView(a);
-        r.addView(b);
+        for (Button button : buttons) r.addView(button);
         return r;
     }
 

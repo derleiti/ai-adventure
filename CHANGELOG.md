@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.8.1
+- Smart Attack/Defense/Heal replace the old Heal/Mana/Brumo-Heal buttons under the scrollable skill bar; no extra button row.
+
 ## 0.8.0
 - Smart buttons Attack / Defense / Heal pick the most useful available skill or scroll by situation and cooldown (random among the top choices); manual skill selection stays below them.
 - Heal and mana potions restore 35-45% of the target's maximum; Smart Heal goes most-wounded first and uses a potion when critical.
