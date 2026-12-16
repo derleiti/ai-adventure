@@ -2777,6 +2777,37 @@ public class GameState {
             + grow("secret", "secret found");
     }
 
+    String backgroundStep(){
+        if(!camp.autopilot)return "Autopilot off.";
+        String decision=camp.autopilotDecision(finished,fighting(),"boss".equals(roomKind),
+            camp.campOpen,playerHp*100/Math.max(1,playerMaxHp),encounterResolved,"trader".equals(encounter));
+        if(decision.startsWith("stop")||onRescue()||(!fighting()&&!encounterResolved&&!"combat".equals(encounter))
+                ||(!fighting()&&roomsCompleted%10==9)){
+            camp.autopilot=false;
+            return "Autopilot stopped: "+(decision.startsWith("stop")?decision.substring(5):"your decision");
+        }
+        camp.autopilotActions++;
+        String msg;
+        switch(decision){
+            case "attack":
+                msg=playerDown>0?waitWhileDown():useSkill("angriff");
+                if(enemyHp<=0)msg+=" "+promoteEnemy();
+                if(enemiesAlive()>0)msg+=" "+companionTurn();
+                msg+=" "+enemyTurn();
+                if(!finished&&enemiesAlive()==0&&!lootClaimed)msg+=" "+claimLoot();
+                break;
+            case "flee":msg=flee();break;
+            case "leave":msg=encounterAction("leave");break;
+            default:msg=nextRoom();
+        }
+        if(finished||camp.autopilotActions>=camp.autopilotBudget||camp.campOpen
+                ||("boss".equals(roomKind)&&fighting())){
+            camp.autopilot=false;
+            msg=(finished?"Party defeated. ":"Autopilot stopped. ")+msg;
+        }
+        return msg;
+    }
+
     public String nextRoom() {
         if (finished) return "The adventure is over. Start a new run.";
         if ("combat".equals(encounter) && enemiesAlive() > 0 && !enemyNeutral)

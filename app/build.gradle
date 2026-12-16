@@ -26,3 +26,4 @@ android {
         versionName '0.8.1'
     }
 }
+dependencies { implementation 'androidx.work:work-runtime:2.9.1' }

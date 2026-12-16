@@ -290,6 +290,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        CampWorker.attach();
         SharedPreferences prefs = getSharedPreferences("ai-adventure", MODE_PRIVATE);
         String saved = prefs.getString("save", null);
         game = (saved == null)
@@ -431,12 +432,18 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (audio != null) audio.resume(game);
+        autopilotHandler.removeCallbacks(autopilotTick);
+        if(game.camp.autopilot){
+            CampWorker.schedule(this,true);
+            autopilotHandler.postDelayed(autopilotTick,game.camp.autopilotTickSeconds*1000L);
+        }
     }
     @Override protected void onDestroy() {
         autopilotHandler.removeCallbacks(autopilotTick);
         if (updater != null) updater.close();
         if (leaderboard != null) leaderboard.close();
         if (audio != null) { audio.close(); audio = null; }
+        CampWorker.detach();
         super.onDestroy();
     }
     @Override protected void onPause() {
@@ -838,9 +845,11 @@ public class MainActivity extends Activity {
                 "trader".equals(game.encounter));
             if (decision.startsWith("stop")) {
                 game.camp.autopilot = false;
+                CampWorker.schedule(MainActivity.this,false);
                 String msg = "🤖 Autopilot stopped: " + decision.substring(5)
                     + ". Your move, Spetzl.";
                 append(msg, Journal.STORY);
+                CampWorker.notifyPlayer(MainActivity.this,msg);
                 android.widget.Toast.makeText(MainActivity.this, msg,
                     android.widget.Toast.LENGTH_LONG).show();
                 afterTurn();
@@ -869,10 +878,13 @@ public class MainActivity extends Activity {
                 + "\nBudget: " + game.camp.autopilotActions + "/"
                 + game.camp.autopilotBudget + " actions"
                 + "\nHard stops: boss, camp, budget, finished. "
-                + "Hardcore stays: the party can still fall.")
+                + "After process exit Android may advance one action every 15 minutes or later. The party can die.")
             .setItems(policies, (d, i) -> {
                 game.camp.autopilotPolicy = policies[i];
                 game.camp.autopilot = true;
+                if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)
+                    requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},45);
+                CampWorker.schedule(MainActivity.this,true);
                 game.camp.autopilotActions = 0;
                 append("🤖 Autopilot on (" + policies[i] + ", every "
                     + game.camp.autopilotTickSeconds + "s).", Journal.STORY);
@@ -882,6 +894,7 @@ public class MainActivity extends Activity {
             })
             .setNegativeButton("Stop autopilot", (d, w) -> {
                 game.camp.autopilot = false;
+                CampWorker.schedule(MainActivity.this,false);
                 autopilotHandler.removeCallbacks(autopilotTick);
                 append("🤖 Autopilot off.", Journal.STORY);
                 afterTurn();
