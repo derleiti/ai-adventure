@@ -872,14 +872,15 @@ public class MainActivity extends Activity {
     private void showAutopilot() {
         String[] policies = {"cautious", "balanced", "reckless"};
         new AlertDialog.Builder(this)
-            .setTitle("🤖 Autopilot — reduced time, notifications only")
+            .setTitle("Autopilot")
             .setMessage("Policy: " + game.camp.autopilotPolicy
                 + "\nTick: every " + game.camp.autopilotTickSeconds + "s"
                 + "\nBudget: " + game.camp.autopilotActions + "/"
                 + game.camp.autopilotBudget + " actions"
                 + "\nHard stops: boss, camp, budget, finished. "
                 + "After process exit Android may advance one action every 15 minutes or later. The party can die.")
-            .setItems(policies, (d, i) -> {
+            .setPositiveButton("Choose policy",(dialog,which)->new AlertDialog.Builder(this)
+            .setTitle("Start autopilot").setItems(policies, (d, i) -> {
                 game.camp.autopilotPolicy = policies[i];
                 game.camp.autopilot = true;
                 if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)
@@ -891,7 +892,7 @@ public class MainActivity extends Activity {
                 autopilotHandler.removeCallbacks(autopilotTick);
                 autopilotHandler.postDelayed(autopilotTick, 3000);
                 afterTurn();
-            })
+            }).setNegativeButton("Cancel",null).show())
             .setNegativeButton("Stop autopilot", (d, w) -> {
                 game.camp.autopilot = false;
                 CampWorker.schedule(MainActivity.this,false);
