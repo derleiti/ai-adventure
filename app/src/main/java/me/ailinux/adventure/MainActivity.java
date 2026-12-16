@@ -324,11 +324,17 @@ public class MainActivity extends Activity {
         TextView title = text("AI Adventure", 20, Color.WHITE);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        top.addView(smallButton("Party", v -> showParty()));
-        top.addView(smallButton("🔥 Camp", v -> showCamp()));
-        top.addView(smallButton("🤖 Auto", v -> showAutopilot()));
-        top.addView(smallButton("Bag", v -> showInventory()));
-        top.addView(smallButton("⚙", v -> showLlmSettings()));
+        for (Button b : new Button[]{
+                smallButton("Party", v -> showParty()),
+                smallButton("🔥 Camp", v -> showCamp()),
+                smallButton("🤖 Auto", v -> showAutopilot()),
+                smallButton("Bag", v -> showInventory()),
+                smallButton("⚙", v -> showLlmSettings())}) {
+            b.setTextSize(12);
+            b.setMinWidth(0);
+            b.setPadding(dp(6), 0, dp(6), 0);
+            top.addView(b);
+        }
         content.addView(top);
 
         // Only compact status stays pinned; full party and enemy details are scrollable.
@@ -508,13 +514,15 @@ public class MainActivity extends Activity {
             }
             LinearLayout column = new LinearLayout(this);
             column.setOrientation(LinearLayout.VERTICAL);
-            TextView name = text(seg == null ? "—"
-                : seg.name + (seg.downRounds > 0 ? " (" + seg.downRounds + ")" : ""),
-                10, seg == null ? Color.rgb(110, 115, 130) : Color.WHITE);
-            name.setMaxLines(1);
-            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            name.setGravity(Gravity.CENTER);
-            column.addView(name);
+            if (!mana) {
+                TextView name = text(seg == null ? "—"
+                    : seg.name + (seg.downRounds > 0 ? " (" + seg.downRounds + ")" : ""),
+                    10, seg == null ? Color.rgb(110, 115, 130) : Color.WHITE);
+                name.setMaxLines(1);
+                name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                name.setGravity(Gravity.CENTER);
+                column.addView(name);
+            }
             LinearLayout track = new LinearLayout(this);
             track.setOrientation(LinearLayout.HORIZONTAL);
             track.setBackgroundColor(Color.rgb(40, 40, 48));

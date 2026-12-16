@@ -714,7 +714,7 @@ public class GameState {
         down.add(playerDown);
         names.add("Brumo");
         values.add(mana ? companionMana : companionHp);
-        maxima.add(mana ? companionMaxMana : companionMaxMana);
+        maxima.add(mana ? companionMaxMana : companionMaxHp);
         down.add(brumoDown);
         for (String c : companions) {
             if (!companionActive(c)) continue;
