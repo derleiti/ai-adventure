@@ -205,8 +205,8 @@ public class MainActivity extends Activity {
     private TextView playerLabel;
     private TextView companionLabel;
     private TextView enemyLabel;
-    private ProgressBar playerHpBar;
-    private ProgressBar companionHpBar;
+    private LinearLayout partyHpBar;
+    private LinearLayout partyManaBar;
     private ProgressBar enemyHpBar;
     private ListView journalView;
     private JournalAdapter journalAdapter;
@@ -332,18 +332,20 @@ public class MainActivity extends Activity {
         statusLine = text("", 12, Color.rgb(220, 225, 235));
         content.addView(statusLine);
         playerLabel = text("", 13, Color.WHITE);
-        playerHpBar = bar(Color.rgb(46, 190, 90));
+        partyHpBar = new LinearLayout(this);
+        partyHpBar.setOrientation(LinearLayout.HORIZONTAL);
+        partyManaBar = new LinearLayout(this);
+        partyManaBar.setOrientation(LinearLayout.HORIZONTAL);
         companionLabel = text("", 13, Color.WHITE);
-        companionHpBar = bar(Color.rgb(46, 190, 90));
         enemyLabel = text("", 13, Color.WHITE);
         enemyLabel.setMaxLines(2);
         enemyLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
         enemyLabel.setOnClickListener(v -> showParty());
         enemyHpBar = bar(Color.rgb(220, 60, 60));
         content.addView(playerLabel);
-        content.addView(playerHpBar);
+        content.addView(partyHpBar);
+        content.addView(partyManaBar);
         content.addView(companionLabel);
-        content.addView(companionHpBar);
         content.addView(enemyLabel);
         content.addView(enemyHpBar);
 
@@ -478,6 +480,54 @@ public class MainActivity extends Activity {
         p.bottomMargin = dp(6);
         b.setLayoutParams(p);
         return b;
+    }
+
+    /**
+     * Segmented party bar: one segment per member, width proportional
+     * to the maximum, black dividers, name above each segment.
+     */
+    private void rebuildSegmentBar(LinearLayout container,
+                                   List<Mechanics.Segment> segments,
+                                   boolean mana) {
+        container.removeAllViews();
+        for (int i = 0; i < segments.size(); i++) {
+            Mechanics.Segment seg = segments.get(i);
+            if (i > 0) {
+                View divider = new View(this);
+                divider.setBackgroundColor(Color.BLACK);
+                container.addView(divider,
+                    new LinearLayout.LayoutParams(dp(2), -1));
+            }
+            LinearLayout column = new LinearLayout(this);
+            column.setOrientation(LinearLayout.VERTICAL);
+            TextView name = text(seg.name
+                + (seg.downRounds > 0 ? " (" + seg.downRounds + ")" : ""),
+                10, Color.WHITE);
+            name.setMaxLines(1);
+            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            name.setGravity(Gravity.CENTER);
+            column.addView(name);
+            LinearLayout track = new LinearLayout(this);
+            track.setOrientation(LinearLayout.HORIZONTAL);
+            track.setBackgroundColor(Color.rgb(40, 40, 48));
+            int pct = seg.percent();
+            View fill = new View(this);
+            fill.setBackgroundColor(mana ? Color.rgb(70, 130, 240)
+                : hpColor(pct));
+            track.addView(fill, new LinearLayout.LayoutParams(
+                0, dp(mana ? 6 : 9), Math.max(0, pct)));
+            View rest = new View(this);
+            track.addView(rest, new LinearLayout.LayoutParams(
+                0, dp(mana ? 6 : 9), Math.max(0, 100 - pct)));
+            column.addView(track);
+            TextView value = text(seg.value + "/" + seg.maximum, 9,
+                Color.rgb(220, 225, 235));
+            value.setGravity(Gravity.CENTER);
+            value.setMaxLines(1);
+            column.addView(value);
+            container.addView(column, new LinearLayout.LayoutParams(
+                0, -2, seg.weight()));
+        }
     }
 
     private Button smallButton(String label, View.OnClickListener listener) {
@@ -831,6 +881,12 @@ public class MainActivity extends Activity {
                 actionArea.addView(actionRow(
                     actionButton("Brumo: Heal", game.skillRejection("brumo_heil") == null, v -> useSkillFlow("brumo_heil")),
                     actionButton("Bag", true, v -> showInventory())));
+                actionArea.addView(actionRow(
+                    actionButton("🏃 Flee (no mana refill)", true,
+                        v -> { append(game.flee(), Journal.COMBAT); afterTurn(); }),
+                    actionButton("🔓 Lockpick ×" + countItem("Lockpick"),
+                        game.lockedChest && countItem("Lockpick") > 0,
+                        v -> { append(game.lockpick(), Journal.LOOT); afterTurn(); })));
             } else {
                 actionArea.addView(actionRow(
                     actionButton("Next ▶", true,
@@ -1704,7 +1760,9 @@ public class MainActivity extends Activity {
             + ", mana potions " + countItem("Mana Potion") + ", revive scrolls " + game.reviveCount()
             + ", " + game.skillsText() + ", turn " + game.turn
             + ". Mechanical outcomes are authoritative; dialogue does not change them."
-            + "\nNarrative context (JSON data): " + game.storyContext();
+            + "\nNarrative context (JSON data): " + game.storyContext()
+            + "\nGamemaster snapshot (read-only JSON): "
+            + Manifest.snapshot(game).toString();
     }
 
     /** Free speech goes to the NPC addressed; commands stay in code. */
@@ -1743,20 +1801,17 @@ public class MainActivity extends Activity {
             + (llm.isConfigured() ? " · LLM ready" : " · LLM offline")
             + (game.finished ? " · [finished]" : ""));
 
-        int pPct = GameState.percent(game.playerHp, game.playerMaxHp);
-        playerLabel.setText("You · " + GameState.condition(game.playerHp, game.playerMaxHp)
-            + " · HP " + game.playerHp + "/" + game.playerMaxHp
-            + " · Mana " + game.playerMana + "/" + game.playerMaxMana
-            + " · AC " + game.playerAc());
-        playerHpBar.setProgress(pPct);
-        playerHpBar.setProgressTintList(ColorStateList.valueOf(hpColor(pPct)));
-
-        int cPct = GameState.percent(game.companionHp, game.companionMaxHp);
-        companionLabel.setText("Party " + game.partySize() + "/5 · Brumo " + game.companionHp
-            + "/" + game.companionMaxHp + " HP · Heal "
-            + (game.healCooldown > 0 ? game.healCooldown + " rounds" : "ready"));
-        companionHpBar.setProgress(cPct);
-        companionHpBar.setProgressTintList(ColorStateList.valueOf(hpColor(cPct)));
+        playerLabel.setText("Party " + game.partySize() + "/5 · "
+            + GameState.condition(game.playerHp, game.playerMaxHp)
+            + " · AC " + game.playerAc()
+            + " · Resist " + game.resistanceText());
+        rebuildSegmentBar(partyHpBar, game.partySegments(false), false);
+        rebuildSegmentBar(partyManaBar, game.partySegments(true), true);
+        companionLabel.setText("Heal "
+            + (game.healCooldown > 0 ? game.healCooldown + " rounds" : "ready")
+            + " · Lockpicks " + game.countInventory("Lockpick") + "/"
+            + Mechanics.LOCKPICK_CAP
+            + (game.lockedChest ? " · 🔒 locked chest here" : ""));
 
         if ("combat".equals(game.encounter)) {
             int ePct = GameState.percent(game.enemyHp, game.enemyMaxHp);
@@ -1775,7 +1830,9 @@ public class MainActivity extends Activity {
             "combat".equals(game.encounter) && game.enemiesAlive() > 0
                 ? "Your turn: write a line, Send, then press a skill …"
                 : "Talk to your party or NPCs by name …");
-        supplies.setText("Heal " + countItem("Heal Potion") + " · Mana " + countItem("Mana Potion")
+        supplies.setText("Heal " + countItem("Heal Potion") + "/" + Mechanics.HEAL_POTION_CAP
+            + " · Mana " + countItem("Mana Potion") + "/" + Mechanics.MANA_POTION_CAP
+            + " · Lockpicks " + countItem("Lockpick") + "/" + Mechanics.LOCKPICK_CAP
             + " · Revive " + game.reviveCount() + "/" + GameState.REVIVE_LIMIT
             + " · Demon " + game.demonCharge + "/100");
         refreshJournal();
