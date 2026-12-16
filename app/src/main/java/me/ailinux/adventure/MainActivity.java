@@ -1206,7 +1206,7 @@ public class MainActivity extends Activity {
                 break;
             default: // wanderer
                 actionArea.addView(actionRow(
-                    actionButton("🔥 Hear Story", true,
+                    actionButton(game.canHearStory() ? "🔥 Hear Story" : "✓ Story Heard", game.canHearStory(),
                         v -> { append(game.encounterAction("story")); afterTurn(); }),
                     actionButton("🎒 Inventory", true, v -> showInventory())));
                 for (int i = 0; i < game.traderStock.size(); i++) {
@@ -2142,7 +2142,8 @@ public class MainActivity extends Activity {
             case "crossroads": return "🧭 Crossroads - left fight, right rest, straight secret";
             case "trader": return "🛒 Mira the Trader - buy, sell, talk";
             case "shrine": return "🕯 Shrine - Luma is waiting";
-            case "wanderer": return "🔥 Jorin the Wanderer - stories by the fire";
+            case "wanderer": return game.canHearStory() ? "🔥 Jorin · Camp XP · Gift on Charisma 12+"
+                : "🔥 Jorin · Story heard";
             case "event": return "✨ " + game.currentRoomTitle + " - something happened here";
             case "rest": return "🌙 " + game.currentRoomTitle + " - a quiet corner";
             default: return "";

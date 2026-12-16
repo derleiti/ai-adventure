@@ -14,6 +14,8 @@ java -cp "$work:$work/json.jar" me.ailinux.adventure.EquipmentTest
 java -cp "$work:$work/json.jar" me.ailinux.adventure.ManifestMechanicsTest
 
 java -cp "$work:$work/json.jar" me.ailinux.adventure.CampWorldTest
+javac --release 17 -cp "$work:$work/json.jar" -d "$work" tests/JorinTest.java
+java -cp "$work:$work/json.jar" me.ailinux.adventure.JorinTest
 
 java -cp "$work:$work/json.jar" me.ailinux.adventure.EnergyBarsTest
 

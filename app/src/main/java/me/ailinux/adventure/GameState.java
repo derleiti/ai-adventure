@@ -176,6 +176,19 @@ public class GameState {
     public String encounter = "combat"; // combat|crossroads|trader|shrine|wanderer
     public String npcName = "";
     public boolean encounterResolved = false;
+    private int lastJorinStoryRoom = -1;
+    private int nextJorinTale = 0;
+    private static final String[] JORIN_TALES = {
+        "I once offered a man my last crust. He split it three ways. That was how I found out he had a dog.",
+        "I followed a trail of coins for a mile. Then I found the hole in my pocket.",
+        "A stranger kept watch while I slept. At dawn she asked me to do the same for the next traveller.",
+        "My brother and I used to argue about who led the way. We both knew the mule was in charge."
+    };
+
+    public boolean canHearStory() {
+        return !finished && "wanderer".equals(encounter) && !encounterResolved
+            && lastJorinStoryRoom != roomsCompleted;
+    }
     public final List<String> skills = new ArrayList<>();
     public final Map<String, Integer> skillLevels = new HashMap<>();
     public final Map<String, Integer> skillCooldowns = new HashMap<>();
@@ -2828,17 +2841,22 @@ public class GameState {
             }
             if (a.contains("hire") || a.contains("anheuer")) return hireCompanion();
             if (a.contains("story") || a.contains("geschichte")) {
+                if (!canHearStory()) return "Jorin: That is my tale for tonight.";
+                lastJorinStoryRoom = roomsCompleted;
+                String tale = JORIN_TALES[nextJorinTale];
+                nextJorinTale = (nextJorinTale + 1) % JORIN_TALES.length;
                 int roll = rollD20() + luckBonus() + charismaBonus();
-                if (roll >= 12 && !inventory.contains("Heal Potion")) {
-                    addConsumable("Heal Potion", 1);
-                    return "Jorin (Charisma " + roll + "): \u201cYou, I like you.\u201d "
-                        + "He gives you a Heal Potion and warns: the boss hates "
-                        + "negotiating while he is still strong.";
+                String lesson = "Camp XP full.";
+                if (camp.experience < 999) {
+                    camp.experience++;
+                    lesson = "+1 Camp XP.";
                 }
-                return "Jorin (Charisma " + roll + "): \u201cTip from the road: weaken the "
-                    + "enemy first, then negotiate. And sell loot instead of hoarding it.\u201d";
+                String gift = roll >= 12 ? " Jorin shares his supplies. " + addConsumable("Heal Potion", 1)
+                    : " No extra supplies.";
+                return "Jorin: “" + tale + "” " + lesson + " Charisma " + roll + " vs 12." + gift;
             }
-            return "Jorin: \u201cAsk me for a story - or move on.\u201d";
+            return canHearStory() ? "Jorin: Sit for a story, or travel on."
+                : "Jorin: The fire is still warm. What is on your mind?";
         }
         return "Brumo: Speak freely. I will cover you.";
     }
@@ -3593,6 +3611,8 @@ public class GameState {
             o.put("encounter", encounter);
             o.put("npcName", npcName);
             o.put("encounterResolved", encounterResolved);
+            o.put("lastJorinStoryRoom", lastJorinStoryRoom);
+            o.put("nextJorinTale", nextJorinTale);
             o.put("weaponItem", weaponItem);
             o.put("armorItem", armorItem);
             o.put("amuletItem", amuletItem);
@@ -3719,6 +3739,8 @@ public class GameState {
             g.encounter = o.optString("encounter", "combat");
             g.npcName = o.optString("npcName", "");
             g.encounterResolved = o.optBoolean("encounterResolved", false);
+            g.lastJorinStoryRoom = o.optInt("lastJorinStoryRoom", -1);
+            g.nextJorinTale = Math.floorMod(o.optInt("nextJorinTale", 0), JORIN_TALES.length);
             g.weaponItem = o.optString("weaponItem", g.weaponItem);
             g.armorItem = o.optString("armorItem", g.armorItem);
             g.amuletItem = o.optString("amuletItem", "");
