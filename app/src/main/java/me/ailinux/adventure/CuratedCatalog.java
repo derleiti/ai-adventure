@@ -9,10 +9,14 @@ final class CuratedCatalog {
     static final class Entry {
         final String id, availability, freeStatus;
         final Set<String> tasks;
+        final boolean reasoning;
         Entry(String id,String availability,String freeStatus){
             this(id,availability,freeStatus,null);
         }
         Entry(String id,String availability,String freeStatus,JSONObject profile){
+            this(id,availability,freeStatus,profile,null);
+        }
+        Entry(String id,String availability,String freeStatus,JSONObject profile,JSONArray capabilities){
             this.id=id;this.availability=availability;this.freeStatus=freeStatus;
             Set<String> reported=new LinkedHashSet<>();
             if(profile!=null && profile.optInt("schema")==1
@@ -24,6 +28,13 @@ final class CuratedCatalog {
                 }
             }
             tasks=Collections.unmodifiableSet(reported);
+            reasoning=has(capabilities,"reasoning") || (profile!=null && profile.optInt("schema")==1
+                && "self_report".equals(profile.optString("source"))
+                && has(profile.optJSONArray("capabilities"),"reasoning"));
+        }
+        private static boolean has(JSONArray items,String label) {
+            if(items!=null)for(int i=0;i<items.length();i++)if(label.equals(items.optString(i)))return true;
+            return false;
         }
         boolean available(){return "ok".equals(availability);}
         int roleScore(String role){
@@ -74,7 +85,7 @@ final class CuratedCatalog {
             String id=ids.getString(i);
             if(id.isEmpty()||id.length()>250||!seen.add(id))continue;
             JSONObject d=byId.get(id);
-            if(d==null||!allowed.contains(id)||"paid".equals(d.optString("free_status"))||!d.optBoolean("eligible_for_tier",false))continue;
+            if(d==null||!allowed.contains(id)||!d.optBoolean("active",true)||"paid".equals(d.optString("free_status"))||!d.optBoolean("eligible_for_tier",false))continue;
             String state=d.optString("availability","unknown");
             if(!"ok".equals(state)||!d.optBoolean("curated",false))continue;
             JSONArray verified=d.optJSONArray("verified_capabilities");
@@ -88,7 +99,7 @@ final class CuratedCatalog {
                 for(int j=0;j<capabilities.length();j++)if("chat".equals(capabilities.optString(j)))chat=true;
                 if(!chat)continue;
             }
-            result.add(new Entry(id,state,d.optString("free_status","unknown"),d.optJSONObject("public_profile")));
+            result.add(new Entry(id,state,d.optString("free_status","unknown"),d.optJSONObject("public_profile"),capabilities));
         }
         if(result.isEmpty())throw new IOException("Empty curated catalog");
         return result;
@@ -104,6 +115,7 @@ final class CuratedCatalog {
     }
     static List<Entry> fetch()throws Exception{
         HttpURLConnection c=(HttpURLConnection)new URL(URL).openConnection();
+        c.setUseCaches(false);
         c.setInstanceFollowRedirects(false);c.setConnectTimeout(10000);c.setReadTimeout(15000);
         c.setRequestProperty("User-Agent","AIAdventure");
         String key=appKey();
