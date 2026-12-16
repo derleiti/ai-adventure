@@ -5,6 +5,7 @@
 - Segment names now appear once, on the HP bar; the MP bar below shows values only (party and enemies).
 - Fix: Brumo HP segment showed the mana maximum (e.g. HP 85/6); now shows the real HP maximum.
 - Top bar buttons compacted so the settings gear is no longer cut off.
+- Layout uses the full screen: tighter status zone, lower buttons, journal stage with guaranteed minimum height instead of being squeezed away.
 
 ## 0.7.1 (build 42)
 

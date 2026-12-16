@@ -317,11 +317,11 @@ public class MainActivity extends Activity {
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(16), dp(14), dp(16), dp(12));
+        content.setPadding(dp(10), dp(6), dp(10), dp(6));
         root.addView(content, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout top = row();
-        TextView title = text("AI Adventure", 20, Color.WHITE);
+        TextView title = text("AI Adventure", 16, Color.WHITE);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         for (Button b : new Button[]{
@@ -332,6 +332,7 @@ public class MainActivity extends Activity {
                 smallButton("⚙", v -> showLlmSettings())}) {
             b.setTextSize(12);
             b.setMinWidth(0);
+            b.setMinHeight(dp(40));
             b.setPadding(dp(6), 0, dp(6), 0);
             top.addView(b);
         }
@@ -340,13 +341,13 @@ public class MainActivity extends Activity {
         // Only compact status stays pinned; full party and enemy details are scrollable.
         statusLine = text("", 12, Color.rgb(220, 225, 235));
         content.addView(statusLine);
-        playerLabel = text("", 13, Color.WHITE);
+        playerLabel = text("", 12, Color.WHITE);
         partyHpBar = new LinearLayout(this);
         partyHpBar.setOrientation(LinearLayout.HORIZONTAL);
         partyManaBar = new LinearLayout(this);
         partyManaBar.setOrientation(LinearLayout.HORIZONTAL);
-        companionLabel = text("", 13, Color.WHITE);
-        enemyLabel = text("", 13, Color.WHITE);
+        companionLabel = text("", 12, Color.WHITE);
+        enemyLabel = text("", 12, Color.WHITE);
         enemyLabel.setMaxLines(2);
         enemyLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
         enemyLabel.setOnClickListener(v -> showParty());
@@ -379,11 +380,12 @@ public class MainActivity extends Activity {
         stage.addView(journalView, new LinearLayout.LayoutParams(-1, 0, 1));
         supplies = text("", 12, Color.rgb(190, 220, 190));
         stage.addView(supplies);
+        stage.setMinimumHeight(dp(170));
         content.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
 
         // Scrollable unified skill bar: attack is one skill among many.
-        TextView skillLabel = text("Skills, then combat scrolls · swipe · long-press: description",
-            12, Color.rgb(220, 225, 235));
+        TextView skillLabel = text("Skills · swipe · long-press: description",
+            11, Color.rgb(220, 225, 235));
         content.addView(skillLabel);
         HorizontalScrollView skillScroll = new HorizontalScrollView(this);
         skillScroll.setHorizontalScrollBarEnabled(false);
@@ -400,7 +402,7 @@ public class MainActivity extends Activity {
         // the trader lis scrolls instead of displacing stage/prompt.
         ScrollView actionScroll = new ScrollView(this) {
             @Override protected void onMeasure(int w, int h) {
-                int cap = MeasureSpec.makeMeasureSpec(dp(120),
+                int cap = MeasureSpec.makeMeasureSpec(dp(104),
                     MeasureSpec.AT_MOST);
                 super.onMeasure(w, cap);
             }
@@ -563,7 +565,7 @@ public class MainActivity extends Activity {
         b.setAllCaps(false);
         b.setEnabled(enabled);
         b.setAlpha(enabled ? 1f : 0.45f);
-        b.setMinHeight(dp(52));
+        b.setMinHeight(dp(46));
         b.setOnClickListener(v -> { if (audio != null) audio.play("click"); if (listener != null) listener.onClick(v); });
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
         p.setMargins(dp(4), dp(4), dp(4), dp(4));
@@ -1459,7 +1461,7 @@ public class MainActivity extends Activity {
             Button chip = smallButton(label, v -> useSkillFlow(id));
             chip.setEnabled(enabled);
             chip.setAlpha(enabled ? 1f : 0.45f);
-            chip.setMinHeight(dp(52));
+            chip.setMinHeight(dp(44));
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
             p.setMargins(dp(4), dp(4), dp(4), dp(4));
             chip.setLayoutParams(p);
@@ -1485,7 +1487,7 @@ public class MainActivity extends Activity {
             String name = e.getKey();
             Button chip = smallButton("📜 " + name + " ×" + e.getValue(),
                 v -> useCombatScrollFlow(name));
-            chip.setMinHeight(dp(52));
+            chip.setMinHeight(dp(44));
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
             p.setMargins(dp(4), dp(4), dp(4), dp(4));
             chip.setLayoutParams(p);
