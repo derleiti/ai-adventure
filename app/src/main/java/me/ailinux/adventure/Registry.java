@@ -10,13 +10,14 @@ final class Registry {
     final Map<String,JSONObject> plans=new LinkedHashMap<>();
     final Map<String,String> scrolls=new LinkedHashMap<>();
     final JSONArray records=new JSONArray();
+    final Relics relics=new Relics();
     String feedback="";
     private static String key(String name) {
         return name.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]","");
     }
     boolean taken(String name) {
         String k=key(name);
-        if(k.length()<3)return true;
+        if(k.length()<3||relics.taken(name))return true;
         for(Effect e:effects.values())if(key(e.name).equals(k))return true;
         for(String n:GameState.COMBAT_SCROLLS)if(key(n).equals(k))return true;
         for(JSONObject p:plans.values())if(key(p.optString("name")).equals(k))return true;
@@ -51,7 +52,7 @@ final class Registry {
     }
 
     JSONObject json() throws JSONException {
-        return new JSONObject().put("schema",1).put("records",records)
+        return new JSONObject().put("schema",1).put("records",records).put("gear",relics.json())
             .put("plans",new JSONObject(plans)).put("feedback",feedback);
     }
     static Registry read(JSONObject data) throws JSONException {
@@ -65,6 +66,7 @@ final class Registry {
                 o.getString("element"),o.getString("source"),o.getInt("turn"),
                 o.getInt("tier"),o.getString("parent"));
         }
+        r.relics.read(data.optJSONArray("gear"));
         JSONObject plans=data.optJSONObject("plans");
         if(plans!=null)for(Iterator<String> it=plans.keys();it.hasNext();){
             String key=it.next();
@@ -106,6 +108,6 @@ final class Registry {
             Effect e=effects.get(g.skills.get(i));
             if(e!=null)b.append(e.name).append("/").append(e.kind).append(" T").append(e.tier).append(", ");
         }
-        return b+" pending="+plans.keySet()+" last decisions="+feedback;
+        return b+" "+relics.summary()+" pending="+plans.keySet()+" last decisions="+feedback;
     }
 }

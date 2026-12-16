@@ -888,7 +888,9 @@ public class GameState {
     }
 
     public String skillsText() {
-        StringBuilder sb = new StringBuilder("Skills: ");
+        StringBuilder sb = new StringBuilder(registry.relics.summary()+"\nParty bonuses: damage +"
+            +statPercent("damage_pct")+"%, defense +"+statPercent("defense_pct")+"%, healing +"
+            +statPercent("heal_pct")+"%\nSkills: ");
         for (int i = 0; i < skills.size(); i++) {
             String id = skills.get(i);
             Effect e=effect(id);
@@ -969,6 +971,7 @@ public class GameState {
                 dmg = Mechanics.applyResistance(dmg, 30);
             if (partialPowerPercent < 100)
                 dmg = Math.max(1, dmg * partialPowerPercent / 100);
+            dmg=boosted(dmg,"damage_pct");
             damagePrimary(dmg);
         }
         return new int[]{roll, ac, dmg};
@@ -1138,7 +1141,7 @@ public class GameState {
                 return label + "blocking active, +" + hp + " HP.";
             case "honey":
             case "blessing":
-                int heal = scaled(e,lvl);
+                int heal = boosted(scaled(e,lvl),"heal_pct");
                 boolean full = op.equals("blessing");
                 if (playerHp > 0) playerHp = Math.min(playerMaxHp, playerHp + heal);
                 if (companionHp > 0) companionHp = Math.min(companionMaxHp,
@@ -1158,7 +1161,7 @@ public class GameState {
                 break;
             case "mend":
                 String target = healTarget();
-                return label + target + " " + applyHeal(target, scaled(e,lvl));
+                return label + target + " " + applyHeal(target, boosted(scaled(e,lvl),"heal_pct"));
         }
         int total = 0;
         for (int i=0; i<e.strikes; i++) {
@@ -1203,6 +1206,7 @@ public class GameState {
                 dmg += 6;
                 playerHp = Math.min(playerMaxHp, playerHp + 2);
             }
+            dmg=boosted(dmg+Math.min(5,skillLevel("angriff")-1),"damage_pct");
             chargeDemon(8);
             damagePrimary(dmg);
             String msg = "⚔ Party volley! You roll " + roll + " (vs AC " + enemyAc()
@@ -1743,6 +1747,7 @@ public class GameState {
 
     /** Fallen heroes sit out 10 rounds; prayer shrine revives instantly. */
     private String hurtParty(String target, int dmg, String attacker) {
+        dmg-=Math.round(dmg*statPercent("defense_pct")/100f);
         if ("player".equals(target)) {
             playerHp = Math.max(0, playerHp - dmg);
             irritation = Math.min(30, irritation + 3);
@@ -1847,8 +1852,10 @@ public class GameState {
             + ITEM_BASES[slot][rng.nextInt(ITEM_BASES[slot].length)] + " "
             + ITEM_SUFFIX[rng.nextInt(ITEM_SUFFIX.length)];
         int value = RARITY_VALUE[rarity] + power * 3;
-        return name + "|" + SLOTS[slot] + "|" + RARITIES[rarity] + "|"
+        String rolled = name + "|" + SLOTS[slot] + "|" + RARITIES[rarity] + "|"
             + power + "|" + special + "|" + value;
+        return "boss".equals(source)||("normal".equals(source)&&rarity>=2)
+            ? registry.relics.roll(registry,rolled,turn) : rolled;
     }
 
     private String equippedInSlot(String slot) {
@@ -1880,6 +1887,20 @@ public class GameState {
     }
 
     /** source: "kill" | "negotiate" | "chest". */
+    int statPercent(String type){
+        List<String> gear=new ArrayList<>(java.util.Arrays.asList(weaponItem,armorItem,amuletItem));
+        for(String member:gearRecipients()){
+            boolean active=member.equals("Brumo");
+            for(String c:companions)if(c.startsWith(member+"|")&&companionActive(c))active=true;
+            if(active)for(String slot:SLOTS)gear.add(partyGear.get(gearKey(member,slot)));
+        }
+        return registry.relics.percent(type,gear);
+    }
+
+    int boosted(int value,String stat){
+        return value+Math.round(value*statPercent(stat)/100f);
+    }
+
     public int gearDropCount(boolean boss) { return (boss ? 2 : 1) + companions.size() + (boss ? companions.size() : 0); }
 
     public String rollLoot(String source, boolean boss) {
