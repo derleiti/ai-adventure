@@ -2222,7 +2222,12 @@ public class GameState {
     }
 
     private Effect generateEffect(boolean scroll,String branch,boolean loot) {
-        JSONObject plan=loot?null:registry.plans.remove(scroll?"create_scroll":"create_skill");
+        String tool=scroll?"create_scroll":"create_skill";
+        JSONObject plan=loot?null:registry.plans.get(tool);
+        if(plan!=null){
+            if(scroll||branch.equals(plan.optString("kind")))registry.plans.remove(tool);
+            else plan=null;
+        }
         String kind=plan==null?branch:plan.optString("kind");
         String element=plan==null?new String[]{"fire","ice","thunder","poison"}[rng.nextInt(4)]
             :plan.optString("element","fire");
@@ -2275,11 +2280,9 @@ public class GameState {
     String researchScroll(String branch) {
         if(finished||fighting()||!camp.campOpen)return "Research requires a quiet campfire.";
         if(!java.util.Arrays.asList("attack","defense","heal").contains(branch))return "Unknown branch.";
+        if(roomsLeft>0)return researchStatus();
         int cost=researchCost();
         if(gold<cost||camp.experience<2)return "Research costs "+cost+" gold and 2 camp XP.";
-        if(roomsLeft>0)return researchStatus();
-        JSONObject design=registry.plans.get("create_skill");
-        if(design!=null&&!branch.equals(design.optString("kind")))return "Choose the proposed research branch.";
         Effect e=generateEffect(false,branch);
         gold-=cost;
         camp.experience-=2;

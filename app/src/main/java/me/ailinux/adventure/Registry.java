@@ -160,12 +160,12 @@ final class Registry {
     }
     String summary(GameState g){
         StringBuilder b=new StringBuilder("Engine: one pending design per tool. No numbers. Skills: ");
-        for(int i=Math.max(0,g.skills.size()-12);i<g.skills.size();i++){
-            Effect e=effects.get(g.skills.get(i));
-            if(e!=null)b.append(e.name).append("/").append(e.kind).append(" T").append(e.tier)
+        for(String id:g.slots){
+            Effect e=effects.get(id);
+            if(e!=null)b.append(g.owner(id)).append(": ").append(e.name).append("/").append(e.kind).append(" T").append(e.tier)
                 .append(" cost ").append(e.cost).append(" cd ").append(g.skillCooldown(e.id)).append(", ");
         }
-        return b+" World integer -5..10: "+g.camp.variables
+        return b+" "+g.researchStatus()+" "+g.questStatus()+" World integer -5..10: "+g.camp.variables
             +" faction_reputation:Name=visitor trust, enemy_density=count, loot_richness=gold%, camp_visitor_rate=visitors, dialogue_weight=negotiation, boss_aggression=damage, research_speed=discount%, weather=enemy AC. schedule_trigger condition on_room (in_rooms 1..10); for help_quest/camp_visitor also on_boss_hp_below (threshold %), on_visitor_helped, on_stat_threshold (gold). "+relics.summary()+" pending="+plans.keySet()+" last decisions="+feedback;
     }
 }
