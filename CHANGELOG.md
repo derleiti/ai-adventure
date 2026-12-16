@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.10 (build 40)
+
+- Fix: the 0.6.9 release APK shipped without the AI Adventure app key, so the curated model list and TriForce chat failed with HTTP 401. The app key was rotated and is now injected from the CI secret at release build time.
+- Release builds now fail fast when the app key is missing instead of silently producing a keyless APK.
+- The model picker error now shows the HTTP status or failure reason.
+- Existing music and game state format retained. Pixel hardware test by Markus pending.
+
 ## 0.6.9 (build 39)
 
 - Autopilot Gamemaster Inference Guideline Manifest v1: declarative timers, encounter hooks, world flags and loot/trader/element bias, validated by the state machine and journal-visible.
