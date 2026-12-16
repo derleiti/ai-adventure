@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 curl -fsSL --max-time 60 https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar -o "$work/json.jar"
 echo "3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed  $work/json.jar" | sha256sum -c -
-javac --release 17 -cp "$work/json.jar" -d "$work" app/src/main/java/me/ailinux/adventure/{GameState,Dungeon,LlmProvider,Provider,FallbackProvider,Journal,SaveTransfer,SnapshotStore,RunRandom,CuratedCatalog,Mechanics,Manifest}.java tests/CombatIntegrityTest.java tests/SnapshotTest.java tests/EquipmentTest.java tests/ManifestMechanicsTest.java
+javac --release 17 -cp "$work/json.jar" -d "$work" app/src/main/java/me/ailinux/adventure/{GameState,Dungeon,LlmProvider,Provider,FallbackProvider,Journal,SaveTransfer,SnapshotStore,RunRandom,CuratedCatalog,Mechanics,Manifest,CampWorld}.java tests/CombatIntegrityTest.java tests/SnapshotTest.java tests/EquipmentTest.java tests/ManifestMechanicsTest.java tests/CampWorldTest.java
 java -cp "$work:$work/json.jar" me.ailinux.adventure.CombatIntegrityTest
 
 java -cp "$work:$work/json.jar" me.ailinux.adventure.SnapshotTest
@@ -12,3 +12,5 @@ java -cp "$work:$work/json.jar" me.ailinux.adventure.SnapshotTest
 java -cp "$work:$work/json.jar" me.ailinux.adventure.EquipmentTest
 
 java -cp "$work:$work/json.jar" me.ailinux.adventure.ManifestMechanicsTest
+
+java -cp "$work:$work/json.jar" me.ailinux.adventure.CampWorldTest

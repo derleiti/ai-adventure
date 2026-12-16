@@ -48,7 +48,7 @@ final class SaveTransfer {
                 || g.companionMaxHp < 1 || g.companionHp < 0 || g.companionHp > g.companionMaxHp
                 || g.companionMaxMana < 1 || g.companionMana < 0 || g.companionMana > g.companionMaxMana
                 || g.enemyHp < 0 || g.enemyMaxHp < g.enemyHp || g.gold < 0
-                || g.companions.size() > GameState.MAX_PARTY-2 || g.extraEnemies.size() > GameState.MAX_ENEMIES-1)
+                || g.companions.size() > CampWorld.MAX_ROSTER || g.extraEnemies.size() > GameState.MAX_ENEMIES-1)
             throw new IOException("Invalid game state");
         // Validate the encoded actors before the UI or combat engine reads them.
         for (String actor : g.companions) validateActor(actor);
@@ -61,7 +61,8 @@ final class SaveTransfer {
 
     private static void validateActor(String actor) throws IOException {
         String[] parts = actor.split("\\|",-1);
-        if (parts.length != 8) throw new IOException("Invalid actor record");
+        if (parts.length != 8 && parts.length != 9) throw new IOException("Invalid actor record");
+        if (parts.length == 9 && !"0".equals(parts[8]) && !"1".equals(parts[8])) throw new IOException("Invalid actor active flag");
         for (int i=2;i<8;i++) {
             try { if (Integer.parseInt(parts[i]) < 0) throw new IOException("Negative actor attribute"); }
             catch (NumberFormatException e) { throw new IOException("Invalid actor attribute"); }

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.0 (build 41)
+
+- Campfire world: after every defeated arch-enemy a feast and rolling camp open; people who heard of the heroic deed seek the campfire and ask for help (real rewards, reputation, alliances).
+- Group manager: roster vs active party (max 5), bench/activate companions at camp; benched companions rest and recover. Non-combat allies (cook, smith, scout, healer, merchant, scholar, driver) travel with the camp and give real bonuses.
+- Internal Game-MCP: the gamemaster proposes allowlisted tool calls (strangers, allies, variables, triggers, focus, camp events, experience); the engine validates caps, saves the run and enforces triggers.
+- Style setting at new game: Dark Fantasy, Cyberpunk, Knight Age, A-Team or custom prompt; mechanics and highscore stay identical. Prompt focus can be re-set anytime (hunt, loot, boss, wealth, cohesion, dialogue).
+- Attack is a party spell volley weighted by gear; set-item bonuses and a campfire skill tree grown from experience/discussions.
+- Autopilot: reduced-time play with policy (cautious/balanced/reckless), action budget, notifications and hard stops at boss/camp; hardcore death remains possible.
+- Default model is now mistral/mistral-small-latest (changeable in options); gamemaster stays Mistral Medium with Small fallback.
+- New procedurally generated CC0 sound samples (campfire, coin, scroll, feast); existing retro music retained. Pixel hardware test by Markus pending.
+
 ## 0.6.10 (build 40)
 
 - Fix: the 0.6.9 release APK shipped without the AI Adventure app key, so the curated model list and TriForce chat failed with HTTP 401. The app key was rotated and is now injected from the CI secret at release build time.
