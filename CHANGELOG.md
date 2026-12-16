@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.9 (build 39)
+
+- Autopilot Gamemaster Inference Guideline Manifest v1: declarative timers, encounter hooks, world flags and loot/trader/element bias, validated by the state machine and journal-visible.
+- Consumable caps: heal potions 50, mana potions 50, lockpicks 7; overflow is sold visibly for gold. Lockpicking locked chests, lockpicks buyable and dropping.
+- Segmented party HP and mana bars with names and black dividers.
+- Progression: max HP/mana grow at milestones (30 HP start toward ~100 HP), mana resets after victory and agreement, never after fleeing; special attacks gain companion synergy.
+- Elements and gear resistances (60% cap), item stats act on dialogue and lockpicking, loot and trader tiers scale with depth.
+- Existing music retained. Pixel hardware test by Markus pending.
+
 ## 0.6.8 (build 38)
 
 - TriForce curated HTTP-200 model list only; the old guest catalogue with unverified models is gone.
