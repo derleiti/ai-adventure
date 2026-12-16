@@ -1292,6 +1292,16 @@ public class GameState {
         }
         return name + " is not in the roster.";
     }
+    public boolean canHireCompanion() {
+        if (gold < hireCost() || companions.size() >= CampWorld.MAX_ROSTER) return false;
+        outer: for (String[] candidate : COMPANION_POOL) {
+            if (camp.retired.contains(candidate[0])) continue;
+            for (String actor : companions) if (actor.startsWith(candidate[0]+"|")) continue outer;
+            return true;
+        }
+        return false;
+    }
+
     public int hireCost() { return 80 + 40 * companions.size(); }
 
     String motivation(String name){
@@ -2073,20 +2083,17 @@ public class GameState {
         return "Mira verkauft for " + price + " Gold: " + addItem(item);
     }
 
-    public String claimLoot() {
-        if (lootClaimed) return "The enemy is defeated. Loot already collected.";
-        lootClaimed = true;
-        kills++;
-        boolean boss = !onRescue() && ("boss".equals(roomKind)
+    private boolean isBossEncounter() {
+        return !onRescue() && ("boss".equals(roomKind)
             || (dungeon == null && room >= ROOM_NAMES.length - 1));
-        camp.experience=Math.min(999,camp.experience+1);
-        String msg = "Enemy Party defeated! " + rollLoot("kill", boss)
-            + resetManaAfterBattle("victory")
-            + grow(boss ? "boss" : "victory",
-                boss ? "boss defeated" : "victory");
-        if (boss) {
+    }
+
+    private String bossCamp(boolean peace) {
+        String msg = "";
+        if (isBossEncounter()) {
             List<CampWorld.Visitor> waiting=new ArrayList<>(camp.visitors);
             for (String line : camp.openCamp(bossName, reputation)) {
+                if (peace) line = line.replace("after defeating ", "after making peace with ");
                 recordJournal(line, Journal.STORY);
                 msg += " " + line;
             }
@@ -2099,6 +2106,21 @@ public class GameState {
                     +" "+talent.name+" · "+addConsumable(contribution,1);
             }
         }
+        return msg;
+    }
+
+    public String claimLoot() {
+        if (lootClaimed) return "The enemy is defeated. Loot already collected.";
+        if (enemiesAlive()>0 || enemyNeutral || !"combat".equals(encounter)) return "No victory loot available.";
+        lootClaimed = true;
+        kills++;
+        boolean boss = isBossEncounter();
+        camp.experience=Math.min(999,camp.experience+1);
+        String msg = "Enemy Party defeated! " + rollLoot("kill", boss)
+            + resetManaAfterBattle("victory")
+            + grow(boss ? "boss" : "victory",
+                boss ? "boss defeated" : "victory");
+        msg += bossCamp(false);
         if(enemiesAlive()==0)msg+=finishHelp();
         lastLoot = msg;
         for(String name:gearRecipients())if(companionSpecial(name,"Honeysegen"))healLivingCompanion(name,4);
@@ -3264,15 +3286,15 @@ public class GameState {
             String key = ("Skeleton".equals(enemyName) || "Stone Golem".equals(enemyName))
                 ? "Bone Key" : "Goblin-Gold Pouch";
             if (!inventory.contains(key)) inventory.add(key);
-            return "Negotiation: you roll " + roll + " vs DC " + dc + ". " + enemyName
+            return "Negotiation: you roll " + roll + " vs DC " + dc + ". " + enemyDisplayName
                 + " lowers its weapon, leaves you " + key
                 + " and lets you go. Reputation +1 (now " + reputation + "). "
                 + rollLoot("negotiate", false)
                 + resetManaAfterBattle("agreement")
-                + grow("negotiate", "agreement reached")+finishHelp();
+                + grow("negotiate", "agreement reached")+bossCamp(true)+finishHelp();
         }
         enemyAngry = true;
-        return "Negotiation: you roll " + roll + " vs DC " + dc + ". " + enemyName
+        return "Negotiation: you roll " + roll + " vs DC " + dc + ". " + enemyDisplayName
             + " only laughs and turns angry (+2 damage). Talking has consequences, friend.";
     }
 
