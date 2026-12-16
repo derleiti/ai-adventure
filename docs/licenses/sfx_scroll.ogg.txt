@@ -1,0 +1,3 @@
+sfx_scroll.ogg
+Original procedural synthesis by Brumo for AI Adventure. No third-party samples.
+CC0 1.0 Universal · https://creativecommons.org/publicdomain/zero/1.0/
