@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.1
+
+- Attack, Defense and Heal now lead the swipe bar. Swipe for manual skills and scrolls.
+- Manage the party in Camp. Assign two attack, two defense and two healing skills across the group. Other learned skills stay in reserve.
+- Research takes ten completed rooms. One project can run at a time.
+- Helping a visitor starts a quest in the current adventure. Win a fight or negotiate successfully to complete it. Existing rescue dungeons can still be finished.
+
+Update directly from 0.9.0 without uninstalling. Export your adventure first if you want a backup.
+
 ## 0.9.0
 
 Research new skills around the campfire, find gear with party set bonuses and take visitors on two-room rescue missions. Generated techniques appear in the manual skill bar and smart actions. The game engine determines costs, rolls and effects.
