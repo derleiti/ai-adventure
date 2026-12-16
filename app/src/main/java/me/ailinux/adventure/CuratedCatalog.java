@@ -83,7 +83,8 @@ final class CuratedCatalog {
         String key=appKey();
         if(!key.isEmpty())c.setRequestProperty("X-AILinux-App-Key",key);
         try{
-            if(c.getResponseCode()!=200)throw new IOException("Catalog unavailable");
+            int code=c.getResponseCode();
+            if(code!=200)throw new IOException("HTTP "+code);
             try(InputStream in=c.getInputStream()){return parse(SaveTransfer.read(in));}
         }finally{c.disconnect();}
     }

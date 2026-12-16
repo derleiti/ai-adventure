@@ -1,17 +1,28 @@
 apply plugin: 'com.android.application'
 
+// AI Adventure app key: injected at release build time only (CI secret or
+// local environment), never committed. A release build without it would ship
+// a keyless APK whose model list and TriForce chat fail with HTTP 401, so
+// release tasks fail fast instead of silently defaulting to empty.
+def appKey = (project.findProperty('aiAdventureAppKey') ?: System.getenv('AI_ADVENTURE_APP_KEY') ?: '').toString()
+gradle.taskGraph.whenReady { graph ->
+    def releaseTask = graph.allTasks.any { it.name.toLowerCase().contains('release') }
+    if (releaseTask && appKey.isEmpty()) {
+        throw new GradleException('AI_ADVENTURE_APP_KEY is empty: release builds must inject the AI Adventure app key (CI secret or environment).')
+    }
+}
+
 android {
     namespace 'me.ailinux.adventure'
     compileSdk 34
 
     buildFeatures { buildConfig true }
     defaultConfig {
-        def appKey = (project.findProperty('aiAdventureAppKey') ?: System.getenv('AI_ADVENTURE_APP_KEY') ?: '').toString()
         buildConfigField 'String', 'AI_ADVENTURE_APP_KEY', '"' + appKey.replace('\\','\\\\').replace('"','\\"') + '"'
         applicationId 'me.ailinux.adventure'
         minSdk 26
         targetSdk 34
-        versionCode 39
-        versionName '0.6.9'
+        versionCode 40
+        versionName '0.6.10'
     }
 }

@@ -1681,7 +1681,7 @@ public class MainActivity extends Activity {
                     runOnUiThread(() -> {
                         if (isFinishing() || isDestroyed()) return;
                         v.setEnabled(true);
-                        catalogStatus.setText("Curated catalog unavailable. Retry; current model unchanged.");
+                        catalogStatus.setText("Curated catalog unavailable ("+e.getMessage()+"). Retry; current model unchanged.");
                     });
                 }
             }).start();
