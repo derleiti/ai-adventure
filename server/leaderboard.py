@@ -123,7 +123,7 @@ def handler(store):
             if path=="/health": return self.reply(200,{"ok":True})
             if path not in ("/", "/index.html"): return self.reply(404,{"error":"Not found"})
             data=store.ranking()
-            page='<meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>AI Adventure Rankings</title><style>body{background:#15131f;color:#eee;font:16px system-ui;max-width:900px;margin:2em auto;padding:1em}table{width:100%;border-collapse:collapse}td,th{padding:.5em;border-bottom:1px solid #444;text-align:left}h2{color:#ffca80}</style><h1>AI Adventure</h1><p>Active players · client-reported, unverified statistics</p>'
+            page='<meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>AI Adventure Rankings</title><style>body{background:#15131f;color:#eee;font:16px system-ui;max-width:900px;margin:2em auto;padding:1em}table{width:100%;border-collapse:collapse}td,th{padding:.5em;border-bottom:1px solid #444;text-align:left}h2{color:#ffca80}</style><h1>AI Adventure</h1><p><a style="color:#ffca80" href="https://github.com/derleiti/ai-adventure/releases/latest/download/ai-adventure.apk">Download the latest stable Android APK</a></p><p>Active players · client-reported, unverified statistics</p>'
             for metric,rows in data["rankings"].items():
                 page+=f"<h2>{html.escape(metric.title())}</h2><table><tr><th>Rank</th><th>Adventurer</th><th>Best</th></tr>"
                 for i,row in enumerate(rows,1):

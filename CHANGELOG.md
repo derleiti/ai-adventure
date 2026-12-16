@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.9.2
+
+- Jorin tells one of four rotating stories per visit. Gain one Camp XP up to the cap. A Charisma result of 12 or higher earns a healing potion even if you have some already. At capacity, the normal overflow sale applies.
+- You can still chat, hire a companion or end the dialogue after the story. Reloading preserves the result. Older saves allow one story on the current visit.
+- A peaceful resolution with the boss opens camp. AI fallback stays within the verified free chat catalog. Model task descriptions help rank candidates when the server supplies them.
+
+Update from 0.9.1 in Options → Check for updates. Keep your existing installation to retain your saves.
+
+## 0.9.1
+
+- Attack, Defense and Heal now lead the swipe bar. Swipe for manual skills and scrolls.
+- Manage the party in Camp. Assign two attack, two defense and two healing skills across the group. Other learned skills stay in reserve.
+- Research takes ten completed rooms. One project can run at a time.
+- Helping a visitor starts a quest in the current adventure. Win a fight or negotiate successfully to complete it. Existing rescue dungeons can still be finished.
+
+Update directly from 0.9.0 without uninstalling. Export your adventure first if you want a backup.
+
+## 0.9.0
+
+Research new skills around the campfire, find gear with party set bonuses and take visitors on two-room rescue missions. Generated techniques appear in the manual skill bar and smart actions. The game engine determines costs, rolls and effects.
+
+- Saves now include generated designs, world triggers and companion retirements.
+- Model selection uses TriForce's verified free catalog. Offline generation remains available.
+- Optional autopilot can continue after the app process exits. Android schedules background actions at intervals of 15 minutes or longer. The party can die. Notifications are optional.
+
+Update in place from 0.8.1. Export your adventure first if you want to keep a backup for the older version. Older builds cannot read generated skills.
+
 ## 0.8.1
 - Smart Attack/Defense/Heal replace the old Heal/Mana/Brumo-Heal buttons under the scrollable skill bar; no extra button row.
 

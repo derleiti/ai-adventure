@@ -264,20 +264,20 @@ public class MainActivity extends Activity {
         activeDialogue = req;
         llm.chatAsync(req.role, stateSummary(), req.message, new LlmProvider.Callback() {
             @Override public void onReply(String r, String reply) {
-                runOnUiThread(() -> completeDialogue(req, sanitizeDialogue(reply), false));
+                runOnUiThread(() -> completeDialogue(req, sanitizeDialogue(reply), null));
             }
             @Override public void onError(String r, String error) {
-                runOnUiThread(() -> completeDialogue(req, req.fallback, true));
+                runOnUiThread(() -> completeDialogue(req, req.fallback, error));
             }
         });
     }
 
-    private void completeDialogue(DialogueRequest req, String line, boolean offline) {
+    private void completeDialogue(DialogueRequest req, String line, String error) {
         if (activeDialogue != req) return;
         activeDialogue = null;
         if (!isFinishing() && !isDestroyed() && req.current()) {
             append(req.speaker + ": " + (line.isEmpty() ? req.fallback : line)
-                + (offline ? " (Offline dialogue)" : ""), Journal.DIALOGUE);
+                + (error != null ? " (Offline dialogue · " + error + ")" : ""), Journal.DIALOGUE);
             afterTurn();
         }
         drainDialogue();
@@ -290,6 +290,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        CampWorker.attach();
         SharedPreferences prefs = getSharedPreferences("ai-adventure", MODE_PRIVATE);
         String saved = prefs.getString("save", null);
         game = (saved == null)
@@ -322,7 +323,6 @@ public class MainActivity extends Activity {
 
         LinearLayout top = row();
         for (Button b : new Button[]{
-                smallButton("Party", v -> showParty()),
                 smallButton("🔥 Camp", v -> showCamp()),
                 smallButton("🤖 Auto", v -> showAutopilot()),
                 smallButton("Bag", v -> showInventory()),
@@ -381,7 +381,7 @@ public class MainActivity extends Activity {
         content.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
 
         // Scrollable unified skill bar: attack is one skill among many.
-        TextView skillLabel = text("Manual skills · swipe · long-press: description",
+        TextView skillLabel = text("Smart actions · swipe for skills and scrolls",
             11, Color.rgb(220, 225, 235));
         content.addView(skillLabel);
         HorizontalScrollView skillScroll = new HorizontalScrollView(this);
@@ -431,12 +431,18 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (audio != null) audio.resume(game);
+        autopilotHandler.removeCallbacks(autopilotTick);
+        if(game.camp.autopilot){
+            CampWorker.schedule(this,true);
+            autopilotHandler.postDelayed(autopilotTick,game.camp.autopilotTickSeconds*1000L);
+        }
     }
     @Override protected void onDestroy() {
         autopilotHandler.removeCallbacks(autopilotTick);
         if (updater != null) updater.close();
         if (leaderboard != null) leaderboard.close();
         if (audio != null) { audio.close(); audio = null; }
+        CampWorker.detach();
         super.onDestroy();
     }
     @Override protected void onPause() {
@@ -743,7 +749,7 @@ public class MainActivity extends Activity {
 
     private void showParty() {
         TextView view = text(game.chapterTitle + "\n" + game.areaName + " · " + game.currentRoomTitle + "\n\n" + game.partyText() + "\n\n" + game.enemyGroupText()
-            + "\n\nQuest: " + game.questText + "\nParty quest: " + game.partyQuest
+            + "\n\n"+game.questStatus()+"\nQuest: " + game.questText + "\nParty quest: " + game.partyQuest
             + "\n\n" + game.campText()
             + "\n\nChapter chronicle:\n" + android.text.TextUtils.join("\n\n", game.chapterChronicle), 16, Color.WHITE);
         view.setPadding(dp(16), dp(16), dp(16), dp(16));
@@ -751,6 +757,78 @@ public class MainActivity extends Activity {
         scroll.addView(view);
         new AlertDialog.Builder(this).setTitle("Party, enemies & quests").setView(scroll)
             .setPositiveButton("Close", null).show();
+    }
+
+    private boolean researching;
+    private void research(String branch){
+        if(researching){append("Research is already under way.");return;}
+        if(!game.researchReady()||game.registry.plans.containsKey("create_skill")||!llm.isConfigured()){
+            append(game.researchScroll(branch),Journal.LOOT);afterTurn();return;
+        }
+        GameState run=game;
+        int chapter=run.chapter,feast=run.camp.feastCount;
+        researching=true;
+        append("The camp is discussing a new "+branch+" technique.");
+        llm.researchAsync(game.registry.summary(game)+" "+game.camp.stylePrompt(),branch,
+            reply->runOnUiThread(()->{
+                researching=false;
+                if(game!=run||chapter!=game.chapter||feast!=game.camp.feastCount
+                        ||isFinishing()||isDestroyed())return;
+                if(!game.researchReady()){
+                    append("Research did not start. Return to a quiet camp with enough gold and XP. No charge.",Journal.STORY);
+                    afterTurn();return;
+                }
+                if(!reply.isEmpty())append(game.researchReply(reply,branch),Journal.STORY);
+                else append("The party designs a local technique.",Journal.STORY);
+                append(game.researchScroll(branch),Journal.LOOT);afterTurn();
+            }));
+    }
+
+    private Button campButton(String label, boolean enabled, View.OnClickListener listener){
+        Button b=actionButton(label,enabled,listener);
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);
+        params.setMargins(0,dp(4),0,dp(4));
+        b.setLayoutParams(params);
+        return b;
+    }
+
+    private void chooseSlot(int slot,Runnable refresh){
+        java.util.List<String> ids=new java.util.ArrayList<>();
+        java.util.List<String> labels=new java.util.ArrayList<>();
+        for(String id:game.skills){
+            if(!game.branchOf(id).equals(GameState.BRANCHES[slot/2]))continue;
+            Effect e=game.effect(id);
+            ids.add(id);
+            labels.add(e.name+" · T"+e.tier+" · "+e.cost+" MP · "+e.cooldown+" CD"
+                +(game.equipped(id)?" · "+game.owner(id):" · reserve"));
+        }
+        if(ids.isEmpty()){
+            new AlertDialog.Builder(this).setMessage("Learn a scroll or finish research to fill this slot.")
+                .setPositiveButton("OK",null).show();
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("Choose "+GameState.BRANCHES[slot/2])
+            .setItems(labels.toArray(new String[0]),(d,i)->{
+                String id=ids.get(i);
+                String[] team=game.members().toArray(new String[0]);
+                new AlertDialog.Builder(this).setTitle("Assign "+game.effect(id).name)
+                    .setItems(team,(a,j)->{
+                        append(game.assignSkill(slot,id,team[j]),Journal.STORY);
+                        afterTurn();refresh.run();
+                    }).setNegativeButton("Cancel",null).show();
+            }).setNegativeButton("Cancel",null).show();
+    }
+
+    private void showLoadout(Runnable refresh){
+        String[] rows=new String[6];
+        for(int i=0;i<6;i++){
+            String id=game.slots[i];
+            rows[i]=GameState.BRANCHES[i/2]+" "+(i%2+1)+" · "+
+                (id==null?"Empty":game.effect(id).name+" → "+game.owner(id));
+        }
+        new AlertDialog.Builder(this).setTitle("Party skills · two per category")
+            .setItems(rows,(d,i)->chooseSlot(i,()->{refresh.run();showLoadout(refresh);}))
+            .setNegativeButton("Done",null).show();
     }
 
     private void showCamp() {
@@ -765,27 +843,42 @@ public class MainActivity extends Activity {
             .setTitle("🔥 Rolling Camp & Alliances").setView(scroll)
             .setPositiveButton("Close", null).create();
         Runnable refresh = () -> { view.setText(game.campText()); afterTurn(); };
-        form.addView(actionButton("🍖 Feast together", game.camp.campOpen,
+        form.addView(campButton("Party, enemies & quests",true,v->showParty()));
+        form.addView(campButton("Party skills · 2 attack / 2 defense / 2 heal",!game.fighting()&&!game.finished,
+            v->showLoadout(refresh)));
+        form.addView(campButton("🍖 Feast together", game.camp.campOpen&&!game.fighting()&&game.lastFeast!=game.camp.feastCount,
             v -> { append(game.campFeast(), Journal.STORY);
-                   if (audio != null) audio.play("campfire"); refresh.run(); }));
+                   if (audio != null) audio.play("embers"); afterTurn();dialog.dismiss();showCamp(); }));
         for (int i = 0; i < game.camp.visitors.size(); i++) {
             final int idx = i;
             CampWorld.Visitor vis = game.camp.visitors.get(i);
-            form.addView(actionButton("🤝 Help " + vis.name + " ("
-                + vis.rewardGold + " gold)", true,
+            form.addView(campButton("🤝 Help " + vis.name + " ("
+                + vis.rewardGold + " gold)", game.canHelp(),
                 v -> { append(game.helpVisitor(idx), Journal.STORY);
-                       if (audio != null) audio.play("coin"); refresh.run(); }));
+                       if (audio != null) audio.play("coins"); refresh.run(); dialog.dismiss(); }));
         }
-        form.addView(actionButton("📜 Research skill scroll", true,
-            v -> { append(game.researchScroll(), Journal.LOOT);
-                   if (audio != null) audio.play("scroll"); refresh.run(); }));
-        form.addView(actionButton("🧑 Hire ally (60 gold) ▾", true, v ->
+        for(CampWorld.Person person:game.camp.roster){
+            form.addView(campButton("Retire "+person.name,game.camp.campOpen&&!game.fighting(),
+                v->new AlertDialog.Builder(this).setTitle("Say farewell to "+person.name+"?")
+                .setMessage(person.fate).setPositiveButton("Retire",(d,i)->{
+                    append(game.retire(person.name),Journal.STORY);refresh.run();dialog.dismiss();
+                }).setNegativeButton("Stay",null).show()));
+        }
+        form.addView(text("Switch assignments between fights. Assigned members must be conscious. Skills use hero energy. Base actions and scrolls do not occupy slots.",13,Color.LTGRAY));
+        org.json.JSONObject plan=game.registry.plans.get("create_skill");
+        for(String branch:new String[]{"attack","defense","heal"}){
+            if(game.roomsLeft>0)break;
+            boolean proposed=plan!=null&&branch.equals(plan.optString("kind"));
+            form.addView(campButton("Research "+(proposed?branch+" · "+plan.optString("name"):branch)+" · 2 XP + "+game.researchCost()+" gold · 10 rooms",game.researchReady()&&!researching,
+                v->{dialog.dismiss();research(branch);}));
+        }
+        form.addView(campButton("🧑 Hire ally (60 gold) ▾", true, v ->
             new AlertDialog.Builder(this).setTitle("Ally role (non-combat)")
                 .setItems(CampWorld.ALLY_ROLES, (d, i) -> {
                     append(game.hireAlly(CampWorld.ALLY_ROLES[i]), Journal.STORY);
-                    refresh.run();
+                    afterTurn();dialog.dismiss();showCamp();
                 }).setNegativeButton("Cancel", null).show()));
-        form.addView(actionButton("🌳 Campfire skill tree (2 XP) ▾", true, v ->
+        form.addView(campButton("🌳 Campfire skill tree (2 XP) ▾", true, v ->
             new AlertDialog.Builder(this)
                 .setTitle("Skill tree — XP " + game.camp.experience)
                 .setItems(CampWorld.SKILL_NODES, (d, i) -> {
@@ -796,7 +889,7 @@ public class MainActivity extends Activity {
                         Journal.STORY);
                     refresh.run();
                 }).setNegativeButton("Cancel", null).show()));
-        form.addView(actionButton("🎯 Focus: " + game.camp.focus + " ▾", true, v ->
+        form.addView(campButton("🎯 Focus: " + game.camp.focus + " ▾", true, v ->
             new AlertDialog.Builder(this).setTitle("Prompt focus")
                 .setItems(CampWorld.FOCUS, (d, i) -> {
                     game.camp.setFocus(CampWorld.FOCUS[i]);
@@ -805,13 +898,19 @@ public class MainActivity extends Activity {
                 }).setNegativeButton("Cancel", null).show()));
         for (String c : game.companions) {
             String name = c.split("\\|", -1)[0];
+            if(game.camp.campOpen&&!game.fighting())form.addView(campButton("Retire "+name,true,
+                v->new AlertDialog.Builder(this).setTitle("Say farewell to "+name+"?")
+                    .setMessage(game.motivation(name)).setPositiveButton("Retire",(d,i)->{
+                        append(game.retireCompanion(name),Journal.STORY);refresh.run();dialog.dismiss();
+                    }).setNegativeButton("Stay",null).show()));
             boolean active = GameState.companionActive(c);
-            form.addView(actionButton((active ? "🏕 Bench " : "⚔ Activate ")
-                + name, true, v -> {
+            form.addView(campButton((active ? "🏕 Bench " : "⚔ Activate ")
+                + name, !game.fighting(), v -> {
                     append(game.toggleCompanion(name), Journal.STORY);
-                    refresh.run();
+                    afterTurn();dialog.dismiss();showCamp();
                 }));
         }
+        form.addView(campButton("Talk around the fire",true,v->{dialog.dismiss();groupDialogue();}));
         dialog.show();
     }
 
@@ -828,9 +927,11 @@ public class MainActivity extends Activity {
                 "trader".equals(game.encounter));
             if (decision.startsWith("stop")) {
                 game.camp.autopilot = false;
+                CampWorker.schedule(MainActivity.this,false);
                 String msg = "🤖 Autopilot stopped: " + decision.substring(5)
-                    + ". Your move, Spetzl.";
+                    + ". Your move, friend.";
                 append(msg, Journal.STORY);
+                CampWorker.notifyPlayer(MainActivity.this,msg);
                 android.widget.Toast.makeText(MainActivity.this, msg,
                     android.widget.Toast.LENGTH_LONG).show();
                 afterTurn();
@@ -853,25 +954,30 @@ public class MainActivity extends Activity {
     private void showAutopilot() {
         String[] policies = {"cautious", "balanced", "reckless"};
         new AlertDialog.Builder(this)
-            .setTitle("🤖 Autopilot — reduced time, notifications only")
+            .setTitle("Autopilot")
             .setMessage("Policy: " + game.camp.autopilotPolicy
                 + "\nTick: every " + game.camp.autopilotTickSeconds + "s"
                 + "\nBudget: " + game.camp.autopilotActions + "/"
                 + game.camp.autopilotBudget + " actions"
                 + "\nHard stops: boss, camp, budget, finished. "
-                + "Hardcore stays: the party can still fall.")
-            .setItems(policies, (d, i) -> {
+                + "After process exit Android may advance one action every 15 minutes or later. The party can die.")
+            .setPositiveButton("Choose policy",(dialog,which)->new AlertDialog.Builder(this)
+            .setTitle("Start autopilot").setItems(policies, (d, i) -> {
                 game.camp.autopilotPolicy = policies[i];
                 game.camp.autopilot = true;
+                if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)
+                    requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},45);
+                CampWorker.schedule(MainActivity.this,true);
                 game.camp.autopilotActions = 0;
                 append("🤖 Autopilot on (" + policies[i] + ", every "
                     + game.camp.autopilotTickSeconds + "s).", Journal.STORY);
                 autopilotHandler.removeCallbacks(autopilotTick);
                 autopilotHandler.postDelayed(autopilotTick, 3000);
                 afterTurn();
-            })
+            }).setNegativeButton("Cancel",null).show())
             .setNegativeButton("Stop autopilot", (d, w) -> {
                 game.camp.autopilot = false;
+                CampWorker.schedule(MainActivity.this,false);
                 autopilotHandler.removeCallbacks(autopilotTick);
                 append("🤖 Autopilot off.", Journal.STORY);
                 afterTurn();
@@ -985,7 +1091,7 @@ public class MainActivity extends Activity {
         String[] labels = new String[scrolls.size()];
         for (int i = 0; i < scrolls.size(); i++)
             labels[i] = "📜 " + scrolls.get(i) + " – "
-                + GameState.combatScrollDesc(scrolls.get(i));
+                + game.scrollDescription(scrolls.get(i));
         new AlertDialog.Builder(this)
             .setTitle("Combat Scroll choose")
             .setItems(labels, (d, which) -> {
@@ -1017,10 +1123,6 @@ public class MainActivity extends Activity {
             boolean fighting = game.enemiesAlive() > 0 && !game.enemyNeutral;
             if (fighting) {
                 actionArea.addView(actionRow(
-                    actionButton("⚔ Attack", true, v -> smartFlow("attack")),
-                    actionButton("🛡 Defense", true, v -> smartFlow("defense")),
-                    actionButton("💚 Heal", true, v -> smartFlow("heal"))));
-                actionArea.addView(actionRow(
                     actionButton("Bag", true, v -> showInventory()),
                     actionButton("Heal ×" + countItem("Heal Potion")
                         + " · Mana ×" + countItem("Mana Potion"), false, v -> {})));
@@ -1047,9 +1149,8 @@ public class MainActivity extends Activity {
                     v -> goNextRoom()),
                 actionButton("🎒 Inventory", true, v -> showInventory())));
             actionArea.addView(actionRow(
-                actionButton("🔥 Group Dialogue", true, v -> groupDialogue()),
                 actionButton("🗺 Quest", true,
-                    v -> append("Quest: " + game.questText + " · Boss: "
+                    v -> append(game.questStatus()+"\nQuest: " + game.questText + " · Boss: "
                         + game.bossName + " · Area: " + game.areaName
                         + " · Party fate: " + game.partyQuest))));
             return;
@@ -1092,8 +1193,7 @@ public class MainActivity extends Activity {
                     actionButton("🎒 Inventory", true, v -> showInventory())));
                 actionArea.addView(actionRow(
                     actionButton("Move On", true,
-                        v -> { append(game.encounterAction("leave")); afterTurn(); }),
-                    actionButton("🔥 Group Dialogue", true, v -> groupDialogue())));
+                        v -> { append(game.encounterAction("leave")); afterTurn(); })));
                 break;
             case "rest":
                 actionArea.addView(actionRow(
@@ -1102,12 +1202,11 @@ public class MainActivity extends Activity {
                     actionButton("🎒 Inventory", true, v -> showInventory())));
                 actionArea.addView(actionRow(
                     actionButton("Move On", true,
-                        v -> { append(game.encounterAction("leave")); afterTurn(); }),
-                    actionButton("🔥 Group Dialogue", true, v -> groupDialogue())));
+                        v -> { append(game.encounterAction("leave")); afterTurn(); })));
                 break;
             default: // wanderer
                 actionArea.addView(actionRow(
-                    actionButton("🔥 Hear Story", true,
+                    actionButton(game.canHearStory() ? "🔥 Hear Story" : "✓ Story Heard", game.canHearStory(),
                         v -> { append(game.encounterAction("story")); afterTurn(); }),
                     actionButton("🎒 Inventory", true, v -> showInventory())));
                 for (int i = 0; i < game.traderStock.size(); i++) {
@@ -1121,7 +1220,7 @@ public class MainActivity extends Activity {
                         actionButton("🎒 Inventory", true, v -> showInventory())));
                 }
                 actionArea.addView(actionRow(
-                    actionButton("🤝 Hire Companion · " + game.hireCost() + " Gold", true,
+                    actionButton("🤝 Hire Companion · " + game.hireCost() + " Gold", game.canHireCompanion(),
                         v -> { append(game.encounterAction("hire")); afterTurn(); }),
                     actionButton("End Dialogue", true,
                         v -> { append(game.encounterAction("leave")); afterTurn(); })));
@@ -1310,7 +1409,7 @@ public class MainActivity extends Activity {
             }
             section("Party & services");
             offer("Hire Companion", game.partySize() + "/" + GameState.MAX_PARTY + " party members",
-                game.hireCost() + " Gold", game.gold >= game.hireCost() && game.partySize() < GameState.MAX_PARTY,
+                game.hireCost() + " Gold", game.canHireCompanion(),
                 () -> game.encounterAction("hire"));
             offers.addView(actionButton("Review surplus sale", !game.items.isEmpty(), v -> showSalePreview(() -> refresh())));
             offer("Learn all skill scrolls", "Read the scrolls in your bag", "Learn",
@@ -1385,7 +1484,7 @@ public class MainActivity extends Activity {
         checkpoint();
         final GameState generationRun = game;
         final int generationChapter = game.chapter;
-        llm.generateDungeonAsync(stateSummary(), new LlmProvider.Callback() {
+        llm.generateDungeonAsync(game.registry.summary(game)+"\n"+stateSummary(), new LlmProvider.Callback() {
             @Override public void onReply(String r, String reply) {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || game != generationRun
@@ -1399,7 +1498,7 @@ public class MainActivity extends Activity {
                             org.json.JSONObject data =
                                 new org.json.JSONObject(reply.substring(a, b + 1));
                             append(game.applyDungeon(data));
-                            for (String line : game.camp.applyToolCalls(
+                            for (String line : game.applyTools(
                                     data.optJSONArray("tool_calls")))
                                 append(line, Journal.STORY);
                             applied = true;
@@ -1438,31 +1537,49 @@ public class MainActivity extends Activity {
     private void smartFlow(String kind) {
         boolean wasFighting = game.fighting();
         if (wasFighting) throwPendingLine("Smart " + kind);
+        int turnBefore=game.turn;
         String msg = "attack".equals(kind) ? game.smartAttack()
             : "defense".equals(kind) ? game.smartDefense()
             : game.smartHeal();
         append(msg, Journal.COMBAT);
         if (audio != null) audio.play("heal".equals(kind) ? "heal" : "hit");
-        if (wasFighting && !"heal".equals(kind)) resolveCombatRound();
+        if (wasFighting && game.turn!=turnBefore) resolveCombatRound();
         afterTurn();
+    }
+
+    private void smartChip(String title,String kind){
+        boolean down=game.playerDown>0&&game.fighting();
+        boolean wait=down&&kind.equals("attack");
+        Button chip=smallButton(wait?"Wait":title,v->{
+            if(wait)useSkillFlow("angriff");
+            else smartFlow(kind);
+        });
+        chip.setEnabled(wait||(!down&&!game.finished&&(game.fighting()||kind.equals("heal"))));
+        chip.setTextSize(14);
+        chip.setSingleLine(true);
+        chip.setMinHeight(dp(44));
+        chip.setMinWidth(dp(98));
+        chip.setPadding(dp(8),0,dp(8),0);
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-2,-2);
+        params.setMargins(dp(2),dp(4),dp(2),dp(4));
+        skillBar.addView(chip,params);
     }
 
     private void rebuildSkills() {
         if (skillBar == null) return;
         skillBar.removeAllViews();
+        smartChip("⚔ Attack","attack");
+        smartChip("🛡 Defense","defense");
+        smartChip("💚 Heal","heal");
         for (String id : game.skills) {
             // Potions live in the inventory only, not in the skill bar.
-            if (id.equals("heiltrank") || id.equals("manatrank")) continue;
-            int idx = GameState.skillIndex(id);
+            if(id.equals("heiltrank")||id.equals("manatrank")||id.equals("angriff")
+                    ||id.equals("verteidigen")||!game.equipped(id))continue;
+            Effect spec=game.effect(id);
             int cd = game.skillCooldown(id);
-            int mana = GameState.SKILL_MANA[idx];
-            boolean combatOnly = !id.equals("heiltrank") && !id.equals("manatrank")
-                && !id.equals("brumo_heil") && !id.equals("honigregen")
-                && !id.equals("baerensegen") && !id.equals("verteidigen");
-            boolean enabled = game.playerDown > 0 && game.fighting()
-                ? id.equals("angriff") : game.skillRejection(id) == null;
-            String label = game.playerDown > 0 && id.equals("angriff")
-                ? "Wait / Party turn" : GameState.SKILL_ICONS[idx] + " " + GameState.SKILL_NAMES[idx]
+            int mana = spec.cost;
+            boolean enabled=game.skillRejection(id)==null;
+            String label=spec.icon + " " + spec.name
                 + " Lv" + game.skillLevel(id)
                 + (mana > 0 ? " · " + mana + " Mana" : "")
                 + (cd > 0 ? " · ⏳ " + cd + (cd == 1 ? " round" : " rounds") : "");
@@ -1475,12 +1592,12 @@ public class MainActivity extends Activity {
             chip.setLayoutParams(p);
             chip.setOnLongClickListener(v -> {
                 new AlertDialog.Builder(this)
-                    .setTitle(GameState.SKILL_ICONS[idx] + " " + GameState.SKILL_NAMES[idx]
+                    .setTitle(spec.icon + " " + spec.name
                         + " Lv" + game.skillLevel(id))
-                    .setMessage(GameState.SKILL_DESC[idx]
-                        + "\nMana: " + mana + " · Cooldown: " + GameState.SKILL_CD[idx]
+                    .setMessage((game.owner(id).isEmpty()?"":game.owner(id)+" · shared hero energy\\n")+spec.rules()
+                        + "\nMana: " + mana + " · Cooldown: " + spec.cooldown
                         + " turns\nNew skills drop as 📜 Skill Scrolls "
-                        + "von Enemyn; doppelte Rollen erhöhen the Level.")
+                        + "from enemies. Duplicates raise the skill level.")
                     .setPositiveButton("Got it", null)
                     .show();
                 return true;
@@ -1502,9 +1619,9 @@ public class MainActivity extends Activity {
             chip.setOnLongClickListener(v -> {
                 new AlertDialog.Builder(this)
                     .setTitle("📜 Combat Scroll: " + name)
-                    .setMessage(GameState.combatScrollDesc(name)
-                        + "\nVerbraucht sich beim Benutzen. Dropppt von Enemyn, "
-                        + "Mira verkauft sie for 50 Gold.")
+                    .setMessage(game.scrollDescription(name)
+                        + "\nSingle use. Find scrolls after combat "
+                        + "or buy one from Mira for 50 gold.")
                     .setPositiveButton("Got it", null)
                     .show();
                 return true;
@@ -1516,7 +1633,7 @@ public class MainActivity extends Activity {
     private void useCombatScrollFlow(String name) {
         if (!game.fighting() || game.playerDown > 0
                 || !game.inventory.contains("Combat Scroll: " + name)
-                || ("Holy Blessing".equals(name) && game.healTarget().isEmpty())) {
+                || (("Holy Blessing".equals(name)||game.registry.scrolls.containsKey(name)&&game.effect(game.registry.scrolls.get(name)).kind.equals("heal")) && game.healTarget().isEmpty())) {
             append("Combat scroll cannot be used right now.");
             afterTurn();
             return;
@@ -1554,11 +1671,12 @@ public class MainActivity extends Activity {
         boolean wasFighting = game.fighting();
         boolean freeAction = id.equals("brumo_heil");
         if (wasFighting && !freeAction)
-            throwPendingLine(GameState.SKILL_NAMES[GameState.skillIndex(id)]);
+            throwPendingLine(game.effect(id).name);
         int before = game.monstersDefeated;
         int hp = game.enemyHp;
         appendCombat(game.useSkill(id));
-        if (audio != null) audio.play(freeAction ? "heal" : game.enemyHp < hp
+        if (audio != null) audio.play(freeAction||game.effect(id).kind.equals("heal") ? "mend"
+            : game.effect(id).element.equals("fire")?"fire":game.effect(id).element.equals("ice")?"ice":game.enemyHp < hp
             ? ("schattenschritt".equals(id) ? "critical" : "hit") : "miss");
         if (wasFighting && !freeAction) resolveCombatRound();
         if (audio != null && game.monstersDefeated > before) audio.play("loot");
@@ -1595,7 +1713,7 @@ public class MainActivity extends Activity {
         prefetching = true;
         final GameState sourceRun = game;
         final int sourceChapter = game.chapter;
-        llm.generateDungeonAsync(stateSummary() + "\nPrepare the NEXT chapter. "
+        llm.generateDungeonAsync(game.registry.summary(game)+"\n"+stateSummary() + "\nPrepare the NEXT chapter. "
             + "The current chapter is unfinished; never assume its boss was defeated or a promise fulfilled.",
             new LlmProvider.Callback() {
             @Override public void onReply(String r, String reply) {
@@ -1635,6 +1753,7 @@ public class MainActivity extends Activity {
             if (prefetchedDungeon != null) {
                 // Prefetched from room 8: no waiting at the passage.
                 append(game.applyDungeon(prefetchedDungeon));
+                for(String line:game.applyTools(prefetchedDungeon.optJSONArray("tool_calls")))append(line,Journal.STORY);
                 prefetchedDungeon = null;
             } else {
                 // Exactly one generation call per dungeon (schema v1).
@@ -1642,7 +1761,7 @@ public class MainActivity extends Activity {
             }
         }
         // An NPC may start the dialogue: the enemy taunts first.
-        String script = game.scriptLineForRoom();
+        String script = game.onRescue()?"":game.scriptLineForRoom();
         if (!script.isEmpty()) append(script);
         if ("combat".equals(game.encounter) && game.enemiesAlive() > 0 && !game.enemyNeutral) {
             append(game.enemyDisplayName + ": " + enemyTaunt(), Journal.DIALOGUE);
@@ -1676,6 +1795,7 @@ public class MainActivity extends Activity {
         }
         if (text.startsWith("/") && game.fighting()) {
             String name = text.substring(1).trim();
+            for(String id:game.skills){if(game.effect(id).name.equalsIgnoreCase(name)){useSkillFlow(id);return;}}
             for (int i = 0; i < GameState.SKILL_NAMES.length; i++) {
                 if (GameState.SKILL_NAMES[i].equalsIgnoreCase(name)) {
                     useSkillFlow(GameState.SKILL_IDS[i]);
@@ -1728,9 +1848,10 @@ public class MainActivity extends Activity {
 
     /** Campfire dialogue between fights: the party talks, fates collide. */
     private void groupDialogue() {
+        String xp=game.discuss();if(!xp.isEmpty())append(xp,Journal.STORY);
         append("Campfire: the party talks between fights.", Journal.STORY);
         requestDialogue("Party", "Party",
-            "Continue the party's actual conversation and quest. Let present, living companions "
+            game.campText()+" Continue the party's actual conversation and quest. Let present, living companions "
             + "discuss a previous decision or an unresolved promise, react to one another, "
             + "and suggest a next step. Do not invent completed goals or change state.",
             "Brumo: We have our quest, and I still guard your honey.");
@@ -1739,85 +1860,54 @@ public class MainActivity extends Activity {
 
     private void loadLlmConfig() {
         SharedPreferences prefs = getSharedPreferences("ai-adventure", MODE_PRIVATE);
-        String endpoint = prefs.getString("llm_endpoint",
-            LlmProvider.DEFAULT_ENDPOINT);
-        String model = prefs.getString("llm_model", LlmProvider.DEFAULT_MODEL);
-        String key = prefs.getString("llm_key", "");
-        // Migrate broken values stored by the corrupted English pass.
-        if (endpoint.contains("/client/chas"))
-            endpoint = LlmProvider.DEFAULT_ENDPOINT;
-        if (model.startsWith("misral/") || model.contains("minisral"))
-            model = LlmProvider.DEFAULT_MODEL;
-        if (endpoint.contains("integrate.api.nvidia.com") && key.isEmpty()) {
-            endpoint = LlmProvider.DEFAULT_ENDPOINT;
-            model = LlmProvider.DEFAULT_MODEL;
-        }
-        llm = new LlmProvider(endpoint, model, key);
+        prefs.edit().remove("llm_key").remove("llm_endpoint").apply();
+        llm=new LlmProvider(prefs.getString("llm_model",LlmProvider.DEFAULT_MODEL),
+            prefs.getString("gm_model",LlmProvider.GAMEMASTER_MODEL));
     }
 
-    // The curated list is the only inference list now. If an update leaves a
-    // stored model outside it, move once to a verified dialogue model instead
-    // of letting every request fail with model_not_curated.
+    // Resolve both roles on startup. A temporary outage must not overwrite saved preferences.
     private void syncCuratedModelOnStartup() {
-        if (llm == null || !llm.endpoint.contains("api.ailinux.me")
-                || !llm.endpoint.contains("/client/chat")) return;
-        final String current = llm.model;
+        final LlmProvider current = llm;
+        if (current == null || !current.isConfigured()) return;
         new Thread(() -> {
             try {
                 java.util.List<CuratedCatalog.Entry> entries = CuratedCatalog.fetch();
-                for (CuratedCatalog.Entry entry : entries)
-                    if (entry.id.equals(current)) return;
-                String replacement = null;
-                for (String preferred : new String[]{
-                        "mistral/ministral-3b-latest",
-                        "mistral/mistral-small-latest"}) {
-                    for (CuratedCatalog.Entry entry : entries)
-                        if (entry.id.equals(preferred)) replacement = preferred;
-                    if (replacement != null) break;
-                }
-                if (replacement == null) {
-                    java.util.List<CuratedCatalog.Entry> choices =
-                        CuratedCatalog.select(entries, "Dialog", true);
-                    if (!choices.isEmpty()) replacement = choices.get(0).id;
-                }
-                if (replacement == null || replacement.equals(current)) return;
-                final String chosen = replacement;
+                String dialog = current.candidates(entries, "Dialog").get(0);
+                String gm = current.candidates(entries, "Gamemaster").get(0);
+                if (dialog.equals(current.model) && gm.equals(current.gamemaster)) return;
                 runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    if (llm == null || !current.equals(llm.model)) return;
-                    getSharedPreferences("ai-adventure", MODE_PRIVATE).edit()
-                        .putString("llm_endpoint", LlmProvider.DEFAULT_ENDPOINT)
-                        .putString("llm_model", chosen)
-                        .apply();
-                    loadLlmConfig();
-                    append("Brumo: Curated model list synced. " + current
-                        + " is not verified right now, so I switched to " + chosen + ".");
+                    if (isFinishing() || isDestroyed() || llm != current) return;
+                    llm = new LlmProvider(dialog,gm);
+                    append("TriForce · " + entries.size() + " verified free models. Dialogue: "
+                        + dialog + ". Gamemaster: " + gm + ".");
                     checkpoint();
                 });
-            } catch (Exception ignored) {
-                // Offline start: keep the stored model and the offline fallback.
+            } catch (Exception failure) {
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed() && llm == current)
+                        append("Model sync: " + LlmProvider.safeError(failure) + ". Preferences kept.");
+                });
             }
         }).start();
     }
 
-    private void chooseCuratedRole(java.util.List<CuratedCatalog.Entry> entries,EditText endpoint,EditText model,EditText key){
-        String[] roles={"Dialog","Gamemaster","Companion","All"};
-        new AlertDialog.Builder(this).setTitle("Model preference (heuristic)")
-            .setItems(roles,(d,i)->chooseCuratedModel(entries,roles[i],endpoint,model,key))
+    private void chooseCuratedRole(java.util.List<CuratedCatalog.Entry> entries,EditText model,EditText gm){
+        String[] roles={"Dialog","Gamemaster"};
+        new AlertDialog.Builder(this).setTitle("Choose a role")
+            .setItems(roles,(d,i)->chooseCuratedModel(entries,roles[i],model,gm))
             .setNegativeButton("Cancel",null).show();
     }
-    private void chooseCuratedModel(java.util.List<CuratedCatalog.Entry> entries,String role,EditText endpoint,EditText model,EditText key){
+    private void chooseCuratedModel(java.util.List<CuratedCatalog.Entry> entries,String role,EditText model,EditText gm){
         java.util.List<CuratedCatalog.Entry> choices=CuratedCatalog.select(entries,role,true);
         if(choices.isEmpty()){
-            new AlertDialog.Builder(this).setMessage("No matching models. Current model unchanged; offline fallback remains available.").setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setMessage("No matching models. Current model unchanged. Offline fallback remains available.").setPositiveButton("OK",null).show();
             return;
         }
         String[] labels=new String[choices.size()];
         for(int j=0;j<labels.length;j++)labels[j]=choices.get(j).toString();
-        new AlertDialog.Builder(this).setTitle(role+" — curated HTTP 200")
+        new AlertDialog.Builder(this).setTitle(role+" — verified free")
             .setItems(labels,(x,j)->{
-                endpoint.setText(LlmProvider.DEFAULT_ENDPOINT);
-                model.setText(choices.get(j).id);key.setText("");
+                ("Gamemaster".equals(role)?gm:model).setText(choices.get(j).id);
             }).setNegativeButton("Cancel",null).show();
     }
 
@@ -1826,13 +1916,9 @@ public class MainActivity extends Activity {
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(24), dp(12), dp(24), 0);
-        EditText endpoint = settingField(form, "Endpoint (OpenAI-compatible)",
-            prefs.getString("llm_endpoint", LlmProvider.DEFAULT_ENDPOINT));
-        EditText model = settingField(form, "Model (fast, for dialogue)",
-            prefs.getString("llm_model", LlmProvider.DEFAULT_MODEL));
-        EditText key = settingField(form, "API key (stays on this phone only)",
-            prefs.getString("llm_key", ""));
-        key.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        EditText model=settingField(form,"Dialogue",llm.model);
+        EditText gm=settingField(form,"Gamemaster",llm.gamemaster);
+        model.setFocusable(false);gm.setFocusable(false);
         TextView catalogStatus = text("TriForce curated models: tap to load", 13, Color.LTGRAY);
         form.addView(catalogStatus);
         Button catalogButton = smallButton("Choose TriForce curated model", v -> {
@@ -1844,19 +1930,42 @@ public class MainActivity extends Activity {
                     runOnUiThread(() -> {
                         if (isFinishing() || isDestroyed()) return;
                         v.setEnabled(true);
-                        catalogStatus.setText(entries.size() + " curated HTTP-200 models");
-                        chooseCuratedRole(entries,endpoint,model,key);
+                        catalogStatus.setText(entries.size() + " verified free models");
+                        chooseCuratedRole(entries,model,gm);
                     });
                 } catch(Exception e) {
                     runOnUiThread(() -> {
                         if (isFinishing() || isDestroyed()) return;
                         v.setEnabled(true);
-                        catalogStatus.setText("Curated catalog unavailable ("+e.getMessage()+"). Retry; current model unchanged.");
+                        catalogStatus.setText("Curated catalog unavailable ("+LlmProvider.safeError(e)+"). Retry; current model unchanged.");
                     });
                 }
             }).start();
         });
         form.addView(catalogButton);
+        form.addView(smallButton("Test dialogue model", v -> {
+            final String id = model.getText().toString().trim();
+            v.setEnabled(false);
+            catalogStatus.setText("Testing " + id + "…");
+            new Thread(() -> {
+                String result;
+                try {
+                    LlmProvider probe = new LlmProvider(id,id);
+                    java.util.List<CuratedCatalog.Entry> matches = CuratedCatalog.fetch();
+                    matches.removeIf(entry -> !entry.id.equals(id));
+                    probe.request(matches,"Brumo","Campfire","Greet the party in one short sentence.");
+                    result = "Reply received from " + id;
+                } catch (Exception failure) {
+                    result = id + " · " + LlmProvider.safeError(failure);
+                }
+                final String message = result;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    v.setEnabled(true);
+                    catalogStatus.setText(message);
+                });
+            }).start();
+        }));
         android.widget.SeekBar music = volumeField(form, "Music volume", audio.musicVolume);
         android.widget.SeekBar effects = volumeField(form, "Sound effects", audio.effectsVolume);
         form.addView(smallButton("Online rankings", v -> leaderboard.settings()));
@@ -1868,8 +1977,8 @@ public class MainActivity extends Activity {
         settingsScroll.addView(form);
         new AlertDialog.Builder(this)
             .setTitle("Game settings")
-            .setMessage("Current: " + llm.statusText()
-                + "\nDefault: TriForce curated HTTP-200 models via AI Adventure app key, no login.")
+            .setMessage(llm.statusText()
+                + "\nDefault: TriForce verified free models via AI Adventure app key, no login.")
             .setView(settingsScroll)
             .setPositiveButton("Save", (d, w) -> {
                 audio.musicVolume = music.getProgress()/100f;
@@ -1877,13 +1986,13 @@ public class MainActivity extends Activity {
                 prefs.edit().putFloat("music_volume",audio.musicVolume)
                     .putFloat("effects_volume",audio.effectsVolume).apply();
                 prefs.edit()
-                    .putString("llm_endpoint", endpoint.getText().toString().trim())
+                    .putString("gm_model",gm.getText().toString().trim())
                     .putString("llm_model", model.getText().toString().trim())
-                    .putString("llm_key", key.getText().toString().trim())
+                    .remove("llm_key")
                     .apply();
                 loadLlmConfig();
                 append(llm.isConfigured()
-                    ? "Brumo: LLM connected. Now I can really talk, Spetzl!"
+                    ? "AI preferences saved. The next request will check availability."
                     : "Brumo: No LLM configured yet.");
                 afterTurn();
             })
@@ -1928,8 +2037,8 @@ public class MainActivity extends Activity {
             + ", Amulet " + GameState.itemText(game.amuletItem)
             + ", Supplies: healing potions " + countItem("Heal Potion")
             + ", mana potions " + countItem("Mana Potion") + ", revive scrolls " + game.reviveCount()
-            + ", " + game.skillsText() + ", turn " + game.turn
-            + ". " + game.camp.stylePrompt()
+            + ", " + Journal.clip(game.skillsText(),650) + ", turn " + game.turn
+            + ". " + game.questStatus()+" "+game.researchStatus()+" "+game.camp.stylePrompt()
             + " Mechanical outcomes are authoritative; dialogue does not change them."
             + "\nNarrative context (JSON data): " + game.storyContext()
             + "\nGamemaster snapshot (read-only JSON): "
@@ -1973,7 +2082,7 @@ public class MainActivity extends Activity {
                     : (game.roomsCompleted % 10 + 1) + "/10"))
             + " · 🪙 " + game.gold + " · Reputation " + game.reputation
             + " · Wins " + game.kills
-            + (llm.isConfigured() ? " · LLM ready" : " · LLM offline")
+            + (llm.isConfigured() ? " · AI configured" : " · LLM offline")
             + (game.finished ? " · [finished]" : ""));
 
         playerLabel.setText("Party " + game.partySize() + "/5 · "
@@ -1988,8 +2097,7 @@ public class MainActivity extends Activity {
             + Mechanics.LOCKPICK_CAP
             + (game.lockedChest ? " · 🔒 locked chest here" : ""));
 
-        if ("combat".equals(game.encounter)) {
-            int ePct = GameState.percent(game.enemyHp, game.enemyMaxHp);
+        if (game.fighting()) {
             enemyLabel.setText("Enemy " + game.enemiesAlive() + "/5 · " + game.enemyDisplayName
                 + " " + game.enemyHp + "/" + game.enemyMaxHp
                 + " · AC " + game.enemyAc()
@@ -2001,10 +2109,10 @@ public class MainActivity extends Activity {
         } else {
             enemyHpBar.setVisibility(View.GONE);
             enemyManaBar.setVisibility(View.GONE);
-            enemyLabel.setText(encounterTitle());
+            enemyLabel.setText("combat".equals(game.encounter) ? (game.enemyNeutral ? "Peaceful passage" : "Battle over") : encounterTitle());
         }
         if (input != null) input.setHint(
-            "combat".equals(game.encounter) && game.enemiesAlive() > 0
+            game.fighting()
                 ? "Your turn: write a line, Send, then press a skill …"
                 : "Talk to your party or NPCs by name …");
         supplies.setText("Heal " + countItem("Heal Potion") + "/" + Mechanics.HEAL_POTION_CAP
@@ -2037,7 +2145,8 @@ public class MainActivity extends Activity {
             case "crossroads": return "🧭 Crossroads - left fight, right rest, straight secret";
             case "trader": return "🛒 Mira the Trader - buy, sell, talk";
             case "shrine": return "🕯 Shrine - Luma is waiting";
-            case "wanderer": return "🔥 Jorin the Wanderer - stories by the fire";
+            case "wanderer": return game.canHearStory() ? "🔥 Jorin · Camp XP · Gift on Charisma 12+"
+                : "🔥 Jorin · Story heard";
             case "event": return "✨ " + game.currentRoomTitle + " - something happened here";
             case "rest": return "🌙 " + game.currentRoomTitle + " - a quiet corner";
             default: return "";
