@@ -8,20 +8,42 @@ final class CuratedCatalog {
     static final String URL = "https://api.ailinux.me/v1/client/models";
     static final class Entry {
         final String id, availability, freeStatus;
+        final Set<String> tasks;
         Entry(String id,String availability,String freeStatus){
+            this(id,availability,freeStatus,null);
+        }
+        Entry(String id,String availability,String freeStatus,JSONObject profile){
             this.id=id;this.availability=availability;this.freeStatus=freeStatus;
+            Set<String> reported=new LinkedHashSet<>();
+            if(profile!=null && profile.optInt("schema")==1
+                    && "self_report".equals(profile.optString("source"))){
+                JSONArray items=profile.optJSONArray("tasks");
+                if(items!=null)for(int i=0;i<Math.min(16,items.length());i++){
+                    String task=items.optString(i);
+                    if(task.matches("[a-z_]{1,32}"))reported.add(task);
+                }
+            }
+            tasks=Collections.unmodifiableSet(reported);
         }
         boolean available(){return "ok".equals(availability);}
         int roleScore(String role){
             String name=id.toLowerCase(Locale.ROOT);
             int score=available()?100:0;
+            if(!tasks.isEmpty()){
+                if("Gamemaster".equals(role)){
+                    if(tasks.contains("gamemaster"))score+=40;
+                    if(tasks.contains("structured_json"))score+=30;
+                    if(tasks.contains("storytelling"))score+=20;
+                }else if(tasks.contains("dialogue"))score+=40;
+                return score;
+            }
             if("Dialog".equals(role)&&(name.contains("flash")||name.contains("mini")||name.contains("small")||name.contains("nano")||name.contains("ministral")))score+=20;
             if("Gamemaster".equals(role)&&(name.contains("large")||name.contains("pro")||name.contains("397b")||name.contains("120b")||name.contains("medium")||name.contains("sonnet")||name.contains("gpt-5")||name.contains("ultra")))score+=20;
             if("Companion".equals(role)&&(name.contains("gemma")||name.contains("small")||name.contains("kimi")||name.contains("ministral")))score+=20;
             return score;
         }
         @Override public String toString(){
-            return id+" [verified free]";
+            return id+" [verified free]"+(tasks.isEmpty()?"":"\nReported: "+String.join(", ",tasks));
         }
     }
     static List<Entry> select(List<Entry> entries,String role,boolean availableOnly){
@@ -66,7 +88,7 @@ final class CuratedCatalog {
                 for(int j=0;j<capabilities.length();j++)if("chat".equals(capabilities.optString(j)))chat=true;
                 if(!chat)continue;
             }
-            result.add(new Entry(id,state,d.optString("free_status","unknown")));
+            result.add(new Entry(id,state,d.optString("free_status","unknown"),d.optJSONObject("public_profile")));
         }
         if(result.isEmpty())throw new IOException("Empty curated catalog");
         return result;

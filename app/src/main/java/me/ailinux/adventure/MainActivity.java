@@ -1912,14 +1912,14 @@ public class MainActivity extends Activity {
 
     private void chooseCuratedRole(java.util.List<CuratedCatalog.Entry> entries,EditText model,EditText gm){
         String[] roles={"Dialog","Gamemaster"};
-        new AlertDialog.Builder(this).setTitle("Model preference (heuristic)")
+        new AlertDialog.Builder(this).setTitle("Choose a role")
             .setItems(roles,(d,i)->chooseCuratedModel(entries,roles[i],model,gm))
             .setNegativeButton("Cancel",null).show();
     }
     private void chooseCuratedModel(java.util.List<CuratedCatalog.Entry> entries,String role,EditText model,EditText gm){
         java.util.List<CuratedCatalog.Entry> choices=CuratedCatalog.select(entries,role,true);
         if(choices.isEmpty()){
-            new AlertDialog.Builder(this).setMessage("No matching models. Current model unchanged; offline fallback remains available.").setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setMessage("No matching models. Current model unchanged. Offline fallback remains available.").setPositiveButton("OK",null).show();
             return;
         }
         String[] labels=new String[choices.size()];
