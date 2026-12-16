@@ -65,9 +65,9 @@ public class GameState {
         "the Ember", "of the Ice", "the Shadow", "of the Honey"
     };
     private static final String[][] SPECIALS = {
-        {"Vampir", "Honeysegen", "Luck"},
-        {"Dornen", "Honeysegen", "Manafluss"},
-        {"Luck", "Manafluss", "Vampir"}
+        {"Vampir", "Honeysegen", "Luck", "Lockpick", "ResistFire", "ResistThunder"},
+        {"Dornen", "Honeysegen", "Manafluss", "ResistIce", "ResistPoison", "ResistShadow"},
+        {"Luck", "Manafluss", "Vampir", "Charisma", "ResistArcane", "ResistWater", "ResistAir"}
     };
 
 
@@ -202,6 +202,10 @@ public class GameState {
     public String chapterEnemyAdj = "";
     public String chapterLootPrefix = "";
     public String enemyDisplayName = "Goblin";
+    // Autopilot Manifest v1 state (declarative, validator-owned).
+    public Manifest.State manifest = new Manifest.State();
+    public int growthThisDungeon = 0;
+    public boolean lockedChest = false;
     // Party: hero + Brumo + hired companions, max 5 heroes. Encoded strings.
     public final List<String> companions = new ArrayList<>();
     public final Map<String,String> partyGear = new java.util.LinkedHashMap<>();
@@ -429,7 +433,14 @@ public class GameState {
             case "Honeysegen": return "Honey Blessing";
             case "Dornen": return "Thorns";
             case "Manafluss": return "Mana Flow";
-            default: return special;
+            case "Charisma": return "Charisma";
+            case "Lockpick": return "Lockpicking";
+            default:
+                String element = Mechanics.elementOfResistSpecial(special);
+                if (!element.isEmpty())
+                    return Character.toUpperCase(element.charAt(0))
+                        + element.substring(1) + " Resistance";
+                return special;
         }
     }
 
@@ -439,6 +450,12 @@ public class GameState {
         if ("Luck".equals(special)) return "+2 to Negotiate";
         if ("Dornen".equals(special)) return "reflects 2 damage to the attacker";
         if ("Manafluss".equals(special)) return "+1 mana per turn for you and Brumo";
+        if ("Charisma".equals(special)) return "+2 to dialogue and negotiation rolls";
+        if ("Lockpick".equals(special)) return "+3 to lockpicking rolls";
+        String element = Mechanics.elementOfResistSpecial(special);
+        if (!element.isEmpty())
+            return "reduces " + element + " damage (cap "
+                + Mechanics.RESIST_CAP_PERCENT + "%)";
         return "";
     }
 
@@ -493,6 +510,223 @@ public class GameState {
             || special.equals(itemSpecial(amuletItem));
     }
     public int luckBonus() { return hasSpecial("Luck") ? 2 : 0; }
+
+    public int countInventory(String name) {
+        int n = 0;
+        for (String item : inventory) if (name.equals(item)) n++;
+        return n;
+    }
+
+    private List<String> equippedSpecials() {
+        List<String> out = new ArrayList<>();
+        for (String item : new String[]{weaponItem, armorItem, amuletItem})
+            if (!item.isEmpty()) out.add(itemSpecial(item));
+        return out;
+    }
+
+    private List<Integer> equippedPowers() {
+        List<Integer> out = new ArrayList<>();
+        for (String item : new String[]{weaponItem, armorItem, amuletItem})
+            if (!item.isEmpty()) out.add(itemPower(item));
+        return out;
+    }
+
+    /** Resistance percent against an element from equipped gear. */
+    public int resistance(String element) {
+        return Mechanics.resistPercent(element, equippedSpecials(),
+            equippedPowers());
+    }
+
+    public String resistanceText() {
+        StringBuilder sb = new StringBuilder();
+        for (String element : Mechanics.ELEMENTS) {
+            int pct = resistance(element);
+            if (pct > 0) {
+                if (sb.length() > 0) sb.append(", ");
+                sb.append(element).append(" ").append(pct).append("%");
+            }
+        }
+        return sb.length() == 0 ? "none" : sb.toString();
+    }
+
+    /** Item stats act on dialogue: amulet power + Charisma specials. */
+    public int charismaBonus() {
+        return Mechanics.charismaBonus(itemPower(amuletItem),
+            equippedSpecials());
+    }
+
+    /** Item stats act on lockpicking: weapon power + Lockpick specials. */
+    public int lockpickBonus() {
+        return Mechanics.lockpickBonus(weaponPower(), equippedSpecials());
+    }
+
+    public int livingCompanions() {
+        int n = companionHp > 0 && brumoDown == 0 ? 1 : 0;
+        for (String c : companions) {
+            String[] f = c.split("\\|", -1);
+            if (Integer.parseInt(f[2]) > 0 && Integer.parseInt(f[7]) == 0) n++;
+        }
+        return n;
+    }
+
+    /**
+     * Add capped consumables. Overflow is sold visibly for gold,
+     * never silently destroyed. Returns a journal fragment.
+     */
+    public String addConsumable(String name, int count) {
+        int cap = "Heal Potion".equals(name) ? Mechanics.HEAL_POTION_CAP
+            : "Mana Potion".equals(name) ? Mechanics.MANA_POTION_CAP
+            : "Lockpick".equals(name) ? Mechanics.LOCKPICK_CAP
+            : Integer.MAX_VALUE;
+        int room = Math.max(0, cap - countInventory(name));
+        int added = Math.min(room, Math.max(0, count));
+        for (int i = 0; i < added; i++) inventory.add(name);
+        int overflow = Math.max(0, count) - added;
+        String text = "+" + added + " " + name
+            + (added == 1 ? "" : "s") + " (" + countInventory(name)
+            + "/" + cap + ")";
+        if (overflow > 0) {
+            int goldGain = overflow * Mechanics.POTION_OVERFLOW_GOLD;
+            gold += goldGain;
+            text += ", " + overflow + " over cap sold for +" + goldGain
+                + " Gold";
+        }
+        return text;
+    }
+
+    /**
+     * Progression: max HP/mana grow at milestones, capped per dungeon.
+     * Current HP rises only by the growth amount, never to full.
+     */
+    public String grow(String milestone, String label) {
+        int[] growth = Mechanics.milestoneGrowth(milestone);
+        int hpGrowth = Math.min(growth[0],
+            Math.max(0, Mechanics.dungeonGrowthCap(depth)
+                - growthThisDungeon));
+        hpGrowth = Math.min(hpGrowth,
+            Math.max(0, Mechanics.MAX_PLAYER_HP - playerMaxHp));
+        int manaGrowth = Math.min(growth[1],
+            Math.max(0, Mechanics.MAX_PLAYER_MANA - playerMaxMana));
+        if (hpGrowth <= 0 && manaGrowth <= 0) return "";
+        growthThisDungeon += hpGrowth;
+        playerMaxHp += hpGrowth;
+        playerHp = Math.min(playerMaxHp, playerHp + hpGrowth);
+        playerMaxMana += manaGrowth;
+        playerMana = Math.min(playerMaxMana, playerMana + manaGrowth);
+        int companionGrowth = Math.max(1, hpGrowth / 2);
+        companionMaxHp += companionGrowth;
+        companionHp = Math.min(companionMaxHp,
+            companionHp + companionGrowth);
+        for (int i = 0; i < companions.size(); i++) {
+            String[] c = companions.get(i).split("\\|", -1);
+            int max = Integer.parseInt(c[3]) + companionGrowth;
+            c[3] = String.valueOf(max);
+            c[2] = String.valueOf(Math.min(max,
+                Integer.parseInt(c[2]) + companionGrowth));
+            companions.set(i, String.join("|", c));
+        }
+        return " Progression: +" + hpGrowth + " max HP (now "
+            + playerMaxHp + "), +" + manaGrowth + " max mana (now "
+            + playerMaxMana + ") - " + label + ".";
+    }
+
+    /**
+     * Mana is a battle resource: full after victory and agreement,
+     * no refill after fleeing (Markus' small punishment).
+     */
+    public String resetManaAfterBattle(String outcome) {
+        if ("flee".equals(outcome))
+            return " Mana stays at " + playerMana + "/" + playerMaxMana
+                + " - fleeing earns no refill.";
+        playerMana = playerMaxMana;
+        companionMana = companionMaxMana;
+        for (int i = 0; i < companions.size(); i++) {
+            String[] c = companions.get(i).split("\\|", -1);
+            for (String[] base : COMPANION_POOL)
+                if (base[0].equals(c[0])) c[4] = base[3];
+            companions.set(i, String.join("|", c));
+        }
+        return " Mana restored to full (" + playerMana + "/"
+            + playerMaxMana + ") after " + outcome + ".";
+    }
+
+    /** Fleeing ends the fight without loot and without mana refill. */
+    public String flee() {
+        if (!fighting()) return "Brumo: Nothing to flee from here, Spetzl.";
+        beginTurn();
+        int roll = rollD20() + luckBonus();
+        if (roll < 8) {
+            return "Flee roll " + roll + ": the way is blocked! "
+                + enemyTurn();
+        }
+        encounter = "crossroads";
+        roomKind = "crossroads";
+        encounterResolved = false;
+        enemyNeutral = false;
+        enemyAngry = false;
+        lootClaimed = true;
+        extraEnemies.clear();
+        return "You flee (roll " + roll + ") and lose the trail of "
+            + enemyDisplayName + "." + resetManaAfterBattle("flee");
+    }
+
+    /** Lockpicking: failure consumes a lockpick, success keeps it. */
+    public String lockpick() {
+        if (!lockedChest)
+            return "Brumo: No lock here, Spetzl. I checked with my nose.";
+        if ("combat".equals(encounter) && enemiesAlive() > 0
+                && !enemyNeutral)
+            return "Brumo: Fight or negotiate first, then pick locks.";
+        if (countInventory("Lockpick") <= 0)
+            return "Brumo: No lockpicks. Mira sells them (max "
+                + Mechanics.LOCKPICK_CAP + "), enemies drop them.";
+        beginTurn();
+        int roll = rollD20() + lockpickBonus() + luckBonus();
+        int dc = Mechanics.lockDc(depth);
+        if (roll < dc) {
+            inventory.remove("Lockpick");
+            return "Lockpicking roll " + roll + " vs DC " + dc
+                + ": the lockpick snaps (" + countInventory("Lockpick")
+                + "/" + Mechanics.LOCKPICK_CAP + " left). Try again.";
+        }
+        lockedChest = false;
+        return "Lockpicking roll " + roll + " vs DC " + dc
+            + ": click! The locked chest opens. " + rollLoot("chest", false)
+            + grow("lockpick", "lock picked");
+    }
+
+    /** Segmented party bar model: names, values, maxima, down rounds. */
+    public List<Mechanics.Segment> partySegments(boolean mana) {
+        List<String> names = new ArrayList<>();
+        List<Integer> values = new ArrayList<>();
+        List<Integer> maxima = new ArrayList<>();
+        List<Integer> down = new ArrayList<>();
+        names.add("You");
+        values.add(mana ? playerMana : playerHp);
+        maxima.add(mana ? playerMaxMana : playerMaxHp);
+        down.add(playerDown);
+        names.add("Brumo");
+        values.add(mana ? companionMana : companionHp);
+        maxima.add(mana ? companionMaxMana : companionMaxMana);
+        down.add(brumoDown);
+        for (String c : companions) {
+            String[] f = c.split("\\|", -1);
+            names.add(f[0]);
+            if (mana) {
+                int max = 0;
+                for (String[] base : COMPANION_POOL)
+                    if (base[0].equals(f[0]))
+                        max = Integer.parseInt(base[3]);
+                values.add(Integer.parseInt(f[4]));
+                maxima.add(Math.max(1, max));
+            } else {
+                values.add(Integer.parseInt(f[2]));
+                maxima.add(Integer.parseInt(f[3]));
+            }
+            down.add(Integer.parseInt(f[7]));
+        }
+        return Mechanics.segments(names, values, maxima, down);
+    }
 
     public static int percent(int value, int maximum) {
         return Math.max(0, Math.min(100, value * 100 / Math.max(1, maximum)));
@@ -635,6 +869,15 @@ public class GameState {
         if (roll >= ac) {
             dmg = dmgLo + rng.nextInt(dmgHi - dmgLo + 1) + (skillLevel(id) - 1) * 2;
             if (flameBladeTurns > 0) dmg += 4;
+            // Special attacks are upgraded by living group members.
+            int idx = skillIndex(id);
+            if (idx >= 0 && SKILL_MANA[idx] > 0)
+                dmg += Mechanics.synergyBonus(livingCompanions());
+            // Enemies resist their own element.
+            String element = Mechanics.skillElement(id);
+            if (!element.isEmpty()
+                    && element.equals(Mechanics.enemyElement(enemyName)))
+                dmg = Mechanics.applyResistance(dmg, 30);
             damagePrimary(dmg);
         }
         return new int[]{roll, ac, dmg};
@@ -978,6 +1221,13 @@ public class GameState {
             scriptIndex = 1;
         }
         String note = "";
+        org.json.JSONObject proposal = data.optJSONObject("manifest");
+        if (proposal != null) {
+            for (String line : Manifest.apply(manifest, proposal)) {
+                recordJournal(line, Journal.STORY);
+                note += " " + line;
+            }
+        }
         if (!dungeon.skillScroll.isEmpty()) {
             inventory.add("Skill Scroll: " + dungeon.skillScroll);
             note = " Gamemaster scroll: " + dungeon.skillScroll + ".";
@@ -1013,8 +1263,10 @@ public class GameState {
     }
 
     public String enemyGroupText() {
+        String element = Mechanics.enemyElement(enemyName);
         StringBuilder sb = new StringBuilder(
-            enemyDisplayName + " HP " + enemyHp + "/" + enemyMaxHp);
+            enemyDisplayName + " HP " + enemyHp + "/" + enemyMaxHp
+            + (element.isEmpty() ? "" : " · " + element));
         for (String e : extraEnemies) {
             String[] p = e.split("\\|", -1);
             if (Integer.parseInt(p[2]) > 0)
@@ -1083,6 +1335,8 @@ public class GameState {
         switch (name) {
             case "Firestorm": {
                 int dmg = rng.nextInt(7) + 6 + depth;
+                if ("fire".equals(Mechanics.enemyElement(enemyName)))
+                    dmg = Mechanics.applyResistance(dmg, 30);
                 damagePrimary(dmg);
                 for (int i = 0; i < extraEnemies.size(); i++) {
                     String[] e = extraEnemies.get(i).split("\\|", -1);
@@ -1095,6 +1349,8 @@ public class GameState {
             }
             case "Lightning Strike": {
                 int dmg = rng.nextInt(11) + 12 + depth;
+                if ("thunder".equals(Mechanics.enemyElement(enemyName)))
+                    dmg = Mechanics.applyResistance(dmg, 30);
                 damagePrimary(dmg);
                 msg = "📜⚡ Lightning Strike: " + dmg + " damage to " + enemyDisplayName
                     + " (HP " + enemyHp + ").";
@@ -1267,6 +1523,16 @@ public class GameState {
             if ("player".equals(target) && guarding) {
                 dmg = Math.max(1, dmg / 2); guarding = false;
             }
+            // Gear resistances reduce elemental enemy damage.
+            String atkElement = Mechanics.enemyElement(atk[1]);
+            if (!atkElement.isEmpty()) {
+                int pct = "player".equals(target)
+                    ? resistance(atkElement)
+                    : companionResistance(
+                        "brumo".equals(target) ? "Brumo" : target,
+                        atkElement);
+                if (pct > 0) dmg = Mechanics.applyResistance(dmg, pct);
+            }
             sb.append(hurtParty(target, dmg, atk[0]));
             if (("player".equals(target) ? hasSpecial("Dornen") : companionSpecial("brumo".equals(target)?"Brumo":target,"Dornen")) && primary
                     && enemyHp > 0) {
@@ -1309,6 +1575,19 @@ public class GameState {
             if (Integer.parseInt(p[2]) > 0) targets.add(p[0]);
         }
         return targets.isEmpty() ? null : targets.get(rng.nextInt(targets.size()));
+    }
+
+    private int companionResistance(String name, String element) {
+        List<String> specials = new ArrayList<>();
+        List<Integer> powers = new ArrayList<>();
+        for (String slot : SLOTS) {
+            String item = partyGear.get(gearKey(name, slot));
+            if (item != null && !item.isEmpty()) {
+                specials.add(itemSpecial(item));
+                powers.add(itemPower(item));
+            }
+        }
+        return Mechanics.resistPercent(element, specials, powers);
     }
 
     /** Fallen heroes sit out 10 rounds; prayer shrine revives instantly. */
@@ -1400,8 +1679,16 @@ public class GameState {
     public String rollItem(String source,int fixedSlot) {
         int rarity = rarityIndex(source,rng.nextInt(1000));
         int slot = fixedSlot < 0 ? rng.nextInt(3) : fixedSlot;
-        int power = RARITY_POWER[rarity] + (depth - 1) / 2 + rng.nextInt(2);
-        String special = rarity == 0 ? "" : SPECIALS[slot][rng.nextInt(3)];
+        int power = RARITY_POWER[rarity]
+            + Mechanics.lootPowerBonus(depth, chapter,
+                "shop".equals(source))
+            + rng.nextInt(2);
+        String special = rarity == 0 ? ""
+            : SPECIALS[slot][rng.nextInt(SPECIALS[slot].length)];
+        // Manifest element bias: resist gear for the gathering element.
+        if (rarity > 0 && slot > 0 && !manifest.elementBias.isEmpty()
+                && rng.nextInt(100) < 40)
+            special = Mechanics.resistSpecial(manifest.elementBias);
         String prefix = (!chapterLootPrefix.isEmpty() && rng.nextInt(100) + 1 <= 60)
             ? chapterLootPrefix : ITEM_PREFIX[rarity][rng.nextInt(4)];
         String name = prefix + "-"
@@ -1453,19 +1740,19 @@ public class GameState {
             // Enemies always drop supplies: 2-5 heal and 2-5 mana potions.
             int healPotions = 2 + rng.nextInt(4) + (boss ? 3 : 0);
             int manaPotions = 2 + rng.nextInt(4) + (boss ? 3 : 0);
-            for (int i = 0; i < healPotions; i++) inventory.add("Heal Potion");
-            for (int i = 0; i < manaPotions; i++) inventory.add("Mana Potion");
-            sb.append(" · +").append(healPotions).append(" Heal Potions");
-            sb.append(" · +").append(manaPotions).append(" Mana Potions");
+            sb.append(" · ").append(addConsumable("Heal Potion", healPotions));
+            sb.append(" · ").append(addConsumable("Mana Potion", manaPotions));
+            if (rng.nextInt(100) < Mechanics.LOCKPICK_DROP_PERCENT
+                    || "lockpick".equals(manifest.lootBias)
+                        && rng.nextInt(100) < 50)
+                sb.append(" · ").append(addConsumable("Lockpick", 1));
         } else {
-            if (rng.nextInt(100) + 1 <= 20) {
-                inventory.add("Heal Potion");
-                sb.append(" · +1 Heal Potion");
-            }
-            if (rng.nextInt(100) + 1 <= 15) {
-                inventory.add("Mana Potion");
-                sb.append(" · +1 Mana Potion");
-            }
+            if (rng.nextInt(100) + 1 <= 20)
+                sb.append(" · ").append(addConsumable("Heal Potion", 1));
+            if (rng.nextInt(100) + 1 <= 15)
+                sb.append(" · ").append(addConsumable("Mana Potion", 1));
+            if (rng.nextInt(100) < Mechanics.LOCKPICK_DROP_PERCENT)
+                sb.append(" · ").append(addConsumable("Lockpick", 1));
         }
         // Enemies always drop gear/plunder.
         int itemChance = (boss || "chest".equals(source)
@@ -1503,11 +1790,10 @@ public class GameState {
         gold += gained;
         int healPotions = 10 + rng.nextInt(6);
         int manaPotions = 10 + rng.nextInt(6);
-        for (int i = 0; i < healPotions; i++) inventory.add("Heal Potion");
-        for (int i = 0; i < manaPotions; i++) inventory.add("Mana Potion");
         StringBuilder sb = new StringBuilder("Passagen-Belohnung: +" + gained
-            + " Gold (now " + gold + ") · +" + healPotions + " Heal Potions · +"
-            + manaPotions + " Mana Potions");
+            + " Gold (now " + gold + ") · "
+            + addConsumable("Heal Potion", healPotions) + " · "
+            + addConsumable("Mana Potion", manaPotions));
         for (int slot : new int[]{0,0,1,2}) {
             sb.append(" · ").append(addItem(rollItem("boss",slot)));
         }
@@ -1557,7 +1843,10 @@ public class GameState {
         kills++;
         boolean boss = "boss".equals(roomKind)
             || (dungeon == null && room >= ROOM_NAMES.length - 1);
-        String msg = "Enemy Party defeated! " + rollLoot("kill", boss);
+        String msg = "Enemy Party defeated! " + rollLoot("kill", boss)
+            + resetManaAfterBattle("victory")
+            + grow(boss ? "boss" : "victory",
+                boss ? "boss defeated" : "victory");
         lastLoot = msg;
         for(String name:gearRecipients())if(companionSpecial(name,"Honeysegen"))healLivingCompanion(name,4);
         if (hasSpecial("Honeysegen")) {
@@ -1710,6 +1999,9 @@ public class GameState {
             + reputation + ", Wins " + kills + ". Equipment: Weapon "
             + itemText(weaponItem) + " | Armor " + itemText(armorItem)
             + " | Amulet " + itemText(amuletItem) + ". Party: " + partyText() + "\nParty equipment:" + partyGearText()
+            + ". Resistances: " + resistanceText()
+            + ". Lockpicks: " + countInventory("Lockpick") + "/"
+            + Mechanics.LOCKPICK_CAP
             + ". Inventory: " + inventory
             + ". plunder: " + (bag.length() == 0 ? "empty" : bag.toString()) + ".";
     }
@@ -1746,6 +2038,7 @@ public class GameState {
             secretClaimed = true;
         }
         encounterResolved = false;
+        lockedChest = rng.nextInt(100) < 30;
         npcName = "trader".equals(encounter) ? "Mira"
             : "wanderer".equals(encounter) ? "Jorin"
             : "shrine".equals(encounter) ? "Shrine Keeper Luma"
@@ -1753,7 +2046,12 @@ public class GameState {
                 ? script.speaker : "";
         if ("trader".equals(encounter)) {
             traderStock.clear();
-            for (int i = 0; i < 8; i++) traderStock.add(rollItem("shop",-1));
+            int biasSlot = "weapon".equals(manifest.traderBias) ? 0
+                : "armor".equals(manifest.traderBias) ? 1
+                : "amulet".equals(manifest.traderBias) ? 2 : -1;
+            for (int i = 0; i < 8; i++)
+                traderStock.add(rollItem("shop",
+                    biasSlot >= 0 && i < 4 ? biasSlot : -1));
         }
         if ("combat".equals(encounter)) {
             spawnEnemy(script);
@@ -1769,8 +2067,12 @@ public class GameState {
             return "Crossroads: left smells of battle and loot, right is "
                 + "quiet, straight ahead something glitters in the dark. Where to?";
         if ("trader".equals(encounter))
-            return "Mira the trader unfolds her cart. \u201cHeal Potion 15, "
-                + "Mana Potion 12, Item 60, Combat Scroll 50, Skill Scroll 80, "
+            return "Mira the trader unfolds her cart (tier "
+                + Mechanics.traderTier(depth) + "). \u201cHeal Potion 15 (max "
+                + Mechanics.HEAL_POTION_CAP + "), "
+                + "Mana Potion 12 (max " + Mechanics.MANA_POTION_CAP
+                + "), Lockpick " + Mechanics.LOCKPICK_PRICE + " (max "
+                + Mechanics.LOCKPICK_CAP + "), Item 60, Combat Scroll 50, Skill Scroll 80, "
                 + "Revive Scroll " + REVIVE_PRICE + " (max " + REVIVE_LIMIT + "), "
                 + "hire a companion for " + hireCost() + " gold. Or sell me "
                 + "your plunder, hero.\u201d";
@@ -1791,6 +2093,13 @@ public class GameState {
     }
 
     private String buy(int price, String item) {
+        int cap = "Heal Potion".equals(item) ? Mechanics.HEAL_POTION_CAP
+            : "Mana Potion".equals(item) ? Mechanics.MANA_POTION_CAP
+            : "Lockpick".equals(item) ? Mechanics.LOCKPICK_CAP
+            : Integer.MAX_VALUE;
+        if (countInventory(item) >= cap)
+            return "Mira: \u201cYour pouch is full (" + cap + "/" + cap
+                + " " + item + "). No gold spent.\u201d";
         if (gold < price) return "Mira: \u201c" + item + " costs " + price
             + " gold, you have " + gold + ".\u201d";
         gold -= price;
@@ -1858,6 +2167,8 @@ public class GameState {
                 return "Mira: \u201cSafe travels. Come back when your bag is heavy.\u201d Dialogue ended.";
             }
             if ("revive scroll".equals(a.trim())) return buyReviveScroll();
+            if (a.contains("lockpick") || a.contains("dietrich"))
+                return buy(Mechanics.LOCKPICK_PRICE, "Lockpick");
             if (a.contains("sell") || a.contains("verkauf")) return sellLoot();
             if (a.contains("heal") || a.contains("heiltrank")) return buy(15, "Heal Potion");
             if (a.contains("mana")) return buy(12, "Mana Potion");
@@ -1935,9 +2246,9 @@ public class GameState {
             }
             if (a.contains("hire") || a.contains("anheuer")) return hireCompanion();
             if (a.contains("story") || a.contains("geschichte")) {
-                int roll = rollD20() + luckBonus();
+                int roll = rollD20() + luckBonus() + charismaBonus();
                 if (roll >= 12 && !inventory.contains("Heal Potion")) {
-                    inventory.add("Heal Potion");
+                    addConsumable("Heal Potion", 1);
                     return "Jorin (Charisma " + roll + "): \u201cYou, I like you.\u201d "
                         + "He gives you a Heal Potion and warns: the boss hates "
                         + "negotiating while he is still strong.";
@@ -2047,9 +2358,8 @@ public class GameState {
                 break;
             }
             case "potion":
-                inventory.add("Heal Potion");
-                inventory.add("Mana Potion");
-                reward = "a Heal Potion and a Mana Potion";
+                reward = addConsumable("Heal Potion", 1) + " and "
+                    + addConsumable("Mana Potion", 1);
                 break;
             case "scroll": {
                 String skillId = SKILL_IDS[7 + rng.nextInt(SKILL_IDS.length - 7)];
@@ -2068,7 +2378,8 @@ public class GameState {
             default:
                 return "";
         }
-        return " Secret found (" + script.secretTrigger + "): " + reward + ".";
+        return " Secret found (" + script.secretTrigger + "): " + reward + "."
+            + grow("secret", "secret found");
     }
 
     public String nextRoom() {
@@ -2091,6 +2402,8 @@ public class GameState {
             // Passage cleared: boss down, next depth, reward, trader.
             chapter++;
             depth++;
+            growthThisDungeon = 0;
+            prefix += grow("dungeon", "dungeon cleared");
             int heal = playerMaxHp / 2;
             playerHp = Math.min(playerMaxHp, playerHp + heal);
             companionHp = companionMaxHp;
@@ -2105,6 +2418,31 @@ public class GameState {
         }
         room = roomsCompleted % 10;
         spawnRoom();
+        // Manifest timers/hooks tick once per room, journal-visible.
+        for (String line : Manifest.tick(manifest))
+            recordJournal(line, Journal.STORY);
+        String due = Manifest.dueEncounter(manifest);
+        if (!due.isEmpty() && !"boss".equals(roomKind)
+                && currentScriptIndex != -1 || !due.isEmpty()
+                && "combat".equals(encounter) && !"boss".equals(roomKind)) {
+            encounter = due;
+            roomKind = due;
+            currentRoomTitle = "Gamemaster encounter";
+            enemyHp = 0; enemyMaxHp = 0;
+            extraEnemies.clear();
+            enemyNeutral = false; enemyAngry = false; lootClaimed = true;
+            encounterResolved = false;
+            npcName = "trader".equals(encounter) ? "Mira"
+                : "wanderer".equals(encounter) ? "Jorin"
+                : "shrine".equals(encounter) ? "Shrine Keeper Luma" : "";
+            if ("trader".equals(encounter)) {
+                traderStock.clear();
+                for (int i = 0; i < 8; i++)
+                    traderStock.add(rollItem("shop", -1));
+            }
+            recordJournal("Gamemaster manifest: " + due
+                + " encounter begins.", Journal.STORY);
+        }
         String title = currentRoomTitle.isEmpty()
             ? ROOM_NAMES[Math.min(room, ROOM_NAMES.length - 1)]
             : currentRoomTitle;
@@ -2244,6 +2582,10 @@ public class GameState {
                 || t.contains("kampfrolle") || t.contains("dialog beenden")
                 || t.contains("verlassen") || t.contains("weitergehen")))
             return encounterAction(t);
+        if (t.contains("lockpick") || t.contains("dietrich")
+                || t.contains("schloss knacken")) return lockpick();
+        if (t.contains("flee") || t.contains("flieh")
+                || t.contains("flucht")) return flee();
         if (t.contains("verkauf") || t.contains("sell")) return sellLoot();
         if (t.contains("inventar") || t.contains("loot") || t.contains("ausrüstung")
                 || t.contains("gold"))
@@ -2283,7 +2625,7 @@ public class GameState {
     public String negotiate() {
         if (enemyHp <= 0) return "Brumo: Already defeated, Spetzl. Negotiating is over.";
         if (enemyNeutral) return "The enemy nods peacefully. The path is clear.";
-        int roll = rollD20() + 2 + luckBonus();
+        int roll = rollD20() + 2 + luckBonus() + charismaBonus();
         int dc = enemyHp > enemyMaxHp / 2 ? 13 : 10;
         if (roll >= dc) {
             enemyNeutral = true;
@@ -2295,7 +2637,9 @@ public class GameState {
             return "Negotiation: you roll " + roll + " vs DC " + dc + ". " + enemyName
                 + " lowers its weapon, leaves you " + key
                 + " and lets you go. Reputation +1 (now " + reputation + "). "
-                + rollLoot("negotiate", false);
+                + rollLoot("negotiate", false)
+                + resetManaAfterBattle("agreement")
+                + grow("negotiate", "agreement reached");
         }
         enemyAngry = true;
         return "Negotiation: you roll " + roll + " vs DC " + dc + ". " + enemyName
@@ -2532,6 +2876,9 @@ public class GameState {
             for (Map.Entry<Integer, Integer> tag : journalTags.entrySet())
                 tags.put(String.valueOf(tag.getKey()), tag.getValue());
             o.put("journalTags", tags);
+            o.put("manifest", manifest.toJson());
+            o.put("growthThisDungeon", growthThisDungeon);
+            o.put("lockedChest", lockedChest);
             return o.toString();
         } catch (JSONException e) {
             return "{}";
@@ -2687,6 +3034,27 @@ public class GameState {
                     } catch (NumberFormatException ignored) {
                         // Malformed optional metadata must not destroy a saved run.
                     }
+                }
+            }
+            g.manifest = Manifest.State.fromJson(o.optJSONObject("manifest"));
+            g.growthThisDungeon = Math.max(0, o.optInt("growthThisDungeon", 0));
+            g.lockedChest = o.optBoolean("lockedChest", false);
+            // Old saves may hoard potions past the new caps: sell the
+            // overflow visibly instead of silently destroying it.
+            for (String name : new String[]{"Heal Potion", "Mana Potion",
+                    "Lockpick"}) {
+                int cap = "Heal Potion".equals(name)
+                    ? Mechanics.HEAL_POTION_CAP
+                    : "Mana Potion".equals(name)
+                    ? Mechanics.MANA_POTION_CAP : Mechanics.LOCKPICK_CAP;
+                int excess = Math.max(0, g.countInventory(name) - cap);
+                for (int i = 0; i < excess; i++) g.inventory.remove(name);
+                if (excess > 0) {
+                    int gain = excess * Mechanics.POTION_OVERFLOW_GOLD;
+                    g.gold += gain;
+                    g.recordJournal(name + " cap " + cap + ": " + excess
+                        + " excess sold for +" + gain + " Gold.",
+                        Journal.LOOT);
                 }
             }
             int overflow = Math.max(0, g.reviveCount() - REVIVE_LIMIT);
