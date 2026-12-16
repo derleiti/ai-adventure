@@ -1638,6 +1638,7 @@ public class MainActivity extends Activity {
             if (prefetchedDungeon != null) {
                 // Prefetched from room 8: no waiting at the passage.
                 append(game.applyDungeon(prefetchedDungeon));
+                for(String line:game.applyTools(prefetchedDungeon.optJSONArray("tool_calls")))append(line,Journal.STORY);
                 prefetchedDungeon = null;
             } else {
                 // Exactly one generation call per dungeon (schema v1).
@@ -1743,20 +1744,9 @@ public class MainActivity extends Activity {
 
     private void loadLlmConfig() {
         SharedPreferences prefs = getSharedPreferences("ai-adventure", MODE_PRIVATE);
-        String endpoint = prefs.getString("llm_endpoint",
-            LlmProvider.DEFAULT_ENDPOINT);
-        String model = prefs.getString("llm_model", LlmProvider.DEFAULT_MODEL);
-        String key = prefs.getString("llm_key", "");
-        // Migrate broken values stored by the corrupted English pass.
-        if (endpoint.contains("/client/chas"))
-            endpoint = LlmProvider.DEFAULT_ENDPOINT;
-        if (model.startsWith("misral/") || model.contains("minisral"))
-            model = LlmProvider.DEFAULT_MODEL;
-        if (endpoint.contains("integrate.api.nvidia.com") && key.isEmpty()) {
-            endpoint = LlmProvider.DEFAULT_ENDPOINT;
-            model = LlmProvider.DEFAULT_MODEL;
-        }
-        llm = new LlmProvider(endpoint, model, key);
+        prefs.edit().remove("llm_key").remove("llm_endpoint").apply();
+        llm=new LlmProvider(prefs.getString("llm_model",LlmProvider.DEFAULT_MODEL),
+            prefs.getString("gm_model",LlmProvider.GAMEMASTER_MODEL));
     }
 
     // The curated list is the only inference list now. If an update leaves a
@@ -1804,13 +1794,13 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    private void chooseCuratedRole(java.util.List<CuratedCatalog.Entry> entries,EditText endpoint,EditText model,EditText key){
-        String[] roles={"Dialog","Gamemaster","Companion","All"};
+    private void chooseCuratedRole(java.util.List<CuratedCatalog.Entry> entries,EditText model,EditText gm){
+        String[] roles={"Dialog","Gamemaster"};
         new AlertDialog.Builder(this).setTitle("Model preference (heuristic)")
-            .setItems(roles,(d,i)->chooseCuratedModel(entries,roles[i],endpoint,model,key))
+            .setItems(roles,(d,i)->chooseCuratedModel(entries,roles[i],model,gm))
             .setNegativeButton("Cancel",null).show();
     }
-    private void chooseCuratedModel(java.util.List<CuratedCatalog.Entry> entries,String role,EditText endpoint,EditText model,EditText key){
+    private void chooseCuratedModel(java.util.List<CuratedCatalog.Entry> entries,String role,EditText model,EditText gm){
         java.util.List<CuratedCatalog.Entry> choices=CuratedCatalog.select(entries,role,true);
         if(choices.isEmpty()){
             new AlertDialog.Builder(this).setMessage("No matching models. Current model unchanged; offline fallback remains available.").setPositiveButton("OK",null).show();
@@ -1818,10 +1808,9 @@ public class MainActivity extends Activity {
         }
         String[] labels=new String[choices.size()];
         for(int j=0;j<labels.length;j++)labels[j]=choices.get(j).toString();
-        new AlertDialog.Builder(this).setTitle(role+" — curated HTTP 200")
+        new AlertDialog.Builder(this).setTitle(role+" — verified free")
             .setItems(labels,(x,j)->{
-                endpoint.setText(LlmProvider.DEFAULT_ENDPOINT);
-                model.setText(choices.get(j).id);key.setText("");
+                ("Gamemaster".equals(role)?gm:model).setText(choices.get(j).id);
             }).setNegativeButton("Cancel",null).show();
     }
 
@@ -1830,13 +1819,9 @@ public class MainActivity extends Activity {
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(24), dp(12), dp(24), 0);
-        EditText endpoint = settingField(form, "Endpoint (OpenAI-compatible)",
-            prefs.getString("llm_endpoint", LlmProvider.DEFAULT_ENDPOINT));
-        EditText model = settingField(form, "Model (fast, for dialogue)",
-            prefs.getString("llm_model", LlmProvider.DEFAULT_MODEL));
-        EditText key = settingField(form, "API key (stays on this phone only)",
-            prefs.getString("llm_key", ""));
-        key.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        EditText model=settingField(form,"Dialogue",llm.model);
+        EditText gm=settingField(form,"Gamemaster",llm.gamemaster);
+        model.setFocusable(false);gm.setFocusable(false);
         TextView catalogStatus = text("TriForce curated models: tap to load", 13, Color.LTGRAY);
         form.addView(catalogStatus);
         Button catalogButton = smallButton("Choose TriForce curated model", v -> {
@@ -1848,8 +1833,8 @@ public class MainActivity extends Activity {
                     runOnUiThread(() -> {
                         if (isFinishing() || isDestroyed()) return;
                         v.setEnabled(true);
-                        catalogStatus.setText(entries.size() + " curated HTTP-200 models");
-                        chooseCuratedRole(entries,endpoint,model,key);
+                        catalogStatus.setText(entries.size() + " verified free models");
+                        chooseCuratedRole(entries,model,gm);
                     });
                 } catch(Exception e) {
                     runOnUiThread(() -> {
@@ -1873,7 +1858,7 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this)
             .setTitle("Game settings")
             .setMessage("Current: " + llm.statusText()
-                + "\nDefault: TriForce curated HTTP-200 models via AI Adventure app key, no login.")
+                + "\nDefault: TriForce verified free models via AI Adventure app key, no login.")
             .setView(settingsScroll)
             .setPositiveButton("Save", (d, w) -> {
                 audio.musicVolume = music.getProgress()/100f;
@@ -1881,9 +1866,9 @@ public class MainActivity extends Activity {
                 prefs.edit().putFloat("music_volume",audio.musicVolume)
                     .putFloat("effects_volume",audio.effectsVolume).apply();
                 prefs.edit()
-                    .putString("llm_endpoint", endpoint.getText().toString().trim())
+                    .putString("gm_model",gm.getText().toString().trim())
                     .putString("llm_model", model.getText().toString().trim())
-                    .putString("llm_key", key.getText().toString().trim())
+                    .remove("llm_key")
                     .apply();
                 loadLlmConfig();
                 append(llm.isConfigured()

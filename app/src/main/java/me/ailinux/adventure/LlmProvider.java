@@ -10,14 +10,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
-/**
- * Real LLM provider: OpenAI-compatible chat completions.
- * Default endpoint is the TriForce client chat with the curated
- * HTTP-200 model list and a revocable AI Adventure app key; NVIDIA NIM direct or local Ollama also
- * work. A custom endpoint/model/key can still be configured in settings.
- * The state machine stays truth: the model only narrates, talks
- * and proposes dungeon assets that Dungeon.validate repairs.
- */
+/** TriForce app access only. Verify free eligibility before every inference. */
 public class LlmProvider {
     public interface Callback {
         void onReply(String role, String text);
@@ -33,22 +26,15 @@ public class LlmProvider {
 
     public final String endpoint;
     public final String model;
-    private final String apiKey;
-
-    public LlmProvider(String endpoint, String model, String apiKey) {
-        this.endpoint = endpoint == null ? "" : endpoint.trim();
-        this.model = model == null ? "" : model.trim();
-        this.apiKey = apiKey == null ? "" : apiKey.trim();
+    final String gamemaster;
+    LlmProvider(String dialogue,String gm) {
+        endpoint=DEFAULT_ENDPOINT;
+        model=dialogue;
+        gamemaster=gm;
     }
 
     public boolean isConfigured() {
-        if (endpoint.isEmpty() || model.isEmpty()) return false;
-        // Local/LAN Ollama needs no key; TriForce uses the built-in app key.
-        boolean local = endpoint.contains("localhost")
-            || endpoint.contains("127.0.0.1")
-            || endpoint.contains("10.10.") || endpoint.contains("192.168.")
-            || endpoint.contains("api.ailinux.me");
-        return local || !apiKey.isEmpty();
+        return !model.isEmpty()&&!CuratedCatalog.appKey().isEmpty();
     }
 
     public String statusText() {
@@ -130,22 +116,10 @@ public class LlmProvider {
 
     public String chat(String role, String stateSummary, String userText)
             throws Exception {
-        if (endpoint.contains("/client/chat"))
-            return chatTriforce(role, stateSummary, userText);
-        JSONObject body = new JSONObject();
-        body.put("model", model);
-        body.put("max_tokens", role.contains("Gamemaster") ? 2500 : 180);
-        body.put("temperature", 0.8);
-        JSONArray messages = new JSONArray();
-        messages.put(new JSONObject().put("role", "system")
-            .put("content", persona(role) + "\nCurrent game state: "
-                + stateSummary));
-        messages.put(new JSONObject().put("role", "user")
-            .put("content", userText));
-        body.put("messages", messages);
-        String base = endpoint.endsWith("/")
-            ? endpoint.substring(0, endpoint.length() - 1) : endpoint;
-        return post(base + "/chat/completions", body, true, "choices");
+        if(!isConfigured())throw new java.io.IOException("App key unavailable");
+        for(CuratedCatalog.Entry e:CuratedCatalog.fetch())
+            if(e.id.equals(model))return chatTriforce(role,stateSummary,userText);
+        throw new java.io.IOException("No verified free quota for this model");
     }
 
     /** TriForce client chat: system prompt per NPC, key stays server-side. */
@@ -158,26 +132,20 @@ public class LlmProvider {
         body.put("message", userText);
         body.put("max_tokens", role.contains("Gamemaster") ? 2500 : 180);
         body.put("temperature", 0.8);
-        return post(endpoint, body, false, "response");
+        return post(body);
     }
 
-    private String post(String url, JSONObject body, boolean bearer,
-                        String shape) throws Exception {
+    private String post(JSONObject body) throws Exception {
         HttpURLConnection conn =
-            (HttpURLConnection) new URL(url).openConnection();
+            (HttpURLConnection) new URL(DEFAULT_ENDPOINT).openConnection();
+        conn.setInstanceFollowRedirects(false);
         conn.setRequestMethod("POST");
         conn.setConnectTimeout(10000);
         conn.setReadTimeout(60000);
         conn.setDoOutput(true);
         conn.setRequestProperty("Content-Type", "application/json");
         conn.setRequestProperty("User-Agent", "AIAdventure/0.6.8 Android");
-        if (bearer && !apiKey.isEmpty())
-            conn.setRequestProperty("Authorization", "Bearer " + apiKey);
-        if (url.contains("api.ailinux.me") && url.contains("/client/chat")) {
-            String appKey = CuratedCatalog.appKey();
-            if (!appKey.isEmpty())
-                conn.setRequestProperty("X-AILinux-App-Key", appKey);
-        }
+        conn.setRequestProperty("X-AILinux-App-Key", CuratedCatalog.appKey());
         try (OutputStream os = conn.getOutputStream()) {
             os.write(body.toString().getBytes(StandardCharsets.UTF_8));
         }
@@ -192,10 +160,7 @@ public class LlmProvider {
         if (code < 200 || code >= 300)
             throw new RuntimeException("HTTP " + code);
         JSONObject json = new JSONObject(sb.toString());
-        String content = "response".equals(shape)
-            ? json.optString("response", "").trim()
-            : json.getJSONArray("choices").getJSONObject(0)
-                  .getJSONObject("message").getString("content").trim();
+        String content=json.optString("response","").trim();
         if (content.isEmpty()) throw new RuntimeException("Empty model reply");
         return content;
     }
@@ -212,7 +177,7 @@ public class LlmProvider {
      */
     public void generateDungeonAsync(String stateSummary, Callback cb) {
         new Thread(() -> {
-            String[] models = {model};
+            String[] models = gamemaster.equals(GAMEMASTER_FALLBACK_MODEL) ? new String[]{gamemaster} : new String[]{gamemaster,GAMEMASTER_FALLBACK_MODEL};
             String prompt =
                 "You are the gamemaster of an endless hardcore text "
                 + "button-mashing survival RPG. Generate ONE complete "
@@ -270,7 +235,7 @@ public class LlmProvider {
             Exception last = null;
             for (String m : models) {
                 try {
-                    LlmProvider p = new LlmProvider(endpoint, m, apiKey);
+                    LlmProvider p = new LlmProvider(m,gamemaster);
                     String reply = p.chat("Gamemaster", stateSummary, prompt);
                     cb.onReply("Gamemaster", reply);
                     return;

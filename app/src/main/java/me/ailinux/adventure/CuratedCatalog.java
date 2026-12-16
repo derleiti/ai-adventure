@@ -21,7 +21,7 @@ final class CuratedCatalog {
             return score;
         }
         @Override public String toString(){
-            return id+" [curated HTTP 200]";
+            return id+" [verified free]";
         }
     }
     static List<Entry> select(List<Entry> entries,String role,boolean availableOnly){
@@ -38,6 +38,10 @@ final class CuratedCatalog {
         if(!("app".equals(tier)||"guest".equals(tier)||"registered".equals(tier)
                 ||"pro".equals(tier)||"enterprise".equals(tier)))
             throw new IOException("Unexpected catalog tier");
+        if(!"app".equals(tier))throw new IOException("App catalog required");
+        JSONArray free=root.getJSONArray("verified_free_models");
+        Set<String> allowed=new HashSet<>();
+        for(int i=0;i<free.length();i++)allowed.add(free.getString(i));
         JSONArray ids=root.getJSONArray("models"),details=root.optJSONArray("model_details");
         Map<String,JSONObject> byId=new HashMap<>();
         if(details!=null)for(int i=0;i<details.length();i++){
@@ -48,7 +52,7 @@ final class CuratedCatalog {
             String id=ids.getString(i);
             if(id.isEmpty()||id.length()>250||!seen.add(id))continue;
             JSONObject d=byId.get(id);
-            if(d==null||!d.optBoolean("eligible_for_tier",true))continue;
+            if(d==null||!allowed.contains(id)||"paid".equals(d.optString("free_status"))||!d.optBoolean("eligible_for_tier",false))continue;
             String state=d.optString("availability","unknown");
             if(!"ok".equals(state)||!d.optBoolean("curated",false))continue;
             JSONArray verified=d.optJSONArray("verified_capabilities");
