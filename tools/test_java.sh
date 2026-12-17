@@ -2,8 +2,34 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
-curl -fsSL --max-time 60 https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar -o "$work/json.jar"
-echo "3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed  $work/json.jar" | sha256sum -c -
+cache_tmp=
+trap 'rm -f -- "${cache_tmp:-}"; rm -rf -- "$work"' EXIT
+json_version=20240303
+json_sha=3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed
+cache_dir=${AI_ADVENTURE_JAVA_TEST_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/ai-adventure/java-test}
+cache_jar=$cache_dir/json-$json_version.jar
+jar=$work/json.jar
+
+check_jar() {
+    printf '%s  %s\n' "$json_sha" "$jar" | sha256sum --check --status
+}
+
+# Verify the private copy whether restored from CI cache or downloaded.
+if [[ ! -f "$cache_jar" ]] || ! cp -- "$cache_jar" "$jar" || ! check_jar; then
+    curl -fsSL --retry 3 --retry-max-time 30 --max-time 30 \
+        "https://repo.maven.apache.org/maven2/org/json/json/$json_version/json-$json_version.jar" \
+        -o "$jar"
+    if ! check_jar; then
+        echo "Checksum mismatch for the Java test dependency org.json:$json_version" >&2
+        exit 1
+    fi
+    # The cache is optional. Only publish fully verified bytes, atomically.
+    if mkdir -p -- "$cache_dir" && cache_tmp=$(mktemp "$cache_dir/.json-$json_version.XXXXXX"); then
+        if cp -- "$jar" "$cache_tmp" && mv -fT -- "$cache_tmp" "$cache_jar"; then
+            cache_tmp=
+        fi
+    fi
+fi
 javac --release 17 -cp "$work/json.jar" -d "$work" app/src/main/java/me/ailinux/adventure/{GameState,Dungeon,LlmProvider,Provider,FallbackProvider,Journal,SaveTransfer,SnapshotStore,RunRandom,CuratedCatalog,Mechanics,Manifest,Effect,Registry,Relics,CampWorld}.java tests/CombatIntegrityTest.java tests/SnapshotTest.java tests/EquipmentTest.java tests/ManifestMechanicsTest.java tests/CampWorldTest.java tests/EnergyBarsTest.java tests/SmartButtonsTest.java tests/EffectTest.java tests/RegistryTest.java tests/ResearchTest.java tests/RelicsTest.java tests/FreeCatalogTest.java tests/WorldRulesTest.java tests/RescueTest.java tests/BackgroundTest.java tests/BalanceTest.java tests/AllianceTest.java tests/EnduranceTest.java tests/BurnTest.java tests/CampLoadoutTest.java tests/PeaceCatalogTest.java
 java -cp "$work:$work/json.jar" me.ailinux.adventure.CombatIntegrityTest
 
