@@ -890,6 +890,7 @@ public class MainActivity extends Activity {
                             afterTurn();dialog.dismiss();showCamp();
                         }).setNegativeButton("Cancel",null).show();
                 }).setNegativeButton("Cancel",null).show()));
+        form.addView(campButton("Hire ally (60 gold)", true, v ->
             new AlertDialog.Builder(this).setTitle("Ally role (non-combat)")
                 .setItems(CampWorld.ALLY_ROLES, (d, i) -> {
                     append(game.hireAlly(CampWorld.ALLY_ROLES[i]), Journal.STORY);
