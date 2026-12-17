@@ -58,6 +58,58 @@ public class ResearchTest {
         check(d.demonCharge==15,"demon pact wired");
         check(GameState.itemText("Sigil|amulet|rare|3|Vampir|20").contains("mana focus"),
             "amulet truth text");
+        // Card truth: board values are delivered exactly.
+        for(int idx:new int[]{0,3,6}){
+            GameState c=new GameState(100L+idx); c.gold=2000; c.camp.experience=10;
+            c.enemyHp=0;c.encounterResolved=true;c.camp.campOpen=true;
+            String[] card=c.researchBoard().get(idx);
+            int power=Integer.parseInt(card[8]);
+            c.startResearchProject(idx);
+            check(c.projectElement.equals(card[7])&&c.projectRarity.equals(card[4])
+                &&c.projectPower==power,"card stored "+idx);
+            GameState c2=GameState.fromJson(c.toJson());
+            check(c2.projectElement.equals(card[7])&&c2.projectPower==power
+                &&c2.projectKind.equals(card[0]),"card save roundtrip "+idx);
+            c=c2;
+            for(int i=0;i<12&&c.roomsLeft>0;i++)clearRoom(c);
+            check(c.roomsLeft==0,"card completes "+idx);
+            if(idx==0){
+                Effect delivered=null;
+                for(String id:c.skills)if(id.startsWith("gen_"))delivered=c.effect(id);
+                check(delivered!=null&&delivered.element.equals(card[7])
+                    &&delivered.low==power,"skill card exact: "+delivered.element
+                    +" "+delivered.low+" vs "+card[7]+" "+power);
+            } else if(idx==3){
+                String scroll=null;
+                for(String it:c.inventory)if(it.startsWith("Combat Scroll: "))scroll=it.substring(15);
+                Effect spec=scroll==null?null:c.effect(c.registry.scrolls.get(scroll));
+                check(spec!=null&&spec.element.equals(card[7])&&spec.low==power,
+                    "scroll card exact: "+scroll);
+            } else {
+                boolean found=false;
+                java.util.List<String> all=new java.util.ArrayList<>(c.items);
+                all.add(c.weaponItem);all.add(c.armorItem);all.add(c.amuletItem);
+                all.addAll(c.partyGear.values());
+                for(String it:all){ if(it==null||it.isEmpty())continue;
+                    String[] f=it.split("\\|",-1);
+                    if(f.length>=6&&f[2].equals(card[4])
+                        &&Integer.parseInt(f[3])==power
+                        &&f[4].equals("Resist"+Character.toUpperCase(card[7].charAt(0))
+                            +card[7].substring(1)))found=true;
+                }
+                check(found,"item card exact rarity/power/element card="+java.util.Arrays.toString(card)+" items="+c.items);
+            }
+        }
+        // Boss Hunter +3 is in the combat message number.
+        GameState bh=new GameState(123L);
+        bh.camp.skillNodes.add("boss_hunter");
+        bh.roomKind="boss";bh.enemyHp=500;bh.enemyMaxHp=500;bh.encounter="combat";
+        bh.enemyNeutral=false;bh.encounterResolved=false;
+        int before=bh.enemyHp;
+        String msg="";
+        for(int i=0;i<20&&!msg.contains("hit for");i++){before=bh.enemyHp;msg=bh.playerAttack();}
+        check(msg.contains("Boss Hunter"),"boss hunter note: "+msg);
+        check(before-bh.enemyHp>=5,"boss hunter damage applied");
         System.out.println("ResearchTest OK");
     }
 }

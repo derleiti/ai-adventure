@@ -367,11 +367,18 @@ public class GameState {
         recordJournal("Trigger fired: "+t.label+" · "+t.condition+" · visitor arrived.",Journal.STORY);
     }
 
-    void damagePrimary(int damage) {
+    /** Returns damage actually dealt, incl. Boss Hunter +3 vs bosses,
+        so combat messages never under-report. */
+    int damagePrimary(int damage) {
         if ("boss".equals(roomKind) && camp.skillNodes.contains("boss_hunter")
                 && damage > 0) damage += 3;
         enemyHp = damageMonster(enemyDisplayName, enemyHp, damage);
         if("boss".equals(roomKind)&&enemyMaxHp>0)signal("on_boss_hp_below",enemyHp*100/enemyMaxHp);
+        return damage;
+    }
+    String bossHunterNote(){
+        return "boss".equals(roomKind)&&camp.skillNodes.contains("boss_hunter")
+            ?" (incl. +3 Boss Hunter)":"";
     }
 
     int damageMonster(String name, int hp, int damage) {
@@ -1025,7 +1032,7 @@ public class GameState {
             if (partialPowerPercent < 100)
                 dmg = Math.max(1, dmg * partialPowerPercent / 100);
             dmg=boosted(dmg,"damage_pct");
-            damagePrimary(dmg);
+            dmg=damagePrimary(dmg);
         }
         return new int[]{roll, ac, dmg};
     }
@@ -1127,7 +1134,7 @@ public class GameState {
                 playerMana = 0;
                 if (e.cooldown > 0) skillCooldowns.put(id, e.cooldown / 2);
                 int dmg = Math.max(1, (rng.nextInt(6) + 2 + weaponPower()) / 2);
-                damagePrimary(dmg);
+                dmg=damagePrimary(dmg);
                 return "💥 " + e.name + " fizzles for lack of energy"
                     + " and collapses into a desperate strike for " + dmg
                     + ". Enemy HP: " + enemyHp + gainIrritation(6);
@@ -1211,8 +1218,8 @@ public class GameState {
                 return label + "party healing " + heal + (full ? ", energy restored." : ".");
             case "critical":
                 int crit = scaled(e,lvl) + bonus;
-                damagePrimary(crit);
-                return label + "guaranteed critical hit for " + crit + ". Enemy HP: " + enemyHp;
+                crit=damagePrimary(crit);
+                return label + "guaranteed critical hit for " + crit+bossHunterNote() + ". Enemy HP: " + enemyHp;
             case "blood":
                 playerHp = Math.max(1, playerHp - 5);
                 label += "-5 HP, ";
@@ -1267,9 +1274,9 @@ public class GameState {
             }
             dmg=boosted(dmg+Math.min(5,skillLevel("angriff")-1),"damage_pct");
             chargeDemon(8);
-            damagePrimary(dmg);
+            dmg=damagePrimary(dmg);
             String msg = "⚔ Party volley! You roll " + roll + " (vs AC " + enemyAc()
-                + ") and hit for " + dmg
+                + ") and hit for " + dmg + bossHunterNote()
                 + (setBonus > 0 ? " (set bonus +" + setBonus + ")" : "")
                 + ". Enemy HP: " + enemyHp;
             if (hasSpecial("Vampir") && playerHp < playerMaxHp) {
@@ -1563,8 +1570,8 @@ public class GameState {
                 if(spec.element.equals(Mechanics.enemyElement(enemyName)))
                     dmg=Mechanics.applyResistance(dmg,30);
                 if(spec.operation.equals("bolt")){
-                    damagePrimary(dmg);
-                    return "📜 "+spec.name+": "+dmg+" damage to "+enemyDisplayName+".";
+                    dmg=damagePrimary(dmg);
+                    return "📜 "+spec.name+": "+dmg+bossHunterNote()+" damage to "+enemyDisplayName+".";
                 }
                 damagePrimary(dmg);
                 for (int i = 0; i < extraEnemies.size(); i++) {
@@ -1627,7 +1634,7 @@ public class GameState {
                 int roll = rollD20();
                 if (roll >= enemyAc() - 1) {
                     int dmg = rng.nextInt(6) + 2 + buff + Math.min(7,companionGearPower("Brumo","weapon"));
-                    damagePrimary(dmg);
+                    dmg=damagePrimary(dmg);
                     if(companionSpecial("Brumo","Vampir"))healLivingCompanion("Brumo",1);
                     sb.append("Brumo rolls ").append(roll)
                       .append(", charges and hits for ").append(dmg)
@@ -1697,7 +1704,7 @@ public class GameState {
                     sb.append(c[0]).append(" ").append(verb).append(" for ")
                       .append(dmg).append(".");
                 }
-                damagePrimary(dmg);
+                dmg=damagePrimary(dmg);
                 if(companionSpecial(c[0],"Vampir"))healLivingCompanion(c[0],1);
                 if (enemyHp <= 0) sb.append(promoteEnemy());
             } else {
@@ -1773,8 +1780,8 @@ public class GameState {
             sb.append(hurtParty(target, dmg, atk[0]));
             if (("player".equals(target) ? hasSpecial("Dornen") : companionSpecial("brumo".equals(target)?"Brumo":target,"Dornen")) && primary
                     && enemyHp > 0) {
-                damagePrimary(2);
-                sb.append(" Thorns reflect 2 damage. Enemy HP: ")
+                int thorns=damagePrimary(2);
+                sb.append(" Thorns reflect ").append(thorns).append(" damage"+bossHunterNote()+". Enemy HP: ")
                   .append(enemyHp).append(".");
             }
         }
@@ -1877,14 +1884,14 @@ public class GameState {
         if(burnTurns>0&&enemyHp>0){
             burnTurns--;
             int damage="fire".equals(Mechanics.enemyElement(enemyName))?1:2;
-            damagePrimary(damage);
-            notes+=" Burn deals "+damage+" damage. "+burnTurns+" ticks left.";
+            damage=damagePrimary(damage);
+            notes+=" Burn deals "+damage+bossHunterNote()+" damage. "+burnTurns+" ticks left.";
         }
         if (enemyPoisonTurns > 0 && enemyHp > 0) {
             enemyPoisonTurns--;
             int poison = 3 + depth;
-            damagePrimary(poison);
-            notes += " Poison works: -" + poison + " enemy HP (HP " + enemyHp + ").";
+            poison=damagePrimary(poison);
+            notes += " Poison works: -" + poison+bossHunterNote() + " enemy HP (HP " + enemyHp + ").";
         }
         for (int i = 0; i < extraEnemies.size(); i++) {
             String[] e = extraEnemies.get(i).split("\\|", -1);
@@ -2293,6 +2300,9 @@ public class GameState {
     int researchRooms(){return camp.campOpen?8:10;}
     String project="";
     String projectKind="skill";
+    // Card values promised on the board; delivered exactly on completion.
+    String projectBranch="", projectElement="", projectRarity="";
+    int projectPower=0;
     int roomsLeft;
     String researchStatus(){
         return roomsLeft>0?"Research: "+("skill".equals(projectKind)&&effect(project)!=null?effect(project).name:project)
@@ -2304,19 +2314,22 @@ public class GameState {
     private void advanceResearch(){
         if(roomsLeft==0||--roomsLeft>0)return;
         if(!"skill".equals(projectKind)){
-            String kind=projectKind; projectKind="skill"; project="";
+            String kind=projectKind;
             String reward;
-            if("scroll".equals(kind)){String sc=COMBAT_SCROLLS[rng.nextInt(COMBAT_SCROLLS.length)];
-                inventory.add("Combat Scroll: "+sc);reward="Combat Scroll: "+sc;}
-            else if("item".equals(kind))reward=addItem(rollItem("normal",
-                "attack".equals(camp.forgePolicy)?0:"defense".equals(camp.forgePolicy)?1:-1));
+            if("scroll".equals(kind)){
+                Effect sc=forgeCardEffect(true);
+                inventory.add("Combat Scroll: "+sc.name);
+                reward="Combat Scroll: "+sc.name+" ("+projectElement+", "+projectRarity
+                    +", power "+sc.low+"–"+sc.high+")";}
+            else if("item".equals(kind))reward=addItem(cardItem());
             else if("camp".equals(kind)){camp.experience+=3;reward="+3 camp XP, morale rises";}
             else {gold+=60*depth;reward="+"+(60*depth)+" gold from the wild-card project";}
             recordJournal("Research complete ("+kind+"): "+reward,Journal.LOOT);
+            projectKind="skill"; project=""; clearCard();
             return;
         }
         Effect e=effect(project);
-        project="";
+        project=""; clearCard();
         skills.add(e.id);
         equipFreeSlot(e.id);
         String root=e.kind.equals("attack")?"angriff":e.kind.equals("heal")?"brumo_heil":"verteidigen";
@@ -2325,8 +2338,37 @@ public class GameState {
             +" · "+effect(root).name+" improved. "+(equipped(e.id)?"Equipped by "+owner(e.id):"In reserve. Equip at camp."),Journal.LOOT);
     }
 
+    private void clearCard(){projectBranch="";projectElement="";projectRarity="";projectPower=0;}
+    private static int rarityIdx(String r){
+        return Math.max(0,java.util.Arrays.asList(RARITIES).indexOf(r));}
+    /** Forge the exact card skill/scroll: element, rarity tier and base
+        power on the card are the values delivered. */
+    private Effect forgeCardEffect(boolean scroll){
+        String kind=projectBranch;
+        int base="attack".equals(kind)?5:"heal".equals(kind)?7:3;
+        int tier=Math.max(1,projectPower-base
+            +("attack".equals(kind)&&"fire".equals(projectElement)?2:0));
+        String name=project;
+        if(registry.taken(name))name=name+" "+(registry.records.length()+1);
+        return registry.forge(name,"Researched "+projectRarity+" "+projectElement
+            +" "+kind+" (card power "+projectPower+")",kind,projectElement,
+            scroll?"scroll":"research",turn,tier,
+            "attack".equals(kind)?"angriff":"heal".equals(kind)?"brumo_heil":"verteidigen");
+    }
+    /** Item with the card rarity, power and element special. */
+    private String cardItem(){
+        int rarity=rarityIdx(projectRarity);
+        int slot="attack".equals(projectBranch)?0:1;
+        String special=Mechanics.resistSpecial(projectElement);
+        String name=ITEM_PREFIX[rarity][0]+"-"+ITEM_BASES[slot][0]+" of the "
+            +projectElement.substring(0,1).toUpperCase()+projectElement.substring(1);
+        int value=RARITY_VALUE[rarity]+projectPower*3;
+        return name+"|"+SLOTS[slot]+"|"+projectRarity+"|"+projectPower
+            +"|"+special+"|"+value;
+    }
+
     /** 10 generated projects: 3 skill, 3 scroll, 2 item, 1 camp, 1 wild.
-        State machine numbers; policy biases element/forge. */
+        Card element/rarity/power are delivered exactly on completion. */
     public List<String[]> researchBoard(){
         List<String[]> board=new ArrayList<>();
         String[] elements={"fire","ice","thunder","poison"};
@@ -2336,14 +2378,22 @@ public class GameState {
         for(int i=0;i<10;i++){
             String element=!camp.elementPolicy.equals("any")&&i%2==0?camp.elementPolicy
                 :elements[(depth+i)%elements.length];
-            int power=4+depth*2+i;
+            int ri=rarityIdx(rarities[i]);
+            int base="attack".equals(branches[i])?6:"heal".equals(branches[i])?8:4;
+            int power=kinds[i].equals("item")?RARITY_POWER[ri]+depth
+                :base+ri+Math.max(0,depth-1);
+            int high=power+("attack".equals(branches[i])?6:"heal".equals(branches[i])?4:0);
             String name=element+" "+kinds[i]+" project "+(i+1);
-            String effect=kinds[i].equals("skill")?branches[i]+" skill, power ~"+power+", tier "+Math.max(1,depth)
-                :kinds[i].equals("scroll")?"combat scroll, no mana cost"
-                :kinds[i].equals("item")?("forge ".equals(camp.forgePolicy)?"":camp.forgePolicy+" gear, power ~"+power)
+            String effect=kinds[i].equals("skill")?branches[i]+" skill, "+element
+                    +", "+rarities[i]+", power "+power+"–"+high
+                :kinds[i].equals("scroll")?branches[i]+" combat scroll, "+element
+                    +", "+rarities[i]+", power "+power+"–"+high+", no mana cost"
+                :kinds[i].equals("item")?branches[i]+" gear, "+element+", "+rarities[i]
+                    +", power "+power+", resist "+element
                 :kinds[i].equals("camp")?"+3 camp XP, morale":"gold "+(60*depth)+", surprise";
             board.add(new String[]{kinds[i],branches[i],name,effect,rarities[i],
-                String.valueOf(researchCost()),String.valueOf(researchRooms()),element});
+                String.valueOf(researchCost()),String.valueOf(researchRooms()),element,
+                String.valueOf(power)});
         }
         return board;
     }
@@ -2351,13 +2401,19 @@ public class GameState {
         List<String[]> board=researchBoard();
         if(index<0||index>=board.size())return "Unknown project.";
         String[] card=board.get(index);
-        if("skill".equals(card[0]))return researchScroll(card[1]);
         if(finished||fighting())return "Research needs a quiet moment outside combat.";
         if(roomsLeft>0)return researchStatus();
         int cost=researchCost();
         if(gold<cost||camp.experience<2)return "Research costs "+cost+" gold and 2 camp XP.";
         gold-=cost;camp.experience-=2;
-        projectKind=card[0];project=card[2];roomsLeft=researchRooms();
+        projectKind=card[0];projectBranch=card[1];projectElement=card[7];
+        projectRarity=card[4];projectPower=Integer.parseInt(card[8]);
+        roomsLeft=researchRooms();
+        if("skill".equals(card[0])){
+            project=card[2];
+            Effect e=forgeCardEffect(false);
+            project=e.id;
+        } else project=card[2];
         return "Research started: "+card[2]+" ("+card[0]+", "+card[4]+") · "+card[3]
             +" · "+roomsLeft+" rooms · spent "+cost+" gold and 2 XP.";
     }
@@ -3782,7 +3838,7 @@ public class GameState {
             o.put("camp", camp.toJson());
             o.put("registry",registry.json());
             o.put("rescue",rescue).put("helpQuest",helpQuest);
-            o.put("project",project).put("projectKind",projectKind).put("researchRooms",roomsLeft).put("slots",saveSlots());
+            o.put("project",project).put("projectKind",projectKind).put("researchRooms",roomsLeft).put("projectBranch",projectBranch).put("projectElement",projectElement).put("projectRarity",projectRarity).put("projectPower",projectPower).put("slots",saveSlots());
             o.put("lastFeast",lastFeast);o.put("lastDiscussion",lastDiscussion);
             o.put("growthThisDungeon", growthThisDungeon);
             o.put("lockedChest", lockedChest);
@@ -3957,6 +4013,10 @@ public class GameState {
             g.skills.removeIf(id -> !g.registry.usable(id));
             g.project=o.optString("project","");
             g.projectKind=o.optString("projectKind","skill");
+            g.projectBranch=o.optString("projectBranch","");
+            g.projectElement=o.optString("projectElement","");
+            g.projectRarity=o.optString("projectRarity","");
+            g.projectPower=o.optInt("projectPower",0);
             g.roomsLeft=o.optInt("researchRooms",0);
             if(g.roomsLeft<0||g.roomsLeft>12||g.roomsLeft>0&&"skill".equals(g.projectKind)
                 &&(!g.registry.usable(g.project)||!g.project.startsWith("gen_")
