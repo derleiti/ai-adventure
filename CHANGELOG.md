@@ -4,6 +4,13 @@
 - Camp research overhaul (#15): research always available, open campfire is a bonus (cheaper, 8 instead of 10 rooms) instead of a gate; camp shows 10 generated projects (3 skill, 3 scroll, 2 item, 1 camp, 1 wild card) with real effect, rarity, cost and duration; camp policy (forge/element) biases the board and forged gear, saved in the save.
 - Truth-in-UI (#16): skill-tree nodes show name + real effect, the four dead nodes (loot_sense, boss_hunter, alliance_voice, demon_pact) now act; party-skills button counts filled slots; amulet text says mana focus (hero +max mana) instead of promising companion max mana.
 
+## 0.9.6
+
+- Research cards tell the truth: card values (kind, element, rarity, power) are saved with the project and delivered exactly on completion for skill, scroll and item projects.
+- Boss Hunter damage is shown correctly in combat messages, including the +3 note.
+
+Update from 0.9.5 in Game settings -> Check for updates. Keep your existing installation to retain your saves.
+
 ## 0.9.5
 
 - Camp research overhaul (issue #15): research always available, campfire is a bonus instead of a gate; 10 generated projects to choose from (skill/scroll/item/camp/wild card) with real effects, numbers, rarity, cost and duration; camp forge policy and element doctrine bias the board.
