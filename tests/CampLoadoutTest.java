@@ -22,12 +22,12 @@ public class CampLoadoutTest {
         g.researchScroll("heal");
         check(g.gold==paid&&id.equals(g.project)&&g.camp.experience==6,"pay once");
         g.discuss();g.smartHeal();
-        check(g.roomsLeft==10&&!g.skills.contains(id),"no idle progress");
-        for(int i=1;i<=9;i++)ResearchTest.clearRoom(g);
+        check(g.roomsLeft==8&&!g.skills.contains(id),"no idle progress, campfire 8 rooms");
+        for(int i=1;i<=7;i++)ResearchTest.clearRoom(g);
         g=SaveTransfer.parse(SaveTransfer.export(g));
         check(g.roomsLeft==1&&!g.skills.contains(id)&&g.project.equals(id),"still locked");
         ResearchTest.clearRoom(g);
-        check(g.roomsLeft==0&&g.skills.contains(id)&&!g.equipped(id),"reserve at ten");
+        check(g.roomsLeft==0&&g.skills.contains(id)&&!g.equipped(id),"reserve at eight");
         g.enemyHp=0;g.extraEnemies.clear();g.lootClaimed=true;
         g.assignSkill(1,id,"Brumo");
         check(g.owner(id).equals("Brumo")&&!g.equipped("eislanze"),"replace");

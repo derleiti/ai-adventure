@@ -368,6 +368,8 @@ public class GameState {
     }
 
     void damagePrimary(int damage) {
+        if ("boss".equals(roomKind) && camp.skillNodes.contains("boss_hunter")
+                && damage > 0) damage += 3;
         enemyHp = damageMonster(enemyDisplayName, enemyHp, damage);
         if("boss".equals(roomKind)&&enemyMaxHp>0)signal("on_boss_hp_below",enemyHp*100/enemyMaxHp);
     }
@@ -507,7 +509,7 @@ public class GameState {
         if (item.isEmpty()) return "—";
         String stat = "weapon".equals(itemSlot(item)) ? "+" + itemPower(item) + " Damage"
             : "armor".equals(itemSlot(item)) ? "+" + itemPower(item) + " AC"
-            : "+" + itemPower(item) + " max mana";
+            : "+" + itemPower(item) + " mana focus (hero: +max mana)";
         String special = itemSpecial(item);
         return itemName(item) + " [" + itemRarity(item) + ", " + stat
             + (special.isEmpty() ? "" : ", " + specialDisplay(special)
@@ -1055,6 +1057,7 @@ public class GameState {
     }
 
     public int chargeDemon(int amount) {
+        if (camp.skillNodes.contains("demon_pact")) amount = amount * 3 / 2;
         demonCharge = Math.min(100, demonCharge + amount);
         return demonCharge;
     }
@@ -1992,7 +1995,7 @@ public class GameState {
         int gained = "negotiate".equals(source)
             ? (rng.nextInt(13) + 8) * depth
             : (rng.nextInt(11) + 5) * depth + (boss ? 25 * depth : 0);
-        gained=Math.max(1,gained+gained*(camp.variable("loot_richness")+camp.variable("wealth_bias"))/100);
+        gained=Math.max(1,gained+gained*(camp.variable("loot_richness")+camp.variable("wealth_bias")+(camp.skillNodes.contains("loot_sense")?15:0))/100);
         gold += gained;
         signal("on_stat_threshold",gold);
         StringBuilder sb = new StringBuilder("Loot: +" + gained + " Gold (now " + gold + ")");
@@ -2241,7 +2244,7 @@ public class GameState {
     }
     private String rewardVisitor(JSONObject completed){
         String faction="faction_reputation:"+completed.optString("name");
-        int reward=Math.max(0,Math.min(1000,completed.optInt("reward")+camp.variable(faction)));
+        int reward=Math.max(0,Math.min(1000,completed.optInt("reward")*(camp.skillNodes.contains("alliance_voice")?5:4)/4+camp.variable(faction)));
         camp.setVariable(faction,camp.variable(faction)+1);
         gold+=reward;reputation++;camp.experience=Math.min(999,camp.experience+1);
         camp.setVariable("alliance_reputation",camp.variable("alliance_reputation")+1);
@@ -2285,16 +2288,33 @@ public class GameState {
         return registry.forge(name,desc,kind,element,scroll?"scroll":loot?"loot":"research",turn,tier,parent);
     }
 
-    int researchCost(){return 80*(100-camp.researchDiscountPercent()-camp.variable("research_speed"))/100;}
+    int researchCost(){int base=80*(100-camp.researchDiscountPercent()-camp.variable("research_speed"))/100;
+        return camp.campOpen?base:base*6/5;}
+    int researchRooms(){return camp.campOpen?8:10;}
     String project="";
+    String projectKind="skill";
     int roomsLeft;
     String researchStatus(){
-        return roomsLeft>0?"Research: "+effect(project).name+" · "+roomsLeft+"/10 rooms left"
-            :"Research: one project, 10 cleared rooms. Start at an open campfire.";
+        return roomsLeft>0?"Research: "+("skill".equals(projectKind)&&effect(project)!=null?effect(project).name:project)
+            +" ("+projectKind+") · "+roomsLeft+" rooms left"
+            :"Research always available: choose 1 of 10 projects, "+researchRooms()
+                +" cleared rooms"+(camp.campOpen?" (campfire bonus: cheaper, faster)":" (open campfire: cheaper, faster)")+".";
     }
 
     private void advanceResearch(){
         if(roomsLeft==0||--roomsLeft>0)return;
+        if(!"skill".equals(projectKind)){
+            String kind=projectKind; projectKind="skill"; project="";
+            String reward;
+            if("scroll".equals(kind)){String sc=COMBAT_SCROLLS[rng.nextInt(COMBAT_SCROLLS.length)];
+                inventory.add("Combat Scroll: "+sc);reward="Combat Scroll: "+sc;}
+            else if("item".equals(kind))reward=addItem(rollItem("normal",
+                "attack".equals(camp.forgePolicy)?0:"defense".equals(camp.forgePolicy)?1:-1));
+            else if("camp".equals(kind)){camp.experience+=3;reward="+3 camp XP, morale rises";}
+            else {gold+=60*depth;reward="+"+(60*depth)+" gold from the wild-card project";}
+            recordJournal("Research complete ("+kind+"): "+reward,Journal.LOOT);
+            return;
+        }
         Effect e=effect(project);
         project="";
         skills.add(e.id);
@@ -2305,7 +2325,43 @@ public class GameState {
             +" · "+effect(root).name+" improved. "+(equipped(e.id)?"Equipped by "+owner(e.id):"In reserve. Equip at camp."),Journal.LOOT);
     }
 
-    boolean researchReady(){return roomsLeft==0&&camp.campOpen&&!finished&&!fighting()&&gold>=researchCost()&&camp.experience>=2;}
+    /** 10 generated projects: 3 skill, 3 scroll, 2 item, 1 camp, 1 wild.
+        State machine numbers; policy biases element/forge. */
+    public List<String[]> researchBoard(){
+        List<String[]> board=new ArrayList<>();
+        String[] elements={"fire","ice","thunder","poison"};
+        String[] kinds={"skill","skill","skill","scroll","scroll","scroll","item","item","camp","wild"};
+        String[] branches={"attack","defense","heal","attack","defense","heal","attack","defense","camp","wild"};
+        String[] rarities={"common","uncommon","rare","uncommon","rare","epic","rare","epic","uncommon","legendary"};
+        for(int i=0;i<10;i++){
+            String element=!camp.elementPolicy.equals("any")&&i%2==0?camp.elementPolicy
+                :elements[(depth+i)%elements.length];
+            int power=4+depth*2+i;
+            String name=element+" "+kinds[i]+" project "+(i+1);
+            String effect=kinds[i].equals("skill")?branches[i]+" skill, power ~"+power+", tier "+Math.max(1,depth)
+                :kinds[i].equals("scroll")?"combat scroll, no mana cost"
+                :kinds[i].equals("item")?("forge ".equals(camp.forgePolicy)?"":camp.forgePolicy+" gear, power ~"+power)
+                :kinds[i].equals("camp")?"+3 camp XP, morale":"gold "+(60*depth)+", surprise";
+            board.add(new String[]{kinds[i],branches[i],name,effect,rarities[i],
+                String.valueOf(researchCost()),String.valueOf(researchRooms()),element});
+        }
+        return board;
+    }
+    public String startResearchProject(int index){
+        List<String[]> board=researchBoard();
+        if(index<0||index>=board.size())return "Unknown project.";
+        String[] card=board.get(index);
+        if("skill".equals(card[0]))return researchScroll(card[1]);
+        if(finished||fighting())return "Research needs a quiet moment outside combat.";
+        if(roomsLeft>0)return researchStatus();
+        int cost=researchCost();
+        if(gold<cost||camp.experience<2)return "Research costs "+cost+" gold and 2 camp XP.";
+        gold-=cost;camp.experience-=2;
+        projectKind=card[0];project=card[2];roomsLeft=researchRooms();
+        return "Research started: "+card[2]+" ("+card[0]+", "+card[4]+") · "+card[3]
+            +" · "+roomsLeft+" rooms · spent "+cost+" gold and 2 XP.";
+    }
+    boolean researchReady(){return roomsLeft==0&&!finished&&!fighting()&&gold>=researchCost()&&camp.experience>=2;}
 
     String researchReply(String reply,String branch){
         try{
@@ -2318,7 +2374,7 @@ public class GameState {
 
     public String researchScroll(){return researchScroll("attack");}
     String researchScroll(String branch) {
-        if(finished||fighting()||!camp.campOpen)return "Research requires a quiet campfire.";
+        if(finished||fighting())return "Research needs a quiet moment outside combat.";
         if(!java.util.Arrays.asList("attack","defense","heal").contains(branch))return "Unknown branch.";
         if(roomsLeft>0)return researchStatus();
         int cost=researchCost();
@@ -2327,7 +2383,7 @@ public class GameState {
         gold-=cost;
         camp.experience-=2;
         project=e.id;
-        roomsLeft=10;
+        roomsLeft=researchRooms();
         return researchStatus()+". Spent "+cost+" gold and 2 XP.";
     }
 
@@ -3726,7 +3782,7 @@ public class GameState {
             o.put("camp", camp.toJson());
             o.put("registry",registry.json());
             o.put("rescue",rescue).put("helpQuest",helpQuest);
-            o.put("project",project).put("researchRooms",roomsLeft).put("slots",saveSlots());
+            o.put("project",project).put("projectKind",projectKind).put("researchRooms",roomsLeft).put("slots",saveSlots());
             o.put("lastFeast",lastFeast);o.put("lastDiscussion",lastDiscussion);
             o.put("growthThisDungeon", growthThisDungeon);
             o.put("lockedChest", lockedChest);
@@ -3900,9 +3956,11 @@ public class GameState {
             g.registry=Registry.read(o.optJSONObject("registry"));
             g.skills.removeIf(id -> !g.registry.usable(id));
             g.project=o.optString("project","");
+            g.projectKind=o.optString("projectKind","skill");
             g.roomsLeft=o.optInt("researchRooms",0);
-            if(g.roomsLeft<0||g.roomsLeft>10||g.roomsLeft>0&&(!g.registry.usable(g.project)
-                ||!g.project.startsWith("gen_")||g.skills.contains(g.project)))throw new JSONException("Invalid research");
+            if(g.roomsLeft<0||g.roomsLeft>12||g.roomsLeft>0&&"skill".equals(g.projectKind)
+                &&(!g.registry.usable(g.project)||!g.project.startsWith("gen_")
+                ||g.skills.contains(g.project)))throw new JSONException("Invalid research");
             g.loadSlots(o.optJSONArray("slots"));
             g.camp = CampWorld.fromJson(o.optJSONObject("camp"));
             for(CampWorld.Person person:g.camp.roster)g.registry.talent(person,g.turn);

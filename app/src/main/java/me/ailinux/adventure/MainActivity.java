@@ -844,7 +844,8 @@ public class MainActivity extends Activity {
             .setPositiveButton("Close", null).create();
         Runnable refresh = () -> { view.setText(game.campText()); afterTurn(); };
         form.addView(campButton("Party, enemies & quests",true,v->showParty()));
-        form.addView(campButton("Party skills · 2 attack / 2 defense / 2 heal",!game.fighting()&&!game.finished,
+        int filled=0; for(String id:game.slots) if(id!=null) filled++;
+        form.addView(campButton("Party skills "+filled+"/6 slots filled",!game.fighting()&&!game.finished,
             v->showLoadout(refresh)));
         form.addView(campButton("🍖 Feast together", game.camp.campOpen&&!game.fighting()&&game.lastFeast!=game.camp.feastCount,
             v -> { append(game.campFeast(), Journal.STORY);
@@ -865,14 +866,31 @@ public class MainActivity extends Activity {
                 }).setNegativeButton("Stay",null).show()));
         }
         form.addView(text("Switch assignments between fights. Assigned members must be conscious. Skills use hero energy. Base actions and scrolls do not occupy slots.",13,Color.LTGRAY));
-        org.json.JSONObject plan=game.registry.plans.get("create_skill");
-        for(String branch:new String[]{"attack","defense","heal"}){
-            if(game.roomsLeft>0)break;
-            boolean proposed=plan!=null&&branch.equals(plan.optString("kind"));
-            form.addView(campButton("Research "+(proposed?branch+" · "+plan.optString("name"):branch)+" · 2 XP + "+game.researchCost()+" gold · 10 rooms",game.researchReady()&&!researching,
-                v->{dialog.dismiss();research(branch);}));
+        form.addView(text(game.researchStatus()+"\n"+game.camp.policyText(),13,Color.LTGRAY));
+        if(game.roomsLeft==0){
+            java.util.List<String[]> board=game.researchBoard();
+            for(int i=0;i<board.size();i++){
+                final int idx=i; String[] card=board.get(i);
+                form.addView(campButton("Research "+(i+1)+". "+card[2]+" ["+card[0]+"/"+card[4]+"] - "
+                    +card[3]+" - 2 XP + "+card[5]+" gold - "+card[6]+" rooms",
+                    game.researchReady()&&!researching,
+                    v->{dialog.dismiss();
+                        if("skill".equals(card[0]))research(card[1]);
+                        else {append(game.startResearchProject(idx),Journal.LOOT);afterTurn();}}));
+            }
         }
-        form.addView(campButton("🧑 Hire ally (60 gold) ▾", true, v ->
+        form.addView(campButton("Camp policy: "+game.camp.forgePolicy+"/"+game.camp.elementPolicy,true,v->
+            new AlertDialog.Builder(this).setTitle("Forge policy")
+                .setItems(new String[]{"attack","defense","balanced"},(d,i)->{
+                    game.camp.setPolicy("forge",new String[]{"attack","defense","balanced"}[i]);
+                    new AlertDialog.Builder(this).setTitle("Element doctrine")
+                        .setItems(new String[]{"any","fire","ice","thunder","poison"},(d2,j)->{
+                            game.camp.setPolicy("element",new String[]{"any","fire","ice","thunder","poison"}[j]);
+                            append(game.camp.policyText()+" - biases research board and forged gear.",Journal.STORY);
+                            afterTurn();dialog.dismiss();showCamp();
+                        }).setNegativeButton("Cancel",null).show();
+                }).setNegativeButton("Cancel",null).show()));
+        form.addView(campButton("Hire ally (60 gold)", true, v ->
             new AlertDialog.Builder(this).setTitle("Ally role (non-combat)")
                 .setItems(CampWorld.ALLY_ROLES, (d, i) -> {
                     append(game.hireAlly(CampWorld.ALLY_ROLES[i]), Journal.STORY);
@@ -881,10 +899,10 @@ public class MainActivity extends Activity {
         form.addView(campButton("🌳 Campfire skill tree (2 XP) ▾", true, v ->
             new AlertDialog.Builder(this)
                 .setTitle("Skill tree — XP " + game.camp.experience)
-                .setItems(CampWorld.SKILL_NODES, (d, i) -> {
+                .setItems(java.util.Arrays.stream(CampWorld.SKILL_NODES).map(n->CampWorld.nodeText(n)+(game.camp.skillNodes.contains(n)?" (learned)":" - 2 XP")).toArray(String[]::new), (d, i) -> {
                     String node = CampWorld.SKILL_NODES[i];
                     append(game.camp.learnNode(node)
-                        ? "🌳 Skill tree grows: " + node
+                        ? "Skill tree grows: " + CampWorld.nodeText(node)
                         : "Not enough camp experience or already learned.",
                         Journal.STORY);
                     refresh.run();
