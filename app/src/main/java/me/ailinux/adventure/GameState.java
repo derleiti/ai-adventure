@@ -296,6 +296,8 @@ public class GameState {
     public int playerDown = 0;
     public int brumoDown = 0;
     public int partyBuffTurns = 0;
+    /** Smart Attack may spend Demon Form only at/below this party HP %. */
+    public static final int DEMON_SMART_CRITICAL_HP_PERCENT = 35;
     public int demonCharge = 40;
     public int demonFormTurns = 0;
     public final List<String> recentBattleLines = new ArrayList<>();
@@ -412,6 +414,9 @@ public class GameState {
 
     public void recordJournal(String line, int kind) {
         if (line == null || line.isEmpty()) return;
+        // Dedup: the same dialogue-ending line twice in a row is one event.
+        if (line.endsWith("Dialogue ended.") && !log.isEmpty()
+                && line.equals(log.get(log.size() - 1))) return;
         int mask = Journal.validMask(kind);
         if (mask != 0) journalTags.put(log.size(), mask);
         log.add(line);
@@ -3009,13 +3014,23 @@ public class GameState {
 
     String backgroundStep(){
         if(!camp.autopilot)return "Autopilot off.";
+        boolean bossResolved=encounterResolved||enemyNeutral||enemiesAlive()==0;
         String decision=camp.autopilotDecision(finished,fighting(),"boss".equals(roomKind),
-            camp.campOpen,playerHp*100/Math.max(1,playerMaxHp),encounterResolved,"trader".equals(encounter));
+            camp.campOpen,playerHp*100/Math.max(1,playerMaxHp),bossResolved,"trader".equals(encounter));
         if(decision.startsWith("stop")||onRescue()||(!fighting()&&!encounterResolved&&!"combat".equals(encounter))
-                ||(!fighting()&&roomsCompleted%10==9)){
+                ||(!fighting()&&roomsCompleted%10==9&&!"boss".equals(roomKind))){
             camp.autopilot=false;
+            if("stop:boss".equals(decision)){
+                camp.autopilotStoppedAtBoss=true;
+                String msg="\uD83E\uDD16 Autopilot stopped at boss: "+bossName
+                    +" ("+currentRoomTitle+"). Your move, friend.";
+                recordJournal(msg,Journal.STORY);
+                return msg;
+            }
             return "Autopilot stopped: "+(decision.startsWith("stop")?decision.substring(5):"your decision");
         }
+        if(!camp.tryConsumeAutopilotAction(System.currentTimeMillis()))
+            return "Autopilot waiting for next tick.";
         camp.autopilotActions++;
         String msg;
         switch(decision){
@@ -3470,7 +3485,11 @@ public class GameState {
                 pool.add(new String[]{String.valueOf(score), "scroll", scroll});
             }
         }
-        if (demonCharge >= 50 && demonFormTurns == 0)
+        // Demon Form is a boss/critical reserve: Smart Attack must never
+        // spend it on ordinary enemies. Manual use stays unrestricted.
+        if (demonCharge >= 50 && demonFormTurns == 0
+                && ("boss".equals(roomKind)
+                    || worstHpPercent() <= DEMON_SMART_CRITICAL_HP_PERCENT))
             pool.add(new String[]{"20", "skill", "daemonenform"});
         String research = smartResearch();
         if (pool.isEmpty()) return "⚔ Smart Attack: " + playerAttack() + research;
