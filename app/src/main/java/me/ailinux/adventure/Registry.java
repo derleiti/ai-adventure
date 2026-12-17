@@ -73,14 +73,11 @@ final class Registry {
         int high=low+(attack?6:heal?4:0);
         Effect e=new Effect(id,name,description,attack?"⚔":heal?"💚":"🛡",kind,
             attack?element:"",op,cost,cd,low,high,0,1,tier,false,false);
+        String violation=Effect.capViolation(kind,tier,low,high,cost,cd);
+        if(violation!=null)throw new IllegalArgumentException("Rejected: "+violation);
         try {
-            records.put(new JSONObject().put("id",id).put("name",name)
-                .put("description",description).put("kind",kind).put("element",e.element)
-                .put("operation",op).put("target",attack?"single":heal?"ally_lowest":"self")
-                .put("duration",op.equals("burn")?2:op.equals("poison")?3:1)
-                .put("cost_energy",cost).put("cooldown_rounds",cd)
-                .put("power_min",low).put("power_max",high).put("source",source)
-                .put("turn",turn).put("tier",tier).put("parent",parent));
+            records.put(e.toDslJson(source,turn,parent)
+                .put("duration",op.equals("burn")?2:op.equals("poison")?3:1));
         } catch(JSONException ex){throw new IllegalStateException(ex);}
         names.add(key(name));
         effects.put(id,e);
@@ -100,6 +97,12 @@ final class Registry {
         for(int i=0;i<a.length();i++){
             JSONObject o=a.getJSONObject(i);
             if(!("gen_"+(i+1)).equals(o.getString("id")))throw new JSONException("Invalid effect reference");
+            if(o.has("power_min")){
+                String v=Effect.capViolation(o.getString("kind"),o.getInt("tier"),
+                    o.getInt("power_min"),o.getInt("power_max"),
+                    o.optInt("cost_energy",0),o.optInt("cooldown_rounds",0));
+                if(v!=null)throw new JSONException("Effect record outside caps: "+v);
+            }
             try{r.forge(o.getString("name"),o.getString("description"),o.getString("kind"),
                 o.getString("element"),o.getString("source"),o.getInt("turn"),
                 o.getInt("tier"),o.getString("parent"));}
@@ -156,13 +159,22 @@ final class Registry {
             ||!Arrays.asList("fire","ice","thunder","poison","").contains(o.optString("element",""))))
             return "Rejected: invalid kind or element";
         plans.put(tool,new JSONObject(o.toString()));
+        if(spell){
+            int budget="attack".equals(o.optString("kind"))?14
+                :"heal".equals(o.optString("kind"))?15:10;
+            return "Design queued: "+n+" ("+tool+"). Engine caps: tier-1 power "
+                +"budget avg <="+budget+", cost/cooldown set by engine. "
+                +"Requires earned research or loot.";
+        }
         return "Design queued: "+n+" ("+tool+"). Requires earned research or loot.";
     }
     String summary(GameState g){
         StringBuilder b=new StringBuilder("Engine: one pending design per tool. No numbers. Skills: ");
         for(String id:g.slots){
             Effect e=effects.get(id);
-            if(e!=null)b.append(g.owner(id)).append(": ").append(e.name).append("/").append(e.kind).append(" T").append(e.tier)
+            if(e!=null)b.append(g.owner(id)).append(": ").append(e.name).append("/").append(e.kind)
+                .append("/").append(e.target()).append("/").append(e.rarity()).append(" T").append(e.tier)
+                .append(" power ").append(e.low).append("-").append(e.high)
                 .append(" cost ").append(e.cost).append(" cd ").append(g.skillCooldown(e.id)).append(", ");
         }
         return b+" "+g.researchStatus()+" "+g.questStatus()+" World integer -5..10: "+g.camp.variables

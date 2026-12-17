@@ -1,6 +1,9 @@
 package me.ailinux.adventure;
 
 import java.util.LinkedHashMap;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 import java.util.Map;
 
 /** Immutable engine vocabulary. Only cosmetic fields originate in model text. */
@@ -18,6 +21,72 @@ final class Effect {
         this.cost=cost; this.cooldown=cooldown; this.low=low; this.high=high;
         this.accuracy=accuracy; this.strikes=strikes; this.tier=tier;
         this.weapon=weapon; this.depth=depth;
+    }
+
+    /** Formal effect DSL view: data the executor, caps and LLM summary share. */
+    String target(){
+        switch(operation){
+            case "mend": return "ally_lowest";
+            case "wall": case "stone": case "flame": case "verteidigen":
+                return "self";
+            case "honey": case "blessing": case "party": return "party";
+            case "area": case "cloud": return "enemy_group";
+            default: return "single";
+        }
+    }
+    String rarity(){
+        if(!id.startsWith("gen_")) return "seed";
+        return tier>=10?"legendary":tier>=6?"epic":tier>=3?"rare":"common";
+    }
+    JSONObject scaling() throws JSONException {
+        return new JSONObject().put("weapon",weapon).put("depth",depth)
+            .put("level_per_level",2).put("partial_energy",true);
+    }
+    JSONArray sideEffects() throws JSONException {
+        JSONArray a=new JSONArray();
+        switch(operation){
+            case "burn": a.put(new JSONObject().put("type","burn")
+                .put("chance",100).put("duration",2).put("magnitude",2)); break;
+            case "poison": case "cloud": a.put(new JSONObject().put("type","poison")
+                .put("chance",100).put("duration",3).put("magnitude",1)); break;
+            case "slow": a.put(new JSONObject().put("type","slow")
+                .put("chance",100).put("duration",1).put("magnitude",1)); break;
+            case "stun": a.put(new JSONObject().put("type","stun")
+                .put("chance",60).put("duration",1).put("magnitude",1)); break;
+            case "wall": case "courage": a.put(new JSONObject().put("type","guard")
+                .put("chance",100).put("duration",1).put("magnitude",50)); break;
+            default: break;
+        }
+        return a;
+    }
+    JSONObject toDslJson(String source,int turn,String parent) throws JSONException {
+        return new JSONObject().put("schema",1).put("id",id).put("name",name)
+            .put("description",description).put("kind",kind).put("element",element)
+            .put("operation",operation).put("target",target())
+            .put("cost_energy",cost).put("cooldown_rounds",cooldown)
+            .put("power_min",low).put("power_max",high).put("accuracy",accuracy)
+            .put("strikes",strikes).put("scaling",scaling())
+            .put("side_effects",sideEffects()).put("rarity",rarity())
+            .put("tier",tier).put("source",source).put("turn",turn)
+            .put("parent",parent);
+    }
+    /** Cap validation: power budget per tier + cost/cooldown ratio.
+     *  Returns a rejection reason, or null when inside the caps. */
+    static String capViolation(String kind,int tier,int low,int high,int cost,int cd){
+        if(tier<1) return "tier below 1";
+        if(low<0||high<low) return "invalid power range "+low+"-"+high;
+        int avg=(low+high)/2;
+        int budget="attack".equals(kind)?12+2*tier
+            :"heal".equals(kind)?13+2*tier:8+2*tier;
+        if(avg>budget) return "power budget exceeded: avg "+avg
+            +" > "+budget+" for "+kind+" tier "+tier;
+        if(cost<0||cd<0) return "negative cost/cooldown";
+        if(cost==0&&cd==0&&avg>budget-4)
+            return "free effect too strong: avg "+avg+" without cost/cooldown";
+        if(cost>0&&avg>6+4*cost+2*cd+2*tier)
+            return "cost/cooldown ratio exceeded: avg "+avg
+                +" for cost "+cost+" cd "+cd;
+        return null;
     }
 
     String rules(){

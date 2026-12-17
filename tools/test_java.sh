@@ -30,7 +30,7 @@ if [[ ! -f "$cache_jar" ]] || ! cp -- "$cache_jar" "$jar" || ! check_jar; then
         fi
     fi
 fi
-javac --release 17 -cp "$work/json.jar" -d "$work" app/src/main/java/me/ailinux/adventure/{GameState,Dungeon,LlmProvider,Provider,FallbackProvider,Journal,SaveTransfer,SnapshotStore,RunRandom,CuratedCatalog,Mechanics,Manifest,Effect,Registry,Relics,CampWorld}.java tests/CombatIntegrityTest.java tests/SnapshotTest.java tests/EquipmentTest.java tests/ManifestMechanicsTest.java tests/CampWorldTest.java tests/EnergyBarsTest.java tests/SmartButtonsTest.java tests/EffectTest.java tests/RegistryTest.java tests/ResearchTest.java tests/RelicsTest.java tests/FreeCatalogTest.java tests/WorldRulesTest.java tests/RescueTest.java tests/BackgroundTest.java tests/BalanceTest.java tests/AllianceTest.java tests/EnduranceTest.java tests/BurnTest.java tests/CampLoadoutTest.java tests/PeaceCatalogTest.java
+javac --release 17 -cp "$work/json.jar" -d "$work" app/src/main/java/me/ailinux/adventure/{GameState,Dungeon,LlmProvider,Provider,FallbackProvider,Journal,SaveTransfer,SnapshotStore,RunRandom,CuratedCatalog,Mechanics,Manifest,Effect,Registry,Relics,CampWorld}.java tests/CombatIntegrityTest.java tests/SnapshotTest.java tests/EquipmentTest.java tests/ManifestMechanicsTest.java tests/CampWorldTest.java tests/EnergyBarsTest.java tests/SmartButtonsTest.java tests/EffectTest.java tests/RegistryTest.java tests/ResearchTest.java tests/RelicsTest.java tests/FreeCatalogTest.java tests/WorldRulesTest.java tests/RescueTest.java tests/BackgroundTest.java tests/BalanceTest.java tests/AllianceTest.java tests/EnduranceTest.java tests/BurnTest.java tests/CampLoadoutTest.java tests/PeaceCatalogTest.java tests/EffectDslTest.java
 java -cp "$work:$work/json.jar" me.ailinux.adventure.CombatIntegrityTest
 
 java -cp "$work:$work/json.jar" me.ailinux.adventure.SnapshotTest
@@ -60,3 +60,4 @@ java -cp "$work:$work/json.jar" me.ailinux.adventure.EnduranceTest
 java -cp "$work:$work/json.jar" me.ailinux.adventure.BurnTest
 java -cp "$work:$work/json.jar" me.ailinux.adventure.CampLoadoutTest
 java -cp "$work:$work/json.jar" me.ailinux.adventure.PeaceCatalogTest
+java -cp "$work:$work/json.jar" me.ailinux.adventure.EffectDslTest
