@@ -2435,7 +2435,9 @@ public class GameState {
     }
     public String campText() {
         StringBuilder sb = new StringBuilder();
-        sb.append(researchStatus()).append("\n").append(questStatus()).append("\nWorld: ").append(camp.variables).append("\nStyle: ").append(camp.stylePreset);
+        sb.append(researchStatus()).append("\n").append(questStatus());
+        if (!camp.variables.isEmpty()) sb.append("\nWorld: ").append(camp.variables);
+        sb.append("\nStyle: ").append(camp.stylePreset);
         if (!camp.styleText.isEmpty()) sb.append(" — ").append(camp.styleText);
         sb.append("\nFocus: ").append(camp.focus)
           .append(" · Feasts: ").append(camp.feastCount)

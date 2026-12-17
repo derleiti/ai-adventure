@@ -75,6 +75,14 @@ public class CampWorldTest {
             && back.skillNodes.contains("battle_cohesion")
             && back.campOpen, "camp save round trip");
 
+        // Camp display hides an empty World row but preserves populated context.
+        GameState display = new GameState(42L);
+        check(!display.campText().contains("\nWorld: "), "empty World row is hidden");
+        check(display.camp.setVariable("danger", 3), "danger fixture accepted");
+        String campText = GameState.fromJson(display.toJson()).campText();
+        check(campText.contains("\nWorld: {danger=3}\nStyle: "),
+            "nonempty World context remains visible after save/load");
+
         // GameState: group manager bench/active + boss camp + save.
         GameState g = new GameState(42L);
         g.gold = 5000;
