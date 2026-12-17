@@ -38,17 +38,34 @@ final class Effect {
         if(!id.startsWith("gen_")) return "seed";
         return tier>=10?"legendary":tier>=6?"epic":tier>=3?"rare":"common";
     }
+    /** Executor truth: attacks/mend/heals scale +2 per level via
+     *  skillHit/scaled, wall heals low+(lvl-1), stone/flame are fixed
+     *  durations with no level or partial-energy scaling. */
+    int levelPerLevel(){
+        switch(operation){
+            case "wall": return 1;
+            case "stone": case "flame": case "verteidigen": return 0;
+            default: return 2;
+        }
+    }
+    boolean partialEnergy(){
+        return !operation.equals("stone")&&!operation.equals("flame")
+            &&!operation.equals("verteidigen");
+    }
     JSONObject scaling() throws JSONException {
         return new JSONObject().put("weapon",weapon).put("depth",depth)
-            .put("level_per_level",2).put("partial_energy",true);
+            .put("level_per_level",levelPerLevel())
+            .put("partial_energy",partialEnergy());
     }
     JSONArray sideEffects() throws JSONException {
         JSONArray a=new JSONArray();
         switch(operation){
             case "burn": a.put(new JSONObject().put("type","burn")
                 .put("chance",100).put("duration",2).put("magnitude",2)); break;
+            // Executor poison tick is 3+depth, no resistance correction.
             case "poison": case "cloud": a.put(new JSONObject().put("type","poison")
-                .put("chance",100).put("duration",3).put("magnitude",1)); break;
+                .put("chance",100).put("duration",3).put("magnitude",3)
+                .put("magnitude_per_depth",1)); break;
             case "slow": a.put(new JSONObject().put("type","slow")
                 .put("chance",100).put("duration",1).put("magnitude",1)); break;
             case "stun": a.put(new JSONObject().put("type","stun")
@@ -69,6 +86,18 @@ final class Effect {
             .put("side_effects",sideEffects()).put("rarity",rarity())
             .put("tier",tier).put("source",source).put("turn",turn)
             .put("parent",parent);
+    }
+    /** Compact save record: numbers are re-derived by Registry.forge on
+     *  load, so derived DSL fields stay out of the save (size budget). */
+    JSONObject toRecordJson(String source,int turn,String parent)
+            throws JSONException {
+        JSONObject o=new JSONObject().put("id",id).put("name",name)
+            .put("kind",kind).put("source",source).put("tier",tier);
+        if(!description.isEmpty())o.put("description",description);
+        if(!element.isEmpty())o.put("element",element);
+        if(turn!=0)o.put("turn",turn);
+        if(parent!=null&&!parent.isEmpty())o.put("parent",parent);
+        return o;
     }
     /** Cap validation: power budget per tier + cost/cooldown ratio.
      *  Returns a rejection reason, or null when inside the caps. */

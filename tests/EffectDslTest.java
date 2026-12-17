@@ -22,20 +22,77 @@ public class EffectDslTest {
         Effect e=r.forge("Ember Waltz","A turning ember step","attack","fire",
             "research",7,2,"feuerball");
         JSONObject rec=r.records.getJSONObject(0);
-        check(rec.getString("rarity").equals("common")
-            &&rec.getString("target").equals("single")
-            &&rec.getJSONArray("side_effects").length()==1
-            &&rec.getJSONObject("scaling").has("partial_energy")
-            &&rec.getString("parent").equals("feuerball")
-            &&rec.getInt("turn")==7,"forge dsl record "+rec);
+        check(rec.getString("parent").equals("feuerball")
+            &&rec.getInt("turn")==7&&rec.getInt("tier")==2,
+            "forge compact record "+rec);
+        check(!rec.has("power_min")&&!rec.has("scaling")
+            &&!rec.has("side_effects")&&!rec.has("rarity"),
+            "derived dsl fields stay out of save record");
+        JSONObject dsl=e.toDslJson("research",7,"feuerball");
+        check(dsl.getString("rarity").equals("common")
+            &&dsl.getString("target").equals("single")
+            &&dsl.getJSONArray("side_effects").length()==1
+            &&dsl.getJSONObject("scaling").has("partial_energy"),
+            "full dsl view "+dsl);
+        // DSL matches executor: wall +1/level, stone/flame fixed,
+        // attacks/mend +2/level, poison tick 3+depth.
+        check(Effect.seeds.get("schildwall").levelPerLevel()==1
+            &&Effect.seeds.get("steinhaut").levelPerLevel()==0
+            &&Effect.seeds.get("flammenklinge").levelPerLevel()==0
+            &&!Effect.seeds.get("steinhaut").partialEnergy(),
+            "defense scaling truth");
+        Registry pr=new Registry();
+        Effect wall=pr.forge("Ember Wall","A warm wall","defense","",
+            "research",1,1,"");
+        check(wall.low==4&&wall.levelPerLevel()==1,
+            "wall low4 lvl2 heals 5: low="+wall.low);
+        Effect venom=pr.forge("Venom Kiss","A venom kiss","attack","poison",
+            "research",1,1,"");
+        JSONObject tick=venom.sideEffects().getJSONObject(0);
+        check(tick.getInt("magnitude")==3
+            &&tick.getInt("magnitude_per_depth")==1,
+            "poison magnitude 3+depth");
         // Save roundtrip keeps registry + caps enforced on load.
         Registry back=Registry.read(r.json());
         check(back.effects.containsKey(e.id),"registry roundtrip");
+        // Save recovery: over-cap stored numbers never reject the save;
+        // the effect is re-derived inside caps and the repair reported.
         JSONObject bad=r.json();
-        bad.getJSONArray("records").getJSONObject(0).put("power_max",999);
-        boolean rejected=false;
-        try{Registry.read(bad);}catch(JSONException ex){rejected=true;}
-        check(rejected,"over-cap record rejected on load");
+        bad.getJSONArray("records").getJSONObject(0)
+            .put("power_min",900).put("power_max",999);
+        Registry healed=Registry.read(bad);
+        check(healed.effects.containsKey(e.id)
+            &&healed.effects.get(e.id).high<100
+            &&healed.recovered.contains("Ember Waltz"),
+            "over-cap record recovered, not rejected");
+        // Damaged record fields clamp instead of rejecting the save.
+        JSONObject damaged=r.json();
+        JSONObject rec0=damaged.getJSONArray("records").getJSONObject(0);
+        rec0.put("kind","bogus").put("element","plasma")
+            .put("source","nowhere").put("tier",-5);
+        Registry clamped=Registry.read(damaged);
+        check(clamped.effects.containsKey(e.id)
+            &&!clamped.recovered.isEmpty(),"damaged record clamped");
+        // Full save with over-cap record loads with progress + journal.
+        GameState save=new GameState(31L);
+        Effect se=save.registry.forge("Old Ember","An old ember","attack",
+            "fire","research",1,1,"");
+        save.skills.add(se.id);save.gold=777;
+        JSONObject saveJson=new JSONObject(save.toJson());
+        saveJson.getJSONObject("registry").getJSONArray("records")
+            .getJSONObject(0).put("power_min",900).put("power_max",999);
+        GameState loaded=GameState.fromJsonStrict(saveJson.toString());
+        check(loaded.gold==777&&loaded.skills.contains(se.id),
+            "save progress survives over-cap record");
+        check(loaded.log.toString().contains("Save recovery"),
+            "recovery journal note");
+        // Size budget: 400 compact records stay far below 16 MiB.
+        Registry big=new Registry();
+        for(int i=0;i<400;i++)big.forge("Technique "+i,"",
+            GameState.BRANCHES[i%3],"ice","research",i,i+1,"angriff");
+        int bytes=big.json().toString().length();
+        check(bytes<400*220,"compact records size "+bytes);
+        check(bytes<16*1024*1024/10,"well below 16MiB read limit "+bytes);
         // Game-MCP propose: rejection reasons + cap preview.
         Registry p=new Registry();
         String num=p.propose(new JSONObject().put("tool","create_skill")

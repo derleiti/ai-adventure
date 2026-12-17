@@ -4010,6 +4010,11 @@ public class GameState {
             g.lastFeast=o.optInt("lastFeast",-1);g.lastDiscussion=o.optInt("lastDiscussion",-1);
             g.rescue=o.optJSONObject("rescue");g.helpQuest=g.onRescue()?null:o.optJSONObject("helpQuest");
             g.registry=Registry.read(o.optJSONObject("registry"));
+            if(!g.registry.recovered.isEmpty())
+                g.recordJournal("Save recovery: "+g.registry.recovered.size()
+                    +" generated effect(s) repaired to engine caps ("
+                    +String.join(", ",g.registry.recovered)
+                    +"). Your progress is intact.",Journal.STORY);
             g.skills.removeIf(id -> !g.registry.usable(id));
             g.project=o.optString("project","");
             g.projectKind=o.optString("projectKind","skill");
