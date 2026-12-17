@@ -871,12 +871,11 @@ public class MainActivity extends Activity {
             java.util.List<String[]> board=game.researchBoard();
             for(int i=0;i<board.size();i++){
                 final int idx=i; String[] card=board.get(i);
-                form.addView(campButton("Research "+(i+1)+". "+card[2]+" ["+card[0]+"/"+card[4]+"] - "
+                form.addView(campButton("Research "+(i+1)+". "+card[2]+" ["+card[0]+"/"+card[7]+"/"+card[4]+"] - "
                     +card[3]+" - 2 XP + "+card[5]+" gold - "+card[6]+" rooms",
                     game.researchReady()&&!researching,
                     v->{dialog.dismiss();
-                        if("skill".equals(card[0]))research(card[1]);
-                        else {append(game.startResearchProject(idx),Journal.LOOT);afterTurn();}}));
+                        append(game.startResearchProject(idx),Journal.LOOT);afterTurn();}));
             }
         }
         form.addView(campButton("Camp policy: "+game.camp.forgePolicy+"/"+game.camp.elementPolicy,true,v->
