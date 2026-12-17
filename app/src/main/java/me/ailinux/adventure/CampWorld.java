@@ -58,6 +58,9 @@ public final class CampWorld {
     public final Map<String, Integer> variables = new LinkedHashMap<>();
     public final Set<String> skillNodes = new LinkedHashSet<>();
     public boolean autopilot = false;
+    public String forgePolicy = "balanced"; // attack|defense|balanced
+    public String elementPolicy = "any"; // any|fire|ice|thunder|poison
+    public String armorPolicy = "balanced"; // ac|resistance|hp|mana|balanced
     public String autopilotPolicy = "balanced"; // cautious|balanced|reckless
     public int autopilotTickSeconds = 30;
     public int autopilotBudget = 60;
@@ -257,6 +260,33 @@ public final class CampWorld {
         return fired;
     }
 
+    public static String nodeText(String node) {
+        switch (node) {
+            case "camp_cooking": return "Camp Cooking — feast heals +4 more";
+            case "battle_cohesion": return "Battle Cohesion — party volley +2 damage";
+            case "loot_sense": return "Loot Sense — +15% gold from loot";
+            case "boss_hunter": return "Boss Hunter — +3 damage vs bosses";
+            case "scroll_scholar": return "Scroll Scholar — research 15% cheaper";
+            case "alliance_voice": return "Alliance Voice — visitor rewards +25%";
+            case "iron_feast": return "Iron Feast — feast heals +4 more";
+            case "demon_pact": return "Demon Pact — demon charge gains +50%";
+            default: return node;
+        }
+    }
+    public boolean setPolicy(String kind, String value) {
+        if ("forge".equals(kind) && oneOf(value,
+                new String[]{"attack","defense","balanced"})) forgePolicy = value;
+        else if ("element".equals(kind) && oneOf(value,
+                new String[]{"any","fire","ice","thunder","poison"})) elementPolicy = value;
+        else if ("armor".equals(kind) && oneOf(value,
+                new String[]{"ac","resistance","hp","mana","balanced"})) armorPolicy = value;
+        else return false;
+        return true;
+    }
+    public String policyText() {
+        return "Policy: forge " + forgePolicy + " · element " + elementPolicy
+            + " · armor " + armorPolicy;
+    }
     public boolean learnNode(String node) {
         if (!oneOf(node, SKILL_NODES) || skillNodes.contains(node)) return false;
         if (experience < 2) return false;
@@ -433,6 +463,9 @@ public final class CampWorld {
             o.put("skill_nodes", new JSONArray(skillNodes));
             o.put("autopilot", autopilot);
             o.put("autopilot_policy", autopilotPolicy);
+            o.put("forge_policy", forgePolicy);
+            o.put("element_policy", elementPolicy);
+            o.put("armor_policy", armorPolicy);
             o.put("autopilot_tick", autopilotTickSeconds);
             o.put("autopilot_budget", autopilotBudget);
             o.put("autopilot_actions", autopilotActions);
@@ -488,6 +521,12 @@ public final class CampWorld {
         }
         w.autopilot = o.optBoolean("autopilot", false);
         String policy = o.optString("autopilot_policy", "balanced");
+        String fp = o.optString("forge_policy", "balanced");
+        w.forgePolicy = oneOf(fp, new String[]{"attack","defense","balanced"}) ? fp : "balanced";
+        String ep = o.optString("element_policy", "any");
+        w.elementPolicy = oneOf(ep, new String[]{"any","fire","ice","thunder","poison"}) ? ep : "any";
+        String ap = o.optString("armor_policy", "balanced");
+        w.armorPolicy = oneOf(ap, new String[]{"ac","resistance","hp","mana","balanced"}) ? ap : "balanced";
         w.autopilotPolicy = oneOf(policy,
             new String[]{"cautious", "balanced", "reckless"}) ? policy : "balanced";
         w.autopilotTickSeconds = clamp(o.optInt("autopilot_tick", 30), 5, 300);
