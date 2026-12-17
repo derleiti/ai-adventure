@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.4
+
+- Autopilot boss hard stop: every unresolved boss room stops the autopilot before fight/negotiate/pay/continue, journal-visible with boss name and room, persisted, with burst guard (PR #19).
+- Smart Attack reserves Demon Form for boss rooms or party HP at/below 35%; manual use unchanged.
+- Model honesty: dialogue test reports an unlisted preference and names the active model; dialogue token budget 512 (1024 for reasoning models).
+- Camp no longer shows an empty World row (PR #21).
+
+Update from 0.9.3 in Game settings -> Check for updates. Keep your existing installation to retain your saves.
+
 ## 0.9.3
 
 - Restores AI dialogue and dungeon generation with TriForce verified free models (PR #13 inference fix on top of 0.9.2).
