@@ -923,18 +923,29 @@ public class MainActivity extends Activity {
                 : game.playerHp * 100 / game.playerMaxHp;
             String decision = game.camp.autopilotDecision(game.finished,
                 game.fighting(), "boss".equals(game.roomKind),
-                game.camp.campOpen, hpPct, game.encounterResolved,
+                game.camp.campOpen, hpPct, game.encounterResolved || game.enemyNeutral || game.enemiesAlive() == 0,
                 "trader".equals(game.encounter));
             if (decision.startsWith("stop")) {
                 game.camp.autopilot = false;
                 CampWorker.schedule(MainActivity.this,false);
-                String msg = "🤖 Autopilot stopped: " + decision.substring(5)
-                    + ". Your move, friend.";
+                boolean bossStop = "stop:boss".equals(decision);
+                if (bossStop) game.camp.autopilotStoppedAtBoss = true;
+                String msg = bossStop
+                    ? "🤖 Autopilot stopped at boss: " + game.bossName
+                        + " (" + game.currentRoomTitle + "). Your move, friend."
+                    : "🤖 Autopilot stopped: " + decision.substring(5)
+                        + ". Your move, friend.";
+                // Journal + checkpoint first: stop state secured before notify.
                 append(msg, Journal.STORY);
+                afterTurn();
                 CampWorker.notifyPlayer(MainActivity.this,msg);
                 android.widget.Toast.makeText(MainActivity.this, msg,
                     android.widget.Toast.LENGTH_LONG).show();
-                afterTurn();
+                return;
+            }
+            if (!game.camp.tryConsumeAutopilotAction(System.currentTimeMillis())) {
+                autopilotHandler.postDelayed(this,
+                    game.camp.autopilotTickSeconds * 1000L);
                 return;
             }
             game.camp.autopilotActions++;
@@ -965,6 +976,7 @@ public class MainActivity extends Activity {
             .setTitle("Start autopilot").setItems(policies, (d, i) -> {
                 game.camp.autopilotPolicy = policies[i];
                 game.camp.autopilot = true;
+                game.camp.autopilotStoppedAtBoss = false;
                 if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)
                     requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},45);
                 CampWorker.schedule(MainActivity.this,true);
@@ -972,7 +984,9 @@ public class MainActivity extends Activity {
                 append("🤖 Autopilot on (" + policies[i] + ", every "
                     + game.camp.autopilotTickSeconds + "s).", Journal.STORY);
                 autopilotHandler.removeCallbacks(autopilotTick);
-                autopilotHandler.postDelayed(autopilotTick, 3000);
+                // Full tick delay after a policy change: no catch-up burst.
+                autopilotHandler.postDelayed(autopilotTick,
+                    game.camp.autopilotTickSeconds * 1000L);
                 afterTurn();
             }).setNegativeButton("Cancel",null).show())
             .setNegativeButton("Stop autopilot", (d, w) -> {
@@ -1951,10 +1965,19 @@ public class MainActivity extends Activity {
                 String result;
                 try {
                     LlmProvider probe = new LlmProvider(id,id);
-                    java.util.List<CuratedCatalog.Entry> matches = CuratedCatalog.fetch();
+                    java.util.List<CuratedCatalog.Entry> entries = CuratedCatalog.fetch();
+                    java.util.List<CuratedCatalog.Entry> matches =
+                        new java.util.ArrayList<>(entries);
                     matches.removeIf(entry -> !entry.id.equals(id));
-                    probe.request(matches,"Brumo","Campfire","Greet the party in one short sentence.");
-                    result = "Reply received from " + id;
+                    if (matches.isEmpty()) {
+                        // Honest default: name the model that really answers.
+                        result = id + " is not in the verified free list. "
+                            + "Active dialogue model: "
+                            + probe.candidates(entries,"Dialog").get(0);
+                    } else {
+                        probe.request(matches,"Brumo","Campfire","Greet the party in one short sentence.");
+                        result = "Reply received from " + id;
+                    }
                 } catch (Exception failure) {
                     result = id + " · " + LlmProvider.safeError(failure);
                 }

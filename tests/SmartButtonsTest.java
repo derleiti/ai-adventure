@@ -39,6 +39,26 @@ public class SmartButtonsTest {
         String help = g.helpVisitor(0);
         check(help.contains("arrived with loot") && g.inventory.size() > invBefore,
             "camp visitor loot: " + help);
+        // P2 regression: Smart Attack must not spend Demon Form on weak
+        // enemies, but may at a boss.
+        for (int trial=0;trial<20;trial++) {
+            GameState d=new GameState(100L+trial);
+            d.roomKind="combat";d.encounter="combat";
+            d.enemyHp=26;d.enemyMaxHp=26;d.demonCharge=54;d.demonFormTurns=0;
+            d.playerHp=d.playerMaxHp;d.companionHp=d.companionMaxHp;
+            d.smartAttack();
+            check(d.demonFormTurns==0&&d.demonCharge>=54,"no demon on weak enemies trial "+trial);
+        }
+        boolean bossUsed=false;
+        for (int trial=0;trial<40&&!bossUsed;trial++) {
+            GameState d=new GameState(200L+trial);
+            d.roomKind="boss";d.encounter="combat";
+            d.enemyHp=162;d.enemyMaxHp=162;d.demonCharge=100;d.demonFormTurns=0;
+            d.playerHp=d.playerMaxHp;d.companionHp=d.companionMaxHp;
+            d.smartAttack();
+            bossUsed=d.demonFormTurns>0;
+        }
+        check(bossUsed,"demon allowed at boss");
         System.out.println("SmartButtonsTest OK");
     }
 }

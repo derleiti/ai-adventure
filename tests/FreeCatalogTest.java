@@ -6,7 +6,15 @@ public class FreeCatalogTest {
         JSONObject good=new JSONObject().put("tier","app").put("model","a").put("response","Hello");
         check("Hello".equals(LlmProvider.decode(200,"   "+good,"a")),"keepalive");
         check(LlmProvider.outputBudget("Brumo",true)==1024,"reasoning budget");
-        check(LlmProvider.outputBudget("Brumo",false)==180,"ordinary budget");
+        check(LlmProvider.outputBudget("Brumo",false)==512,"ordinary budget");
+        check(CuratedCatalog.Entry.looksReasoning("openrouter/nvidia/nemotron-3.5-lightning:free"),"nemotron reasoning");
+        check(!CuratedCatalog.Entry.looksReasoning("mistral/mistral-small-latest"),"mistral not reasoning");
+        var freeOnly=java.util.List.of(
+            new CuratedCatalog.Entry("openrouter/nvidia/nemotron-3.5-lightning:free","ok","catalog_free"),
+            new CuratedCatalog.Entry("openrouter/flint:free","ok","catalog_free"));
+        LlmProvider stale=new LlmProvider("mistral/mistral-small-latest","mistral/mistral-medium-latest");
+        check(!stale.candidates(freeOnly,"Dialog").contains("mistral/mistral-small-latest"),"stale default not chosen");
+        check(stale.candidates(freeOnly,"Dialog").get(0).startsWith("openrouter/"),"active model honest");
         check(LlmProvider.outputBudget("Gamemaster",true)==4096,"dungeon budget");
         for (String code : new String[]{"app_rate_limited","app_daily_budget_exhausted","empty_provider_response"}) {
             JSONObject detail=new JSONObject().put("error",code).put("provider_diagnostics",

@@ -229,7 +229,11 @@ public class LlmProvider {
 
     static int outputBudget(String role,boolean reasoning) {
         if("Gamemaster".equals(role))return reasoning?4096:2500;
-        return reasoning?1024:180;
+        // Dialogue test and real dialogue share this budget. 180 was too
+        // small for models that think before answering and produced
+        // "Output token limit" in the test while a fallback model then
+        // answered for real.
+        return reasoning?1024:512;
     }
 
     private String chatTriforce(String id,String role,String state,String text,

@@ -28,9 +28,17 @@ final class CuratedCatalog {
                 }
             }
             tasks=Collections.unmodifiableSet(reported);
-            reasoning=has(capabilities,"reasoning") || (profile!=null && profile.optInt("schema")==1
+            reasoning=has(capabilities,"reasoning") || looksReasoning(id)
+                || (profile!=null && profile.optInt("schema")==1
                 && "self_report".equals(profile.optString("source"))
                 && has(profile.optJSONArray("capabilities"),"reasoning"));
+        }
+        // Reasoning models without a capability flag still burn the small
+        // dialogue budget on thinking; treat known families as reasoning.
+        static boolean looksReasoning(String id) {
+            String n=id.toLowerCase(Locale.ROOT);
+            return n.contains("nemotron")||n.contains("thinking")
+                ||n.contains("reasoning")||n.contains("-r1")||n.contains("qwq");
         }
         private static boolean has(JSONArray items,String label) {
             if(items!=null)for(int i=0;i<items.length();i++)if(label.equals(items.optString(i)))return true;

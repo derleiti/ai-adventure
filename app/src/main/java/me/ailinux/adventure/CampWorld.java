@@ -62,6 +62,8 @@ public final class CampWorld {
     public int autopilotTickSeconds = 30;
     public int autopilotBudget = 60;
     public int autopilotActions = 0;
+    public boolean autopilotStoppedAtBoss = false;
+    public long autopilotLastActionMs = 0;
 
     public static final class Person {
         public String name, role, fate;
@@ -352,7 +354,10 @@ public final class CampWorld {
         if (finished) return "stop:finished";
         if (autopilotActions >= autopilotBudget) return "stop:budget";
         if (campOpenNow) return "stop:camp";
-        if (bossRoom && fighting) return "stop:boss";
+        // Hard stop before ANY boss resolution: fight, negotiate, pay or
+        // leaving past the boss all need the player's own decision. Only a
+        // boss the player already resolved may be passed.
+        if (bossRoom && !encounterResolved) return "stop:boss";
         int fleeAt = "cautious".equals(autopilotPolicy) ? 45
             : "reckless".equals(autopilotPolicy) ? 12 : 25;
         if (fighting && partyHpPercent <= fleeAt) return "flee";
@@ -360,6 +365,20 @@ public final class CampWorld {
         if (trader) return "leave";
         if (encounterResolved) return "next";
         return "next";
+    }
+
+    /**
+     * One autopilot action per tick interval, measured from the last action
+     * actually taken. A policy change must not reset this clock, so missed
+     * time is never caught up in a burst. Returns true and stamps the clock
+     * when the caller may act now.
+     */
+    public boolean tryConsumeAutopilotAction(long nowMs) {
+        long intervalMs = Math.max(1, autopilotTickSeconds) * 1000L;
+        if (autopilotLastActionMs > 0 && nowMs - autopilotLastActionMs < intervalMs)
+            return false;
+        autopilotLastActionMs = nowMs;
+        return true;
     }
 
     /** Attack volley weighting: gear power picks each member's spell. */
@@ -417,6 +436,8 @@ public final class CampWorld {
             o.put("autopilot_tick", autopilotTickSeconds);
             o.put("autopilot_budget", autopilotBudget);
             o.put("autopilot_actions", autopilotActions);
+            o.put("autopilot_stopped_at_boss", autopilotStoppedAtBoss);
+            o.put("autopilot_last_action_ms", autopilotLastActionMs);
         } catch (Exception ignored) {
             // Save must never crash on camp state.
         }
@@ -472,6 +493,8 @@ public final class CampWorld {
         w.autopilotTickSeconds = clamp(o.optInt("autopilot_tick", 30), 5, 300);
         w.autopilotBudget = clamp(o.optInt("autopilot_budget", 60), 1, 500);
         w.autopilotActions = clamp(o.optInt("autopilot_actions", 0), 0, 500);
+        w.autopilotStoppedAtBoss = o.optBoolean("autopilot_stopped_at_boss", false);
+        w.autopilotLastActionMs = Math.max(0, o.optLong("autopilot_last_action_ms", 0));
         return w;
     }
 }
