@@ -10,6 +10,8 @@ Android 8.0 or later is required. For a first install, download `ai-adventure.ap
 
 Already playing? Tap **⚙ → Game settings → Check for updates**. Choose **Download**, then confirm installation in Android. Keep the existing app installed. Use **Export adventure** for a separate backup and **Import adventure** to restore it.
 
+To get an automatic update notice, enable **Check GitHub for updates automatically when opening the game** in Game settings and save. This option is off by default. When enabled it checks release metadata at most once per 24 hours while the app opens or resumes. It does not download the APK or open Android's installer; those still require your action.
+
 The updater checks stable version tags, build number, package name, download size, SHA-256 and signing certificate. A debug build can have a different signature. If Android rejects an update, export your save before changing installations.
 
 ## Your first run

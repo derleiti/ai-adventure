@@ -4,6 +4,8 @@ cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 cache_tmp=
 trap 'rm -f -- "${cache_tmp:-}"; rm -rf -- "$work"' EXIT
+javac --release 17 -d "$work" app/src/main/java/me/ailinux/adventure/UpdateCheckPolicy.java tests/UpdateCheckPolicyTest.java
+java -cp "$work" me.ailinux.adventure.UpdateCheckPolicyTest
 json_version=20240303
 json_sha=3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed
 cache_dir=${AI_ADVENTURE_JAVA_TEST_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/ai-adventure/java-test}
