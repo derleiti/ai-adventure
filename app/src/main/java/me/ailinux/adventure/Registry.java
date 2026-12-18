@@ -43,6 +43,8 @@ final class Registry {
         return effects.containsKey(id)&&!scrolls.containsValue(id)&&!talents.containsValue(id);
     }
     final Relics relics=new Relics();
+    /** Save-recovery notes from read(): records clamped/repaired on load. */
+    final List<String> recovered=new ArrayList<>();
     String feedback="";
     private static String key(String name) {
         return name.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]","");
@@ -73,14 +75,10 @@ final class Registry {
         int high=low+(attack?6:heal?4:0);
         Effect e=new Effect(id,name,description,attack?"⚔":heal?"💚":"🛡",kind,
             attack?element:"",op,cost,cd,low,high,0,1,tier,false,false);
+        String violation=Effect.capViolation(kind,tier,low,high,cost,cd);
+        if(violation!=null)throw new IllegalArgumentException("Rejected: "+violation);
         try {
-            records.put(new JSONObject().put("id",id).put("name",name)
-                .put("description",description).put("kind",kind).put("element",e.element)
-                .put("operation",op).put("target",attack?"single":heal?"ally_lowest":"self")
-                .put("duration",op.equals("burn")?2:op.equals("poison")?3:1)
-                .put("cost_energy",cost).put("cooldown_rounds",cd)
-                .put("power_min",low).put("power_max",high).put("source",source)
-                .put("turn",turn).put("tier",tier).put("parent",parent));
+            records.put(e.toRecordJson(source,turn,parent));
         } catch(JSONException ex){throw new IllegalStateException(ex);}
         names.add(key(name));
         effects.put(id,e);
@@ -96,14 +94,48 @@ final class Registry {
         Registry r=new Registry();
         if(data==null)return r;
         if(data.getInt("schema")!=1)throw new JSONException("Unsupported registry");
-        JSONArray a=data.getJSONArray("records");
+        JSONArray a=data.optJSONArray("records");
+        if(a==null)a=new JSONArray();
         for(int i=0;i<a.length();i++){
-            JSONObject o=a.getJSONObject(i);
-            if(!("gen_"+(i+1)).equals(o.getString("id")))throw new JSONException("Invalid effect reference");
-            try{r.forge(o.getString("name"),o.getString("description"),o.getString("kind"),
-                o.getString("element"),o.getString("source"),o.getInt("turn"),
-                o.getInt("tier"),o.getString("parent"));}
-            catch(IllegalArgumentException ex){throw new JSONException("Invalid effect record");}
+            // Save recovery: a single damaged or over-cap record must
+            // never reject the whole adventure. Stored numbers are
+            // ignored (forge re-derives them); invalid fields are
+            // clamped to safe defaults and the repair is reported.
+            JSONObject o=a.optJSONObject(i);
+            if(o==null)o=new JSONObject();
+            String name=o.optString("name","").trim();
+            String kind=o.optString("kind","");
+            String element=o.optString("element","");
+            String source=o.optString("source","");
+            int tier=o.optInt("tier",1);
+            boolean repaired=false;
+            if(o.has("power_min")||o.has("power_max")){
+                String v=Effect.capViolation(kind,tier,
+                    o.optInt("power_min",0),o.optInt("power_max",0),
+                    o.optInt("cost_energy",0),o.optInt("cooldown_rounds",0));
+                if(v!=null)repaired=true; // stored numbers dropped
+            }
+            if(!Arrays.asList("attack","defense","heal").contains(kind)){
+                kind="attack";repaired=true;}
+            if(!Arrays.asList("fire","ice","thunder","poison","").contains(element)){
+                element="";repaired=true;}
+            if(!Arrays.asList("research","loot","scroll","ally").contains(source)){
+                source="research";repaired=true;}
+            if(tier<1){tier=1;repaired=true;}
+            if(tier>1000000){tier=1000000;repaired=true;}
+            if(name.length()<3||r.taken(name)){
+                name="Recovered Effect "+(i+1);repaired=true;}
+            try{
+                r.forge(name,o.optString("description",""),kind,element,
+                    source,o.optInt("turn",0),tier,o.optString("parent",""));
+            }catch(IllegalArgumentException ex){
+                // Last resort: harmless tier-1 placeholder keeps the
+                // gen_N id (slots/talents/research references) alive.
+                r.forge("Recovered Effect "+(i+1),"Recovered on load",
+                    "defense","","research",0,1,"");
+                repaired=true;
+            }
+            if(repaired)r.recovered.add(name);
         }
         JSONObject talents=data.optJSONObject("talents");
         if(talents!=null)for(Iterator<String> it=talents.keys();it.hasNext();){
@@ -156,13 +188,22 @@ final class Registry {
             ||!Arrays.asList("fire","ice","thunder","poison","").contains(o.optString("element",""))))
             return "Rejected: invalid kind or element";
         plans.put(tool,new JSONObject(o.toString()));
+        if(spell){
+            int budget="attack".equals(o.optString("kind"))?14
+                :"heal".equals(o.optString("kind"))?15:10;
+            return "Design queued: "+n+" ("+tool+"). Engine caps: tier-1 power "
+                +"budget avg <="+budget+", cost/cooldown set by engine. "
+                +"Requires earned research or loot.";
+        }
         return "Design queued: "+n+" ("+tool+"). Requires earned research or loot.";
     }
     String summary(GameState g){
         StringBuilder b=new StringBuilder("Engine: one pending design per tool. No numbers. Skills: ");
         for(String id:g.slots){
             Effect e=effects.get(id);
-            if(e!=null)b.append(g.owner(id)).append(": ").append(e.name).append("/").append(e.kind).append(" T").append(e.tier)
+            if(e!=null)b.append(g.owner(id)).append(": ").append(e.name).append("/").append(e.kind)
+                .append("/").append(e.target()).append("/").append(e.rarity()).append(" T").append(e.tier)
+                .append(" power ").append(e.low).append("-").append(e.high)
                 .append(" cost ").append(e.cost).append(" cd ").append(g.skillCooldown(e.id)).append(", ");
         }
         return b+" "+g.researchStatus()+" "+g.questStatus()+" World integer -5..10: "+g.camp.variables
