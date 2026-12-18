@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 badging = Path(sys.argv[1]).read_text()
 m = re.search(r"^package: name='([^']+)' versionCode='([^']+)' versionName='([^']+)'", badging, re.M)
-assert m and m.groups() == ('me.ailinux.adventure', '52', '0.9.6'), "Unexpected package/version"
+assert m and m.groups() == ('me.ailinux.adventure', '53', '0.9.7'), "Unexpected package/version"
 assert not re.search(r'^application-debuggable', badging, re.M), "Debuggable release"
 permissions = set(re.findall(r"^uses-permission(?:-sdk-\d+)?: name='([^']+)'", badging, re.M))
 expected = {
@@ -20,4 +20,4 @@ expected = {
     'me.ailinux.adventure.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION',
 }
 assert permissions == expected, "Unexpected permissions: " + repr(permissions)
-print("Manifest PASS: package, version 0.9.6/52, non-debuggable, exact permission allowlist")
+print("Manifest PASS: package, version 0.9.7/53, non-debuggable, exact permission allowlist")
