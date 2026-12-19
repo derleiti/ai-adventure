@@ -1947,7 +1947,9 @@ public class MainActivity extends Activity {
         SharedPreferences prefs = getSharedPreferences("ai-adventure", MODE_PRIVATE);
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
-        form.setPadding(dp(24), dp(12), dp(24), 0);
+        form.setPadding(dp(24), dp(12), dp(24), dp(12));
+        form.addView(text(llm.statusText()
+            + "\nDefault: TriForce verified free models via AI Adventure app key, no login.", 13, Color.LTGRAY));
         EditText model=settingField(form,"Dialogue",llm.model);
         EditText gm=settingField(form,"Gamemaster",llm.gamemaster);
         model.setFocusable(false);gm.setFocusable(false);
@@ -2019,11 +2021,17 @@ public class MainActivity extends Activity {
         form.addView(smallButton("Export adventure", v -> chooseSaveFile(true)));
         form.addView(smallButton("Import adventure", v -> chooseSaveFile(false)));
         ScrollView settingsScroll = new ScrollView(this);
-        settingsScroll.addView(form);
+        settingsScroll.setFillViewport(true);
+        settingsScroll.setScrollbarFadingEnabled(false);
+        // Bound the custom view: an unbounded ScrollView measures the whole
+        // form and can push Save/Cancel off-screen on tall settings forms.
+        int settingsHeight = (int) (getResources().getDisplayMetrics().heightPixels * 0.60f);
+        settingsScroll.setLayoutParams(new ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, settingsHeight));
+        settingsScroll.addView(form, new ScrollView.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         new AlertDialog.Builder(this)
             .setTitle("Game settings")
-            .setMessage(llm.statusText()
-                + "\nDefault: TriForce verified free models via AI Adventure app key, no login.")
             .setView(settingsScroll)
             .setPositiveButton("Save", (d, w) -> {
                 audio.musicVolume = music.getProgress()/100f;

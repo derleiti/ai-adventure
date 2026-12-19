@@ -35,5 +35,20 @@ class UpdateDialogContract(unittest.TestCase):
         self.assertIn('"Later","Install",()->install()',updater)
         self.assertIn('if(!automatic)notice("Update check"',updater)
 
+    def test_settings_dialog_keeps_save_visible(self):
+        activity=(Path(__file__).resolve().parents[1]/"app/src/main/java/me/ailinux/adventure/MainActivity.java").read_text()
+        settings=activity.split("private void showLlmSettings()",1)[1].split("private android.widget.SeekBar volumeField",1)[0]
+        # Status text lives inside the scrollable form, not in a competing
+        # AlertDialog message area above the custom view.
+        self.assertNotIn(".setMessage(",settings)
+        self.assertIn("form.addView(text(llm.statusText()",settings)
+        # The scroll area is height-bounded so Save/Cancel stay on screen
+        # even after the automatic-update checkbox grew the form.
+        self.assertIn("heightPixels * 0.60f",settings)
+        self.assertIn("settingsScroll.setLayoutParams",settings)
+        self.assertIn("settingsScroll.setFillViewport(true)",settings)
+        self.assertIn('.setPositiveButton("Save"',settings)
+        self.assertIn('.setNegativeButton("Cancel", null)',settings)
+
 if __name__=="__main__":
     unittest.main()
