@@ -430,6 +430,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        if (updater != null) updater.checkOnResume(getSharedPreferences("ai-adventure", MODE_PRIVATE));
         if (audio != null) audio.resume(game);
         autopilotHandler.removeCallbacks(autopilotTick);
         if(game.camp.autopilot){
@@ -2010,6 +2011,10 @@ public class MainActivity extends Activity {
         android.widget.SeekBar effects = volumeField(form, "Sound effects", audio.effectsVolume);
         form.addView(smallButton("Online rankings", v -> leaderboard.settings()));
         form.addView(smallButton("Check for updates", v -> updater.check()));
+        android.widget.CheckBox autoUpdates = new android.widget.CheckBox(this);
+        autoUpdates.setText("Check GitHub for updates automatically when opening the game");
+        autoUpdates.setChecked(prefs.getBoolean(UpdateCheckPolicy.ENABLED, false));
+        form.addView(autoUpdates);
         form.addView(smallButton("Load snapshot", v -> showSnapshots()));
         form.addView(smallButton("Export adventure", v -> chooseSaveFile(true)));
         form.addView(smallButton("Import adventure", v -> chooseSaveFile(false)));
@@ -2024,7 +2029,8 @@ public class MainActivity extends Activity {
                 audio.musicVolume = music.getProgress()/100f;
                 audio.effectsVolume = effects.getProgress()/100f;
                 prefs.edit().putFloat("music_volume",audio.musicVolume)
-                    .putFloat("effects_volume",audio.effectsVolume).apply();
+                    .putFloat("effects_volume",audio.effectsVolume)
+                    .putBoolean(UpdateCheckPolicy.ENABLED,autoUpdates.isChecked()).apply();
                 prefs.edit()
                     .putString("gm_model",gm.getText().toString().trim())
                     .putString("llm_model", model.getText().toString().trim())

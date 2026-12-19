@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
@@ -97,7 +98,23 @@ final class GithubUpdater {
             return out.toString("UTF-8");
         }finally{c.disconnect();}
     }
+    void checkOnResume(SharedPreferences preferences){
+        long now=System.currentTimeMillis();
+        if(busy||!alive()||activeDialog!=null||!UpdateCheckPolicy.due(
+                preferences.getBoolean(UpdateCheckPolicy.ENABLED,false),
+                preferences.getLong(UpdateCheckPolicy.LAST_ATTEMPT,0L),now))return;
+        // Count failed attempts as well: offline starts must not hammer GitHub.
+        preferences.edit().putLong(UpdateCheckPolicy.LAST_ATTEMPT,now).apply();
+        check(true);
+    }
     void check(){
+        if(busy && alive()){
+            android.widget.Toast.makeText(activity,"Update check or download already running.",android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        check(false);
+    }
+    private void check(boolean automatic){
         if(busy||!alive()||activeDialog!=null)return;
         busy=true;
         worker.execute(()->{
@@ -109,6 +126,14 @@ final class GithubUpdater {
                 long current=installedCode();
                 activity.runOnUiThread(()->{
                     busy=false;if(!alive())return;
+                    if(automatic){
+                        if(info.newer(current) && activity.hasWindowFocus()){
+                            android.widget.Toast.makeText(activity,
+                                "AI Adventure "+info.version+" is available. See Game settings.",
+                                android.widget.Toast.LENGTH_LONG).show();
+                        }
+                        return; // Foreground metadata check only: never download or install.
+                    }
                     if(!info.newer(current)){notice("Updates","You already have the latest version.");return;}
                     String notes=release.optString("body","");
                     if(notes.length()>4000)notes=notes.substring(0,4000)+"…";
@@ -116,7 +141,10 @@ final class GithubUpdater {
                         "Build "+current+" → "+info.code+"\nDownload "+String.format(java.util.Locale.ROOT,"%.1f MiB",info.size/1048576.0)+"\n\n"+notes,
                         "Cancel","Download",()->download(info));
                 });
-            }catch(Exception e){activity.runOnUiThread(()->{busy=false;notice("Update check","No verified release available. "+safeError(e));});}
+            }catch(Exception e){activity.runOnUiThread(()->{
+                busy=false;
+                if(!automatic)notice("Update check","No verified release available. "+safeError(e));
+            });}
         });
     }
     private static String safeError(Exception e){
