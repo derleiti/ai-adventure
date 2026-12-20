@@ -226,6 +226,8 @@ public class GameState {
     public Manifest.State manifest = new Manifest.State();
     // Campfire world: style, roster/alliances, rolling camp, Game-MCP.
     public CampWorld camp = new CampWorld();
+    // Quest book Slice 0+1: state machine owns progress/rewards.
+    public QuestBook questBook = QuestBook.starter();
     public int growthThisDungeon = 0;
     public boolean lockedChest = false;
     // Party: hero + Brumo + hired companions, max 5 heroes. Encoded strings.
@@ -340,6 +342,7 @@ public class GameState {
 
     private void monsterDefeated(String name) {
         monstersDefeated++;
+        questEvent("kill",1);
         if (rng.nextInt(100) >= REVIVE_DROP_PERCENT) return;
         if (reviveCount() >= REVIVE_LIMIT) {
             recordJournal(name + " dropped a Revive Scroll, but your pouch is full (5/5).", Journal.LOOT);
@@ -2055,6 +2058,7 @@ public class GameState {
               .append(" (").append(scrollDescription(scroll)).append(")");
         }
         lastLoot = sb.toString();
+        questEvent("loot",1);
         return lastLoot;
     }
 
@@ -2193,8 +2197,54 @@ public class GameState {
             &&(!"combat".equals(encounter)||lootClaimed);
     }
     String questStatus(){
-        return helpQuest==null?"No visitor quest active.":"Quest · "+helpQuest.optString("name")
+        String visitor=helpQuest==null?"No visitor quest active.":"Quest · "+helpQuest.optString("name")
             +": "+helpQuest.optString("need")+". Secure the road by winning or negotiating the next fight.";
+        return visitor+"\n"+questBook.text();
+    }
+    public String questBookText(){return questBook.text();}
+    /** Camp board: accept in a quiet moment, never mid-combat. */
+    public String acceptQuest(String id){
+        if(finished||fighting())return "Accept quests at the camp board in a quiet moment.";
+        String error=questBook.accept(id);
+        if(error!=null)return error;
+        QuestBook.Quest q=questBook.find(id);
+        String msg="📖 Quest accepted: "+q.line();
+        recordJournal(msg,Journal.STORY);
+        return msg;
+    }
+    public String pinQuest(String id){
+        String error=questBook.togglePin(id);
+        if(error!=null)return error;
+        QuestBook.Quest q=questBook.find(id);
+        return (q.pinned?"📌 Pinned: ":"Unpinned: ")+q.title;
+    }
+    /** Guaranteed money + gear, paid by the state machine exactly once. */
+    public String claimQuest(String id){
+        QuestBook.Quest q=questBook.claim(id);
+        if(q==null){
+            QuestBook.Quest known=questBook.find(id);
+            return known==null?"No such quest on the board."
+                :"Quest not ready: "+known.line();
+        }
+        gold+=q.rewardGold;
+        int slot="weapon".equals(q.gearSlot)?0:"armor".equals(q.gearSlot)?1:2;
+        String gear=addItem(rollItem("normal",slot));
+        String msg="📖 Quest complete: "+q.title+" · +"+q.rewardGold
+            +" gold (now "+gold+") · "+gear;
+        recordJournal(msg,Journal.LOOT);
+        return msg;
+    }
+    /** Dialogue/LLM claims never complete quests or grant rewards. */
+    public String llmQuestClaim(String id){
+        String msg=questBook.rejectLlmClaim(id);
+        recordJournal(msg,Journal.STORY);
+        return msg;
+    }
+    void questEvent(String event,int amount){
+        for(QuestBook.Quest q:questBook.onEvent(event,amount))
+            recordJournal("📖 Quest ready: "+q.title+" ("+q.progress+"/"+q.target
+                +"). Claim "+q.rewardGold+" gold + "+q.gearSlot
+                +" at the camp board.",Journal.STORY);
     }
     private String finishHelp(){
         if(helpQuest==null||finished)return "";
@@ -3182,7 +3232,7 @@ public class GameState {
         if (!prefix.isEmpty() && !prefix.endsWith(" ")) prefix += " ";
         boolean extraTrader = "trader".equals(encounter) && currentScriptIndex == -1
             && roomsCompleted > 0 && roomsCompleted % 10 == 0;
-        if (!extraTrader) {roomsCompleted++;advanceResearch();}
+        if (!extraTrader) {roomsCompleted++;advanceResearch();questEvent("room",1);}
         if (!extraTrader && roomsCompleted % 10 == 0) {
             // Keep the old chapter before the next generated asset replaces it.
             rememberChapter();
@@ -3838,6 +3888,7 @@ public class GameState {
             o.put("camp", camp.toJson());
             o.put("registry",registry.json());
             o.put("rescue",rescue).put("helpQuest",helpQuest);
+            o.put("questBook",questBook.toJson());
             o.put("project",project).put("projectKind",projectKind).put("researchRooms",roomsLeft).put("projectBranch",projectBranch).put("projectElement",projectElement).put("projectRarity",projectRarity).put("projectPower",projectPower).put("slots",saveSlots());
             o.put("lastFeast",lastFeast);o.put("lastDiscussion",lastDiscussion);
             o.put("growthThisDungeon", growthThisDungeon);
@@ -4009,6 +4060,13 @@ public class GameState {
             g.manifest = Manifest.State.fromJson(o.optJSONObject("manifest"));
             g.lastFeast=o.optInt("lastFeast",-1);g.lastDiscussion=o.optInt("lastDiscussion",-1);
             g.rescue=o.optJSONObject("rescue");g.helpQuest=g.onRescue()?null:o.optJSONObject("helpQuest");
+            boolean hadQuestBook=o.optJSONObject("questBook")!=null;
+            g.questBook=QuestBook.fromJson(o.optJSONObject("questBook"));
+            if(!hadQuestBook)
+                g.recordJournal("📖 Quest book added to your save: 3 starter quests "
+                    +"wait at the camp board (10 slots, 3 pins, no expiry).",Journal.STORY);
+            for(String note:g.questBook.recovered)
+                g.recordJournal("Save recovery: "+note+". Your progress is intact.",Journal.STORY);
             g.registry=Registry.read(o.optJSONObject("registry"));
             if(!g.registry.recovered.isEmpty())
                 g.recordJournal("Save recovery: "+g.registry.recovered.size()
@@ -4023,7 +4081,8 @@ public class GameState {
             g.projectRarity=o.optString("projectRarity","");
             g.projectPower=o.optInt("projectPower",0);
             g.roomsLeft=o.optInt("researchRooms",0);
-            if(g.roomsLeft<0||g.roomsLeft>12||g.roomsLeft>0&&"skill".equals(g.projectKind)
+            if(!QuestBook.validResearch(g.projectKind,g.projectBranch,g.roomsLeft)
+                ||g.roomsLeft>0&&"skill".equals(g.projectKind)
                 &&(!g.registry.usable(g.project)||!g.project.startsWith("gen_")
                 ||g.skills.contains(g.project)))throw new JSONException("Invalid research");
             g.loadSlots(o.optJSONArray("slots"));
