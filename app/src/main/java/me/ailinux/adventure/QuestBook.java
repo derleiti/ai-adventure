@@ -31,9 +31,9 @@ public final class QuestBook {
     private static final Set<String> GEAR_SLOTS = new HashSet<>(Arrays.asList(
         "weapon", "armor", "amulet"));
     private static final Set<String> RESEARCH_KINDS = new HashSet<>(Arrays.asList(
-        "skill", "camp"));
+        "skill", "scroll", "item", "camp", "wild"));
     private static final Set<String> RESEARCH_BRANCHES = new HashSet<>(Arrays.asList(
-        "attack", "heal", "defense", "camp"));
+        "attack", "heal", "defense", "camp", "wild"));
 
     public static final class Quest {
         public String id, type, title, giver, state, gearSlot;
