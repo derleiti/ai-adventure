@@ -845,6 +845,21 @@ public class MainActivity extends Activity {
             .setPositiveButton("Close", null).create();
         Runnable refresh = () -> { view.setText(game.campText()); afterTurn(); };
         form.addView(campButton("Party, enemies & quests",true,v->showParty()));
+        form.addView(text(game.questBookText(),13,Color.LTGRAY));
+        for(QuestBook.Quest q:game.questBook.quests){
+            final String qid=q.id;
+            if("offered".equals(q.state))
+                form.addView(campButton("📖 Accept: "+q.line(),!game.fighting()&&!game.finished,
+                    v->{append(game.acceptQuest(qid),Journal.STORY);afterTurn();dialog.dismiss();showCamp();}));
+            else if("ready".equals(q.state))
+                form.addView(campButton("🎁 Claim: "+q.line(),true,
+                    v->{append(game.claimQuest(qid),Journal.LOOT);
+                        if(audio!=null)audio.play("coins");
+                        afterTurn();dialog.dismiss();showCamp();}));
+            else if("active".equals(q.state))
+                form.addView(campButton((q.pinned?"📌 Unpin: ":"Pin: ")+q.line(),true,
+                    v->{append(game.pinQuest(qid),Journal.STORY);afterTurn();dialog.dismiss();showCamp();}));
+        }
         int filled=0; for(String id:game.slots) if(id!=null) filled++;
         form.addView(campButton("Party skills "+filled+"/6 slots filled",!game.fighting()&&!game.finished,
             v->showLoadout(refresh)));
